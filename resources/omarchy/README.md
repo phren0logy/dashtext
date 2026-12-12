@@ -77,11 +77,19 @@ Run `dashtext omarchy widget remove` to remove the widget independently of your 
 
 ### Install with Omarchy’s plugin manager
 
-If you prefer native plugin management, install Dashtext on your PATH and download the matching `phren0logy.dashtext.bundle` release asset. From its directory, run the following command.
+Install Dashtext for Omarchy 0.6.0 or later on your PATH. Use only one widget installation method. Before switching, save local changes and note the bar placement. Remove an app-managed copy with `dashtext omarchy widget remove` or a bundle with `omarchy plugin remove phren0logy.dashtext`.
+
+Review the [standalone widget](https://github.com/phren0logy/omarchy-dashtext), then install it from Git.
+
+    omarchy plugin add https://github.com/phren0logy/omarchy-dashtext.git --enable
+
+Update with `omarchy plugin update phren0logy.dashtext`. Remove with `omarchy plugin remove phren0logy.dashtext`. Your drafts stay in place.
+
+For offline installation, download the matching `phren0logy.dashtext.bundle` release asset. From its directory, run the following command.
 
     omarchy plugin add "$PWD/phren0logy.dashtext.bundle" --enable
 
-The bundle contains only the widget. Use one installation method at a time because both use the same plugin ID. If switching from the managed widget, run `dashtext omarchy widget remove` first. Each bundle is a standalone Git snapshot. To upgrade a native installation, remove it with `omarchy plugin remove phren0logy.dashtext` and add the new bundle. Keep any personal changes before removing it.
+The bundle contains only the widget. Each bundle is a standalone Git snapshot. To upgrade a bundle installation, remove it with `omarchy plugin remove phren0logy.dashtext` and add the new bundle. Keep any personal changes before removing it.
 
 From a checkout, `tools/package-plugin dist` creates both the Git bundle and a tarball for inspection or manual staging. The plugin manager expects a Git source with the manifest at its root.
 

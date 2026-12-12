@@ -1,4 +1,6 @@
 {
+  "install": "Install Dashtext for Omarchy 0.6.0 or later and make sure dashtext is on your PATH.",
+  "retry": "Check again",
   "tooltip": "Dashtext · Open Inbox\nRight-click to capture · Middle-click to search\nDrop text or links to save",
   "menu": "Drafts and actions",
   "daily": "Today's note",

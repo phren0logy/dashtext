@@ -314,7 +314,9 @@ macOS uses `~/Library/Application Support/app.dashtext.Dashtext/` and Windows us
 
 ## Installation
 
-On Omarchy or x86-64 Arch Linux, run these commands from this checkout with Rust, Git, `base-devel` and `just` installed.
+Download the [0.6.0 beta for x86-64 Arch Linux](https://github.com/phren0logy/dashtext/releases/tag/v0.6.0) and follow the checksum and installation instructions there. The optional [Omarchy bar widget](https://github.com/phren0logy/omarchy-dashtext) can be installed and updated independently. [Watch Quick Capture and Recent in 11 seconds](https://github.com/phren0logy/omarchy-dashtext/releases/download/v0.6.1/dashtext-demo.mp4).
+
+To build locally on Omarchy or x86-64 Arch Linux, run these commands from this checkout with Rust, Git, `base-devel` and `just` installed.
 
 ```bash
 just package-arch

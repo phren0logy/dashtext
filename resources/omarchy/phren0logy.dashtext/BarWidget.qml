@@ -21,7 +21,8 @@ BarWidget {
   property bool historyOpen: false
   property bool historyFailed: false
   property var clips: []
-  readonly property var entries: historyOpen
+  property bool needsApp: false
+  readonly property var entries: needsApp ? [{ key: "retry", glyph: "󰑐" }] : historyOpen
     ? [{ key: "historyBack", glyph: "󰁍" }].concat(clips) : Panel.menu(drafts, showTitles)
   property int selected: 0
   property var drafts: []
@@ -42,7 +43,8 @@ BarWidget {
   }
   function activate(row) {
     if (!row || historySave.running) return
-    if (row.key === "history") setHistory(true)
+    if (needsApp) refresh()
+    else if (row.key === "history") setHistory(true)
     else if (row.key === "historyBack") setHistory(false)
     else if (row.token) {
       historySave.command = ["dashtext", "omarchy", "history", "--save", row.token]
@@ -61,13 +63,18 @@ BarWidget {
     if (available) Qt.callLater(refresh)
     else close()
   }
+  onNeedsAppChanged: {
+    setHistory(false)
+    drafts = []
+    if (!needsApp && popupOpen && showTitles) titles.running = true
+  }
   onPopupOpenChanged: {
     if (!popupOpen) setHistory(false)
     else {
       selected = 0
       failed = false
-      refresh()
-      if (showTitles) titles.running = true
+      if (!needsApp) refresh()
+      if (showTitles && !needsApp) titles.running = true
     }
   }
   onShowTitlesChanged: {
@@ -75,11 +82,11 @@ BarWidget {
       setHistory(false)
       drafts = []
       selected = 0
-    } else if (popupOpen) titles.running = true
+    } else if (popupOpen && !needsApp) titles.running = true
   }
 
   function captureDrop(text, urls) {
-    if (!available || ingest.running) return false
+    if (!available || needsApp || ingest.running) return false
     const value = Panel.droppedText(text, urls)
     if (value === null) return false
     ingest.payload = value
@@ -91,7 +98,7 @@ BarWidget {
   DropArea {
     id: dropTarget
     anchors.fill: parent
-    enabled: root.available && !ingest.running
+    enabled: root.available && !root.needsApp && !ingest.running
     onEntered: function(drag) {
       if ((drag.supportedActions & Qt.CopyAction) && (drag.hasText || drag.hasUrls)) drag.accept(Qt.CopyAction)
       else drag.accepted = false
@@ -151,13 +158,15 @@ BarWidget {
   }
   Timer {
     interval: 30000
-    running: root.available && root.setting("autoRefresh", true) === true
+    running: root.available && !root.needsApp && root.setting("autoRefresh", true) === true
     repeat: true
     onTriggered: root.refresh()
   }
   Process {
     id: counter
-    command: ["dashtext", "list", "--widget-state"]
+    // env exits with 126/127 if Dashtext cannot start. A failed direct
+    // Process launch would never emit exited. Older CLIs reject the flag with 2.
+    command: ["/usr/bin/env", "dashtext", "list", "--widget-state"]
     stdout: StdioCollector {
       onStreamFinished: {
         const state = Panel.widgetState(text)
@@ -169,6 +178,7 @@ BarWidget {
       }
     }
     onExited: function(code) {
+      root.needsApp = code === 126 || code === 127 || code === 2
       if (code !== 0) root.count = -1
       if (root.refreshQueued) {
         root.refreshQueued = false
@@ -181,7 +191,7 @@ BarWidget {
     command: ["dashtext", "list", "--panel"]
     stdout: StdioCollector {
       onStreamFinished: {
-        if (!root.popupOpen || !root.showTitles) return
+        if (root.needsApp || !root.popupOpen || !root.showTitles) return
         const items = Panel.rows(text)
         root.failed = items === null
         root.drafts = items || []
@@ -222,7 +232,7 @@ BarWidget {
     WidgetButton {
       bar: root.bar
       text: "󱉴" + (root.count < 0 ? "" : (root.vertical ? "\n" : " ") + Commons.I18n.formatNumber(root.count))
-      tooltipText: strings.t(root.pending ? "pending" : "tooltip")
+      tooltipText: strings.t(root.needsApp ? "install" : root.pending ? "pending" : "tooltip")
       foreground: pulse.running ? Commons.Color.accent : (bar ? bar.barForeground : Commons.Color.foreground)
       Rectangle {
         visible: root.pending
@@ -236,7 +246,8 @@ BarWidget {
       }
       horizontalMargin: 5
       onPressed: function(button) {
-        if (button === Qt.RightButton) root.launch(["capture"])
+        if (root.needsApp) root.popupOpen = !root.popupOpen
+        else if (button === Qt.RightButton) root.launch(["capture"])
         else if (button === Qt.MiddleButton) root.launch(["omarchy", "search"])
         else root.launch(["inbox"])
       }
@@ -414,6 +425,17 @@ BarWidget {
           id: column
           width: scroll.width
           spacing: Style.space(2)
+          Text {
+            visible: root.needsApp
+            width: column.width
+            padding: Style.spacing.controlPaddingX
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            text: strings.t("install")
+            color: Commons.Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+          }
           Repeater {
             id: rows
             model: root.entries
@@ -441,7 +463,7 @@ BarWidget {
               ? "historyLoading" : root.clips.length ? "historySave" : "historyEmpty")
           }
           Caption {
-            visible: !root.historyOpen && root.showTitles && !root.drafts.length
+            visible: !root.needsApp && !root.historyOpen && root.showTitles && !root.drafts.length
             text: strings.t(root.failed ? "unavailable" : titles.running ? "loading" : "empty")
           }
         }

@@ -97,6 +97,17 @@ ShellRoot {
         if (plugin.status !== Component.Ready) throw Error(plugin.errorString())
         const widget = plugin.createObject(bar, { bar, settings: { autoRefresh: false } })
         widget.anchors.centerIn = bar
+        if (Quickshell.env("TEST_MISSING_APP") === "1") {
+          widget.needsAppChanged.connect(() => {
+            if (widget.needsApp) {
+              widget.popupOpen = true
+              if (widget.entries.length !== 1 || widget.entries[0].key !== "retry" ||
+                  widget.captureDrop("rejected", [])) throw Error("Invalid setup panel")
+              console.log("setup ready")
+            } else if (widget.entries[0].key === "capture") console.log("setup recovered")
+          })
+          return
+        }
         function check() {
           if (widget.count === 1 && widget.pending && !widget.destination) {
             console.log("initial snapshot")
@@ -115,8 +126,6 @@ ShellRoot {
   }
 }
 QML
-QSG_RHI_BACKEND=opengl LIBGL_ALWAYS_SOFTWARE=1 quickshell -p "$HOME/shell" --no-color >"$sandbox/widget.log" 2>&1 &
-app=$!
 await_line() {
     for ((i=0; i<100; i++)); do
         kill -0 "$app"
@@ -126,6 +135,20 @@ await_line() {
     echo "Missing widget event: $1" >&2
     return 1
 }
+# Start with no Dashtext on Quickshell's PATH. Make it available and
+# retry from the keyboard without restarting the shell.
+mkdir "$HOME/empty"
+TEST_MISSING_APP=1 PATH="$HOME/empty" QSG_RHI_BACKEND=opengl LIBGL_ALWAYS_SOFTWARE=1 \
+    "$(command -v quickshell)" -p "$HOME/shell" --no-color >"$sandbox/setup.log" 2>&1 &
+app=$!
+await_line "setup ready" setup
+ln -s "$DASHTEXT_BIN" "$HOME/empty/dashtext"
+timeout 8 wtype -s 350 -k Return -s 150
+await_line "setup recovered" setup
+kill "$app"
+wait "$app" || true
+QSG_RHI_BACKEND=opengl LIBGL_ALWAYS_SOFTWARE=1 quickshell -p "$HOME/shell" --no-color >"$sandbox/widget.log" 2>&1 &
+app=$!
 await_line "initial snapshot"
 if grep -Fq 'list --panel' "$sandbox/commands.log"; then exit 1; fi
 await_line "new --verbatim" commands
@@ -138,4 +161,4 @@ await_line "history ready"
 timeout 8 wtype -s 300 -k Return -s 150
 timeout 8 wtype -s 300 -k Down -k Down -k Down -k Down -k Down -k Return -s 150
 await_line "open $id" commands
-echo "Quickshell pending state, save event, Inbox refresh, clipboard previews and pinned keyboard selection passed."
+echo "Quickshell setup recovery, pending state, save event, Inbox refresh, clipboard previews and pinned keyboard selection passed."
