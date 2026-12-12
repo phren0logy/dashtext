@@ -1,14 +1,19 @@
 # Local checkout build. Run via "just package-arch" from the project root.
-pkgname=dashtext
-pkgver=0.4.0
+pkgname=dashtext-omarchy
+conflicts=('dashtext')
+pkgver=0.5.0
+provides=("dashtext=$pkgver")
 pkgrel=1
 pkgdesc='Quick capture and a Markdown inbox for the desktop'
 arch=('x86_64')
-url='https://github.com/joshuadavidthomas/dashtext'
+url='https://github.com/phren0logy/dashtext'
 license=('Apache-2.0')
 depends=('glibc' 'gcc-libs' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'fontconfig' 'vulkan-icd-loader' 'wayland')
 makedepends=('cargo' 'git' 'pkgconf')
-optdepends=('wl-clipboard: Wayland clipboard capture and copy action'
+optdepends=('python: Omarchy setup, diagnostics and launcher'
+            'walker: alternate draft picker'
+            'waybar: optional Inbox counter'
+            'wl-clipboard: Wayland clipboard capture and copy action'
             'curl: HTTP actions'
             'xdg-utils: open URLs and manage action files'
             'less: read a draft in an Omarchy terminal'
@@ -25,12 +30,16 @@ package() {
     cd "$startdir/../.."
     local id=app.dashtext.Dashtext
     install -Dm755 target/release-fast/dashtext "$pkgdir/usr/bin/dashtext"
-    install -Dm644 resources/linux/dashtext-capture.service "$pkgdir/usr/lib/systemd/user/dashtext-capture.service"
+    install -Dm644 -t "$pkgdir/usr/lib/systemd/user" resources/linux/*.service resources/linux/*.timer
+    install -Dm755 resources/share/dashtext-share "$pkgdir/usr/bin/dashtext-share"
+    install -Dm644 -t "$pkgdir/usr/share/applications" resources/share/*.desktop
+    install -Dm644 resources/share/README.md "$pkgdir/usr/share/doc/dashtext/share/README.md"
+    install -Dm644 -t "$pkgdir/usr/share/dashtext/browser" resources/browser/*.{js,css,html,json,md}
     install -Dm644 "resources/linux/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
     install -Dm644 "resources/linux/$id.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
-    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/dashtext/README.md"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-    install -Dm644 -t "$pkgdir/usr/share/$pkgname/omarchy" resources/omarchy/*.lua resources/omarchy/*.tpl
-    install -Dm755 -t "$pkgdir/usr/share/$pkgname/actions" resources/actions/* resources/omarchy/actions/*
-    chmod 644 "$pkgdir/usr/share/$pkgname/actions/"*.json
+    install -Dm644 -t "$pkgdir/usr/share/dashtext/omarchy" resources/omarchy/*.lua resources/omarchy/*.tpl resources/omarchy/integration.py resources/omarchy/README.md
+    install -Dm755 -t "$pkgdir/usr/share/dashtext/actions" resources/actions/* resources/omarchy/actions/*
+    chmod 644 "$pkgdir/usr/share/dashtext/actions/"*.json
 }

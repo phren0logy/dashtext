@@ -27,7 +27,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: $/.github/actions/setup-devenv
+      - uses: ./.github/actions/setup-devenv
 
       - name: Run zizmor 🌈
         shell: devenv shell -- bash -e {0}

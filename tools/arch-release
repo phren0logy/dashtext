@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Build from the checked out revision, then generate an AUR recipe that uses
+# the exact source archive attached to this version's release.
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+version=$(sed -n 's/^pkgver=//p' resources/arch/PKGBUILD)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && ${1:-v$version} == "v$version" ]] || {
+    echo "Expected tag v$version" >&2
+    exit 1
+}
+git diff --quiet HEAD -- || { echo 'Commit tracked changes before packaging.' >&2; exit 1; }
+prefix="dashtext-omarchy-$version"
+out="$root/target/release-arch/$prefix"
+mkdir -p "$out/aur"
+git archive --format=tar.gz --prefix="$prefix/" -o "$out/$prefix.tar.gz" HEAD
+checksum=$(sha256sum "$out/$prefix.tar.gz" | cut -d' ' -f1)
+{
+    sed -n '2,/^options=/p' resources/arch/PKGBUILD
+    # Keep makepkg variables literal in the generated recipe.
+    # shellcheck disable=SC2016
+    printf 'source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")\n'
+    printf "sha256sums=('%s')\n\n" "$checksum"
+    # shellcheck disable=SC2016
+    sed -n '/^build()/,$p' resources/arch/PKGBUILD | sed 's|"$startdir/../.."|"$srcdir/$pkgname-$pkgver"|g'
+} >"$out/aur/PKGBUILD"
+(
+    cd "$out/aur"
+    makepkg --printsrcinfo >.SRCINFO
+    SRCDEST="$out" makepkg --verifysource
+)
+# Package the archived sources, so untracked files cannot enter the release.
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+tar -C "$scratch" -xzf "$out/$prefix.tar.gz"
+mkdir -p "$scratch/$prefix/target/arch"
+cp "$scratch/$prefix/resources/arch/PKGBUILD" "$scratch/$prefix/target/arch/"
+(
+    cd "$scratch/$prefix/target/arch"
+    PKGDEST="$out" makepkg --clean --force
+)
+(
+    cd "$out"
+    tar -czf "$prefix-aur.tar.gz" -C aur PKGBUILD .SRCINFO
+    sha256sum ./*.pkg.tar.zst ./*.tar.gz >SHA256SUMS
+    sha256sum -c SHA256SUMS
+)

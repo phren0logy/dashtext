@@ -1,0 +1,55 @@
+name: Arch Linux packages
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arch:
+    if: github.repository == 'phren0logy/dashtext'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and verify the release as an unprivileged Arch user
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          docker run --rm -e TAG -v "$PWD:/repo:ro" -v "$RUNNER_TEMP:/output" archlinux:base-devel bash -euc '
+            pacman -Syu --noconfirm --needed git rust pkgconf libxcb libxkbcommon libxkbcommon-x11 fontconfig vulkan-icd-loader wayland clang cmake
+            useradd -m builder
+            cp -a /repo /home/builder/source
+            chown -R builder:builder /home/builder/source
+            cd /home/builder/source
+            runuser -u builder -- tools/arch-release "$TAG"
+            cp -r target/release-arch /output/
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: dashtext-arch
+          path: |
+            ${{ runner.temp }}/release-arch/*/*.pkg.tar.zst
+            ${{ runner.temp }}/release-arch/*/*.tar.gz
+            ${{ runner.temp }}/release-arch/*/SHA256SUMS
+          if-no-files-found: error
+  publish:
+    if: github.ref_type == 'tag'
+    needs: arch
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: dashtext-arch
+          path: dist
+      - name: Prepare draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes dist/*/*.pkg.tar.zst dist/*/*.tar.gz dist/*/SHA256SUMS

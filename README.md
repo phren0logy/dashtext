@@ -1,6 +1,6 @@
-# Dashtext
+# Dashtext for Omarchy
 
-Quick capture for plain text, inspired by [Drafts](https://getdrafts.com/).
+Quick capture for plain text, inspired by [Drafts](https://getdrafts.com/). This is the Omarchy branch of [Josh Thomas’s Dashtext](https://github.com/joshuadavidthomas/dashtext). It keeps the same local library, application ID and `dashtext` command. The Arch package is named `dashtext-omarchy` and conflicts with the original package.
 
 ## About
 
@@ -9,7 +9,7 @@ Dashtext is a place to put text first and decide what to do with it later. Press
 It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Component](https://github.com/longbridge/gpui-component). Linux is the first-class target; macOS and Windows should work but are not yet tested.
 
 > [!NOTE]
-> This is an early, opinionated personal project. Version 0.4 is a ground-up rewrite; nothing from the Tauri-based 0.3 releases carries over, including their data.
+> Back up your library before changing builds. The native GPUI app can upgrade earlier GPUI databases. It cannot import the Tauri 0.3 database directly.
 
 ## Features
 
@@ -32,6 +32,10 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 
 ```text
 dashtext                      Open the drafts window
+dashtext list --json          List draft metadata, pinned first
+dashtext open UUID            Open a specific draft in the running app
+dashtext append UUID "Milk"   Append a line or use --prepend
+dashtext daily                Open or create today’s note
 dashtext inbox                Switch to Inbox, even from another folder
 dashtext capture              Open the quick capture window
 dashtext clipboard            Save Wayland clipboard text to Inbox (Linux)
@@ -52,6 +56,18 @@ A second `dashtext` hands its request to the running instance, so `dashtext capt
 Separate tags with commas. Search for `tag:work -tag:later` to include `work` and its subtags such as `work/notes`, excluding drafts tagged `later`. Quote the full token for spaces, as in `"tag:next week"`. Use `--tags` with either `new` or `clipboard`.
 
 Press `Ctrl+Alt+N` to save a workspace. Choose a filter and sort by creation, modification or last access. Switch workspaces in the sidebar and edit or delete them from the Workspace menu. The last workspace reopens on launch. Use `dashtext inbox` to return to the unfiltered Inbox.
+
+**Quick Open** (`Ctrl+O`) searches titles and tags, including partial matches such as `strdmkt` for “Saturday market”. Press `Ctrl+Alt+P` to pin the current draft above recently accessed drafts. In Quick Capture use Append or Prepend to choose a destination. The new text starts on its own line, tags combine and existing flags stay set. Simultaneous external edits are preserved in separate copies tagged `conflict` in the Inbox.
+
+**Select Drafts** (`Ctrl+Shift+U`) works on the current view. Click rows or press Enter to mark them. Toggle all matches selects or clears the filtered set. Add tags, move to Inbox, archive, or merge. Merge creates a new draft in view order, combines tags and flags, and archives the originals. The batch commits together.
+
+**Draft links** use `dashtext://open/UUID`. Copy a link with `Ctrl+Alt+C` and paste it into another draft. The Links and Backlinks picker shows outgoing and incoming references. The Linux desktop entry handles these links. Use `dashtext open` with an ID or link from a terminal.
+
+**Templates** are drafts tagged `template`. New from Template copies the content and other tags, replacing `[[date]]` and `[[time]]` with the local date and time. Today’s Note opens the same draft throughout the local day, creating a fresh one if the previous one is in Trash.
+
+### Writing
+
+Use the Format menu while the editor has focus. Click the brackets in a Markdown task to check it off. The live preview is read-only. Focus Mode centers the editor and hides navigation. Search returns to the library. Settings includes editor typeface, size and line spacing.
 
 ### Import and export
 
@@ -79,7 +95,11 @@ Without a filename, `dashtext verify` checks a temporary copy of the current lib
 
 For full recovery, quit Dashtext and stop the capture service if it is running. Preserve the existing data directory by moving it aside. Run `dashtext restore ~/Documents/notes-backup.db` without `--to` to recover into the standard location. Restore refuses to overwrite existing library files. Recreate API clients as needed.
 
+For automatic backups, the Arch package includes an optional user timer. Run `systemctl --user enable --now dashtext-backup.timer` to schedule daily backups, or `systemctl --user disable --now dashtext-backup.timer` to stop them. `dashtext snapshot --keep 14` keeps the latest 14 automatic snapshots in the library’s `backups` directory after a successful write. Reserve filenames starting with `auto-` in that directory for the app. Copy backups off the device for protection against disk loss.
+
 ### Capture from other apps
+
+The [Chromium and Firefox extension](resources/browser/README.md) captures a selection or page title with its source URL. It uses the local API described below. The [Linux share helper](resources/share/README.md) adds a file-manager action and a pipeline command. For example, `git diff | dashtext-share --tags review --tee | less` saves a copy and passes the original bytes to the pager. Use `dashtext new --verbatim` to keep trailing whitespace from standard input.
 
 Dashtext has an optional **write-only local API**. The desktop works independently and starts no listener. Open **File → Capture API…** to create a named token, see activity or revoke access. The secret appears once. Anyone with it can add drafts while the service is running. Keep it out of documents, scripts and action files that you share.
 
@@ -127,34 +147,16 @@ Wayland does not let applications grab global shortcuts themselves, so bind one 
 
 ### Omarchy integration
 
-With Dashtext on your `PATH`, you can enable either or both integrations from the repository root.
+Install the package, then run `dashtext doctor` and `dashtext omarchy setup --dry-run` in a Lua-based Omarchy session. Run `dashtext omarchy setup` to add shortcuts, floating capture and live themes. Occupied bindings are skipped. Use `dashtext omarchy remove` to reverse setup. See the [integration guide](resources/omarchy/README.md) for existing manual installs, optional Waybar support and launcher behavior.
 
-After installing the Arch package, replace `resources` with `/usr/share/dashtext` in the Omarchy integration examples.
-
-**Keyboard and window rules** (Lua-based Hyprland on Omarchy)
-
-| Shortcut | Behavior |
+| Shortcut | Action |
 | --- | --- |
-| `Super+D` | Bring Quick Capture to the active workspace, centered and ready to type |
-| `Super+Alt+D` | Open or focus the drafts window and switch to Inbox |
-| `Super+Shift+V` | Save clipboard text directly to Inbox and show a notification |
+| `Super+D` | Quick Capture on the current workspace |
+| `Super+Alt+D` | Open Inbox |
+| `Super+Alt+Shift+D` | Search draft titles and tags |
+| `Super+Shift+V` | Save clipboard text to Inbox |
 
-The clipboard shortcut uses `wl-paste` and `notify-send`. Check for conflicts with `omarchy menu keybindings --print`. To change a shortcut, edit the bindings at the end of the installed Lua file.
-
-```bash
-install -Dm644 resources/omarchy/dashtext.lua ~/.config/hypr/dashtext.lua
-```
-
-Add `require("hypr.dashtext")` once at the end of `~/.config/hypr/hyprland.lua`, then run `hyprctl reload`. Only the capture window (`app.dashtext.Dashtext.capture`) gets the floating rule. Press `Ctrl+Enter` to save or `Esc` to keep the unfinished text for next time.
-
-**Live theme**
-
-```bash
-install -Dm644 resources/omarchy/dashtext.json.tpl ~/.config/omarchy/themed/dashtext.json.tpl
-omarchy theme refresh
-```
-
-Dashtext reads `~/.local/state/omarchy/current/theme/dashtext.json` and updates open windows when Omarchy switches themes. To restore system appearance, remove the template and run `omarchy theme refresh` again. To disable the shortcuts and window rules, remove the `require` line and reload Hyprland.
+`dashtext omarchy search` uses the native menu when available. `dashtext omarchy search --walker` runs Walker directly. Both show draft titles and tags in the local launcher. The native menu passes these labels as local command arguments.
 
 ### Actions (Linux and macOS)
 
@@ -238,6 +240,15 @@ dashtext actions export meeting ./meeting.action.json
 | Command | Shortcut |
 | --- | --- |
 | Toggle library and editor | `Ctrl+Shift+B` |
+| Quick Open / pin current draft | `Ctrl+O` / `Ctrl+Alt+P` |
+| Append / prepend in Quick Capture | `Ctrl+Shift+A` / `Ctrl+Shift+P` |
+| Select Drafts | `Ctrl+Shift+U` |
+| Copy link / browse links | `Ctrl+Alt+C` / `Ctrl+Alt+K` |
+| Today’s Note / New from Template | `Ctrl+Alt+D` / `Ctrl+Alt+T` |
+| Bold / italic / inline code | `Ctrl+B` / `Ctrl+I` / `Ctrl+E` |
+| Heading / checklist | `Ctrl+Alt+H` / `Ctrl+Shift+X` |
+| Find and replace | `Ctrl+Shift+R` |
+| Split preview / focus mode | `Ctrl+Shift+M` / `Ctrl+Shift+F` |
 | New draft | `Ctrl+N` |
 | Save now or retry a failed save | `Ctrl+S` |
 | Quick capture | `Ctrl+Shift+N` |
@@ -276,7 +287,7 @@ On Omarchy or x86-64 Arch Linux, run these commands from this checkout with Rust
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-0.4.0-1-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.5.0-1-x86_64.pkg.tar.zst
 ```
 
 The package includes the desktop entry, icon, examples and optional Omarchy integration. Installing it leaves your keybindings and theme configuration alone.
@@ -323,12 +334,16 @@ The release profile uses thin LTO with a single codegen unit. On small machines,
 Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
 - Global shortcuts via the XDG GlobalShortcuts portal
-- Browser capture and sharing integrations
+- Signed browser extension distribution
 - Sync and eventually mobile apps
 
 ## Contributing
 
-PRs are welcome, though I may be slow to review. The code is a Cargo workspace:
+The `omarchy` branch carries this distribution. Keep general fixes in focused commits. For a contribution to [upstream](https://github.com/joshuadavidthomas/dashtext), start a branch from the latest upstream main and cherry-pick only the relevant commits. Keep desktop-specific integration optional.
+
+`just release-arch` builds a clean committed revision, source archive, checksums and AUR recipe under `target/release-arch`. The Arch workflow prepares a draft release on a matching version tag. Manual runs build artifacts only. AUR submission is separate. See [release instructions](resources/arch/README.md).
+
+The code is a Cargo workspace:
 
 - `crates/dashtext-core` — the draft model and SQLite storage, with no UI dependencies
 - `crates/dashtext` — the desktop app (GPUI and GPUI Component)

@@ -52,3 +52,7 @@ package-arch:
 [positional-arguments]
 test-wayland binary="target/release-fast/dashtext":
     timeout -k 5s 90s tools/test-wayland "$1"
+
+# Package a clean, committed checkout, including a checksummed AUR recipe.
+release-arch:
+    tools/arch-release

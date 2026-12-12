@@ -1,0 +1,9 @@
+[Unit]
+Description=Save a verified Dashtext library snapshot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/dashtext snapshot --keep 14
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes

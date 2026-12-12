@@ -18,6 +18,15 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+### Dashtext for Omarchy 0.5
+
+- Find pinned and recent drafts, follow links, create daily notes and reuse templates.
+- Append and prepend in Quick Capture. Select drafts to tag, move or merge together.
+- Format Markdown, toggle tasks, find and replace, use focus mode and preview edits side by side.
+- Set up and remove optional Omarchy integration, search with the native menu or Walker and show an Inbox count in Waybar.
+- Capture browser selections with source links, share text files and preserve pipeline input.
+- Schedule verified backups with retention and build versioned Arch and AUR artifacts.
+
 ### Fixed
 
 - Adapt to narrow desktop tiles, show full tag rows and update Markdown colors when Omarchy changes themes.
