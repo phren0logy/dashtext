@@ -1,9 +1,9 @@
-:root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; --accent: light-dark(#175ca5, #9ec7ff); }
+:root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; --accent: AccentColor; color: CanvasText; background: Canvas; }
 body { width: 340px; padding: 16px; margin: 0; }
 header, .row { display: flex; gap: 12px; align-items: center; }
 header { margin-bottom: 12px; font-size: 16px; }
 header span, label span { font-size: 13px; opacity: .75; }
-summary { color: var(--accent); cursor: pointer; }
+summary { color: LinkText; cursor: pointer; }
 p { margin: 8px 0; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 fieldset, #connect { display: grid; gap: 8px; margin-top: 12px; }
@@ -16,7 +16,7 @@ input:not([type=checkbox]), textarea, button {
 input:not([type=checkbox]), textarea { width: 100%; min-width: 0; }
 textarea { resize: none; font-family: ui-monospace, monospace; }
 button { cursor: pointer; }
-.primary { margin-left: auto; color: Canvas; background: var(--accent); font-weight: 600; }
+.primary { margin-left: auto; color: AccentColorText; background: var(--accent); font-weight: 600; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 :disabled { cursor: default; }
 button:disabled { opacity: .55; }

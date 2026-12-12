@@ -56,3 +56,7 @@ test-wayland binary="target/release-fast/dashtext":
 # Package a clean, committed checkout, including a checksummed AUR recipe.
 release-arch:
     tools/arch-release
+
+# Exercise unpacked extensions in disposable Chromium and Firefox profiles.
+test-browser:
+    uv run --with python-xlib==0.33 python tools/test-browser.py

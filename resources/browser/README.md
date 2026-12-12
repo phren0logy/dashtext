@@ -26,3 +26,7 @@ If confirmation is interrupted, reopen the popup on the same tab and retry witho
 ## Tests
 
 From the checkout root, run `node --test resources/browser/tests/*.test.mjs` with Node 22.12 or newer, the SQLite CLI and a local build. The tests exercise a mocked popup and a real receiver on an ephemeral port in an isolated library. Set `DASHTEXT_BIN` to override the default `target/release-fast/dashtext`.
+
+For real browser validation on Linux, build with `just build --profile release-fast --locked` and run `just test-browser`. Install Chromium, Firefox 140 or later, uv, Xvfb with xvfb-run, and xauth. The test needs port 38471 free and stops if the receiver cannot bind. It runs in a private X display with temporary browser profiles, tokens and databases.
+
+The harness loads a disposable copy of the extension. It adds a Chromium action shortcut and a popup form driver. The original capture code, permissions and receiver handle both requests. It checks the selected Unicode text, source URL, tags and flag in SQLite, then reopens the popup to verify that the token persists and a page title can be saved without its URL. The Firefox step clicks the Extensions menu in a fresh profile at a fixed scale. Toolbar layout changes may require updating the test.
