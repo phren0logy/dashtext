@@ -1,5 +1,7 @@
 # Dashtext on Omarchy
 
+This guide covers the Omarchy fork of [Josh Thomas’s Dashtext](https://github.com/joshuadavidthomas/dashtext). If you use Apple devices, please try [Drafts](https://getdrafts.com/), the app that inspired Dashtext, and consider a [Drafts Pro subscription](https://docs.getdrafts.com/draftspro) to support Agile Tortoise.
+
 Install Dashtext on your PATH and run these commands from an active Lua-based Omarchy session. The integration uses Python 3 from the Arch package named python. The regular app works without it.
 
     dashtext doctor

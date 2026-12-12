@@ -1,10 +1,16 @@
 # Dashtext for Omarchy
 
-Quick capture for plain text, inspired by [Drafts](https://getdrafts.com/). This is the Omarchy branch of [Josh Thomas’s Dashtext](https://github.com/joshuadavidthomas/dashtext). It keeps the same local library, application ID and `dashtext` command. The Arch package is named `dashtext-omarchy` and conflicts with the original package.
+Dashtext for Omarchy is a fork of [Dashtext](https://github.com/joshuadavidthomas/dashtext), created by **Josh Thomas**. We’re grateful to Josh for the native desktop app, quick capture window, and local draft library. This fork brings those tools to Omarchy with desktop shortcuts, theme integration, and Arch packaging.
 
-## About
+## Support the original Drafts app
 
-Dashtext is a place to put text first and decide what to do with it later. Press a shortcut, type, save — the draft lands in your inbox. Come back when you have time to process it.
+[Drafts](https://getdrafts.com/) by **Agile Tortoise** inspired the workflow we love here. Capture a thought immediately, then decide later whether to turn it into a task, send it to someone, or keep writing.
+
+If you use an iPhone, iPad, or Mac, please **[download Drafts](https://getdrafts.com/) and consider subscribing to [Drafts Pro](https://docs.getdrafts.com/draftspro)** in the app. Your subscription supports the people who created Drafts and funds its continued development.
+
+## About this fork
+
+This fork shares the original Dashtext library location, application ID, and `dashtext` command. The Arch package is named `dashtext-omarchy` and conflicts with the original package.
 
 It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Component](https://github.com/longbridge/gpui-component). Linux is the first-class target; macOS and Windows should work but are not yet tested.
 
@@ -357,10 +363,6 @@ Run `just` to see the development commands (`just test`, `just clippy`, `just fm
 On Linux, build with `just build --profile release-fast --locked` and run `just test-wayland`. To check a packaged build, pass its extracted binary as the argument to `just test-wayland`. The test needs Sway, wtype, the SQLite CLI and a Vulkan driver. Mesa lavapipe works on machines without a GPU.
 
 The test creates its own headless compositor, home directory, library and runtime sockets. It checks keyboard search in a narrow tile, forces database write failures, retries a save, recovers erased text from Trash and verifies that a flagged capture survives a restart. The temporary directory is removed when the test exits.
-
-## Acknowledgments
-
-Inspired by [Drafts](https://getdrafts.com/) by Agile Tortoise.
 
 ## License
 
