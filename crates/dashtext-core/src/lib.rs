@@ -18,6 +18,7 @@ pub use query::SearchQuery;
 pub use query::Sort;
 pub use query::SortDirection;
 pub use query::SortKey;
+pub use store::ActionRun;
 pub use store::Result;
 pub use store::ScopeCounts;
 pub use store::Store;

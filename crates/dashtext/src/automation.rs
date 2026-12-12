@@ -1,4 +1,8 @@
 //! File-based actions. Only trusted, explicitly installed files are run.
+mod preview;
+pub use preview::Preview;
+pub use preview::excerpt;
+mod request;
 mod template;
 
 use std::fs;
@@ -52,6 +56,8 @@ enum Step {
     Http {
         url: String,
         body: Option<String>,
+        #[serde(default)]
+        headers: request::Headers,
     },
     Replace {
         text: String,
@@ -91,8 +97,9 @@ pub fn parse(bytes: &[u8]) -> anyhow::Result<Action> {
             | Step::Script { text, .. }
             | Step::Replace { text } => check(text)?,
             Step::OpenUrl { url } => check(url)?,
-            Step::Http { url, body } => {
+            Step::Http { url, body, headers } => {
                 check(url)?;
+                request::validate(headers).with_context(|| format!("step {}", index + 1))?;
                 if let Some(text) = body {
                     check(text)?;
                 }
@@ -219,36 +226,8 @@ impl Action {
                             false,
                         )?;
                     }
-                    Step::Http { url, body } => {
-                        let mut cmd = Command::new("curl");
-                        cmd.args([
-                            "--disable",
-                            "--silent",
-                            "--write-out",
-                            "\n%{response_code}",
-                            "--globoff",
-                            "--max-time",
-                            "30",
-                            "--max-filesize",
-                            "8388608",
-                        ]);
-                        let input = if let Some(body) = body {
-                            cmd.args([
-                                "--header",
-                                "Content-Type: text/plain; charset=utf-8",
-                                "--data-binary",
-                                "@-",
-                            ]);
-                            render(body)?
-                        } else {
-                            String::new()
-                        };
-                        cmd.arg("--url").arg(web_url(&render(url)?)?);
-                        let response = invoke(&mut cmd, &input, true)?;
-                        let (body, status) =
-                            response.rsplit_once('\n').context("missing HTTP status")?;
-                        ensure!(status.starts_with('2'), "HTTP {status}");
-                        return Ok(Some(body.to_owned()));
+                    Step::Http { url, body, headers } => {
+                        return request::send(url, body.as_deref(), headers, render).map(Some);
                     }
                     Step::Script { script, text } => {
                         let path = dir.join(script);

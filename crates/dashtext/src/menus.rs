@@ -61,6 +61,8 @@ fn build(state: MenuState) -> Vec<Menu> {
             #[cfg(unix)]
             MenuItem::action("Run Action…", commands::RunAction).disabled(in_trash),
             #[cfg(unix)]
+            MenuItem::action("Action Log…", commands::ActionLog).disabled(no_draft || in_trash),
+            #[cfg(unix)]
             MenuItem::action("Manage Actions…", commands::ManageActions),
             MenuItem::action(
                 if flagged { "Unflag" } else { "Flag" },

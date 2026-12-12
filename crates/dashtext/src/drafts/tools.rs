@@ -41,7 +41,7 @@ fn field(
             .placeholder(placeholder)
     })
 }
-fn buttons(label: &'static str) -> DialogFooter {
+pub(super) fn buttons(label: &'static str) -> DialogFooter {
     DialogFooter::new()
         .child(
             Button::new("cancel")

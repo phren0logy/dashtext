@@ -1,5 +1,6 @@
 //! Discover user actions and run them against a snapshot of the editor.
 
+mod review;
 use std::fs;
 use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
@@ -28,6 +29,7 @@ use gpui_kit::component::list::ListDelegate;
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::list::ListState;
 use gpui_kit::component::notification::Notification;
+pub(super) use review::log;
 
 use super::DraftsWindow;
 use crate::automation;
@@ -124,12 +126,11 @@ fn run(path: &Path, text: &str) -> anyhow::Result<()> {
     sent
 }
 
-pub(super) fn show(
+fn snapshot(
     this: &DraftsWindow,
-    slot: Option<u8>,
     window: &mut Window,
     cx: &mut Context<DraftsWindow>,
-) {
+) -> Option<Snapshot> {
     this.editor.update(cx, super::DraftEditor::save);
     let editor = this.editor.read(cx);
     let Some(draft) = editor
@@ -145,12 +146,23 @@ pub(super) fn show(
             Notification::info("Save a nonempty draft outside Trash first."),
             cx,
         );
-        return;
+        return None;
     };
-    let snapshot = Snapshot {
+    Some(Snapshot {
         draft,
         selection: editor.selection(cx),
         now: chrono::Local::now(),
+    })
+}
+
+pub(super) fn show(
+    this: &DraftsWindow,
+    slot: Option<u8>,
+    window: &mut Window,
+    cx: &mut Context<DraftsWindow>,
+) {
+    let Some(snapshot) = snapshot(this, window, cx) else {
+        return;
     };
     let owner = cx.weak_entity();
     let Ok(dir) = Paths::actions() else {
@@ -209,11 +221,18 @@ pub(super) fn show(
     });
     let focus = list.focus_handle(cx);
     window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title("Run Action").child(
-            List::new(&list)
-                .search_placeholder("Find an action…")
-                .h_64(),
-        )
+        dialog
+            .title("Run Action")
+            .child(if cfg!(target_os = "macos") {
+                "Enter to run · Cmd+Enter to preview"
+            } else {
+                "Enter to run · Ctrl+Enter to preview"
+            })
+            .child(
+                List::new(&list)
+                    .search_placeholder("Find an action…")
+                    .h_64(),
+            )
     });
     focus.focus(window, cx);
 }
@@ -300,12 +319,23 @@ impl ListDelegate for Picker {
         self.selected = ix;
     }
 
-    fn confirm(&mut self, _: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
+    fn confirm(&mut self, secondary: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
         let Some(script) = self.selected.and_then(|ix| self.script(ix)) else {
             return;
         };
         let script = script.clone();
         window.close_dialog(cx);
+        if secondary {
+            review::preview(
+                script,
+                self.snapshot.clone(),
+                self.owner.clone(),
+                false,
+                window,
+                cx,
+            );
+            return;
+        }
         start(
             script,
             self.snapshot.clone(),
@@ -323,6 +353,12 @@ fn start(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let filename = script
+        .path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
     let name = script.name;
     let draft = snapshot.draft.clone();
     let (sender, result) = async_channel::bounded(1);
@@ -361,6 +397,14 @@ fn start(
                     }
                     Ok(())
                 });
+                let library = crate::library::Library::global(cx);
+                if let Err(err) =
+                    library
+                        .read(cx)
+                        .record_action(draft.id(), &filename, applied.is_ok())
+                {
+                    log::warn!("Could not record action outcome: {err}");
+                }
                 let message = match applied {
                     Ok(()) => Notification::success(format!("{name} completed")),
                     Err(error) => Notification::error(format!("{name} failed ({error:#})")),

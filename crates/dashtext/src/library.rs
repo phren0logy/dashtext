@@ -140,6 +140,26 @@ impl Library {
     pub fn history(&self, id: DraftId) -> anyhow::Result<Vec<(i64, Timestamp, String)>> {
         Ok(self.store.history(id)?)
     }
+    #[cfg(unix)]
+    pub fn record_action(
+        &self,
+        id: DraftId,
+        filename: &str,
+        succeeded: bool,
+    ) -> anyhow::Result<()> {
+        Ok(self.store.record_action(id, filename, succeeded)?)
+    }
+
+    #[cfg(unix)]
+    pub fn action_runs(&self, id: DraftId) -> anyhow::Result<Vec<dashtext_core::ActionRun>> {
+        Ok(self.store.action_runs(id)?)
+    }
+
+    #[cfg(unix)]
+    pub fn clear_action_runs(&self, id: DraftId) -> anyhow::Result<()> {
+        Ok(self.store.clear_action_runs(id)?)
+    }
+
     pub fn setting(&self, key: &str) -> Option<String> {
         self.store.setting(key).unwrap_or_else(|e| {
             log::warn!("Unable to read {key}: {e}");

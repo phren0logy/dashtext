@@ -65,7 +65,7 @@ gpui_kit::actions!(
 );
 
 #[cfg(unix)]
-gpui_kit::actions!(dashtext, [RunAction, ManageActions]);
+gpui_kit::actions!(dashtext, [RunAction, ManageActions, ActionLog]);
 
 pub fn bind_keys(cx: &mut App) {
     let drafts = Some(DRAFTS_CONTEXT);
@@ -79,6 +79,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-n", NewDraft, drafts),
         #[cfg(unix)]
         KeyBinding::new("secondary-shift-p", RunAction, drafts),
+        #[cfg(unix)]
+        KeyBinding::new("secondary-alt-l", ActionLog, drafts),
         KeyBinding::new("secondary-alt-n", NewWorkspace, drafts),
         KeyBinding::new("secondary-shift-i", ImportFolder, drafts),
         KeyBinding::new("secondary-shift-e", ExportView, drafts),

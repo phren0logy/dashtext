@@ -26,6 +26,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ### Added
 
+- Dry-run previews, per-draft action logs and reviewed retries
+- Templated HTTP headers and private request delivery to curl over stdin
 - Portable JSON actions with groups, shortcut slots, templates, script and HTTP results, and optional archiving
 - Action management in the Draft menu and CLI, with optional Omarchy editor and terminal launchers
 - Tags in Quick Capture, the editor and CLI, with nested tag search and saved workspaces

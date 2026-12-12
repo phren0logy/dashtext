@@ -897,6 +897,9 @@ impl DraftsWindow {
             .on_action(cx.listener(|this, _: &commands::RunAction, window, cx| {
                 actions::show(this, None, window, cx);
             }))
+            .on_action(cx.listener(|this, _: &commands::ActionLog, window, cx| {
+                actions::log(this, window, cx);
+            }))
             .on_action(cx.listener(|_, _: &commands::ManageActions, window, cx| {
                 Self::manage_actions(window, cx);
             }))

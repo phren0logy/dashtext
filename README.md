@@ -107,6 +107,10 @@ Dashtext reads `~/.local/state/omarchy/current/theme/dashtext.json` and updates 
 
 Press `Ctrl+Shift+P` or open **Draft → Run Action…**. Search by group or name, choose an action with the arrow keys and press Enter. Esc cancels. Dashtext saves pending edits first. Blank drafts and drafts in Trash are excluded.
 
+**Preview before running.** Highlight an action and press `Ctrl+Enter` to review the steps, rendered text and destinations without running scripts, sending requests or writing files. The preview shortens long text, hides HTTP header values and shows only the HTTP origin. Results that depend on a script or server remain unknown until execution. Press Esc to cancel or Enter to run.
+
+**Draft → Action Log…** (`Ctrl+Alt+L`) shows the last 25 completed attempts on the open draft. The library records only the action filename, time and success status against that draft. Clear the log here or permanently delete the draft to remove it. To retry, choose a run, then review the currently installed definition with the current text and selection. Running again starts at step one and can repeat earlier effects.
+
 **Draft → Manage Actions…** creates a starter action, opens an existing definition in the default editor or reveals the actions folder. Save the file and reopen the picker to see changes. The folder is `$XDG_CONFIG_HOME/dashtext/actions` (usually `~/.config/dashtext/actions`) on Linux and `~/Library/Application Support/app.dashtext.Dashtext/actions/` on macOS.
 
 **Review actions before installing them.** Actions can send text to websites, write files and run installed scripts with your user permissions. Importing a definition checks the structure and templates. It does not run the action or install scripts.
@@ -154,6 +158,8 @@ Save this as `meeting.action.json` in the actions folder. It copies the title, a
 | `script` | Send `text` to the executable named by `script` in the actions folder. Its UTF-8 output becomes `[[result]]`. |
 | `http` | GET the rendered `url`, or POST a plain-text `body` if supplied. Requires curl. Only 2xx responses succeed. The UTF-8 response becomes `[[result]]`. Requests time out after 30 seconds and have an 8 MiB response limit. |
 | `replace` | Stage `text` as the new draft. Use `"text": "[[result]]"` after a script or HTTP step. Empty replacements are refused. |
+
+For an HTTP step, optional `headers` override the default plain-text content type and may include template values. For example, use `"headers": {"Content-Type": "application/json"}` with `"body": "{\"note\":\"[[draft|json_escape]]\"}"`. The URL, headers and body travel to curl through standard input. Exported definitions contain every configured value, so keep secrets out of shared files.
 
 The default `text` for copy, append and script is `[[draft]]`. Other tags include `[[title]]`, `[[first_line]]`, `[[body]]`, `[[selection]]`, `[[tags]]`, `[[uuid]]`, `[[created_at]]`, `[[updated_at]]`, `[[date]]`, `[[date|%Y-%m]]` and `[[time]]`. Chain filters as in `[[selection|trim|url_encode]]`. Other filters include `json_escape`, `html_escape`, `uppercase`, `lowercase` and `truncate:80`.
 
@@ -261,7 +267,6 @@ The release profile uses thin LTO with a single codegen unit. On small machines,
 
 Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
-- Preview action results before running external steps
 - Global shortcuts via the XDG GlobalShortcuts portal
 - A capture API for external tools
 - Sync and eventually mobile apps

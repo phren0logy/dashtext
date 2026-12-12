@@ -1371,6 +1371,7 @@ dependencies = [
  "directories",
  "env_logger",
  "gpui-kit",
+ "http",
  "log",
  "notify",
  "serde",

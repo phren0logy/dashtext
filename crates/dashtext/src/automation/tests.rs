@@ -143,3 +143,22 @@ fn malformed_late_step_is_rejected_before_running_anything() {
     let input=br#"{"name":"broken","steps":[{"type":"copy"},{"type":"http","url":"https://example.com","body":"[[typo]]"}]}"#;
     assert_eq!(parse(input).err().expect("error").to_string(), "step 2");
 }
+
+#[test]
+fn preview_does_not_run_steps_or_disclose_request_credentials() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("would-write");
+    let action=parse(&serde_json::to_vec(&serde_json::json!({
+        "name":"Review","archive":true,"steps":[
+            {"type":"append","path":path,"text":"[[title]]"},
+            {"type":"http","url":"https://example.org/?key=private","headers":{"X-Key":"private"},"body":"[[selection]]"},
+            {"type":"replace","text":"[[result|uppercase]]"}
+        ]})).expect("json")).expect("action");
+    let rows = action.preview(&fixture("# Test")).expect("preview");
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.first().expect("first").detail, "Test");
+    assert!(rows.iter().any(|r| r.detail.contains("café")));
+    assert!(!rows.iter().any(|r| r.detail.contains("private")));
+    assert!(rows.iter().any(|r| r.detail.contains("Depends on")));
+    assert!(!path.exists());
+}

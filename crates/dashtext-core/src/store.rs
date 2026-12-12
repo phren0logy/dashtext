@@ -92,7 +92,70 @@ const MIGRATIONS: &[&str] = &[
         );
     END;
     ",
+    // 3: local execution metadata only. Keep the last 25 runs per draft.
+    "
+    CREATE TABLE action_runs (
+        run INTEGER PRIMARY KEY,
+        draft_id TEXT NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+        filename TEXT NOT NULL,
+        finished_at INTEGER NOT NULL,
+        succeeded INTEGER NOT NULL CHECK(succeeded IN (0,1))
+    ) STRICT;
+    CREATE INDEX runs_by_draft ON action_runs(draft_id, run);
+    CREATE TRIGGER trim_action_runs AFTER INSERT ON action_runs BEGIN
+        DELETE FROM action_runs WHERE draft_id = NEW.draft_id AND run <= (
+            SELECT run FROM action_runs WHERE draft_id = NEW.draft_id ORDER BY run DESC LIMIT 1 OFFSET 25
+        );
+    END;
+    ",
 ];
+
+/// Enough to find the action again without storing draft text, URLs or responses.
+#[derive(Debug)]
+pub struct ActionRun {
+    pub filename: String,
+    pub finished_at: Timestamp,
+    pub succeeded: bool,
+}
+
+impl Store {
+    pub fn record_action(&self, id: DraftId, filename: &str, succeeded: bool) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO action_runs(draft_id,filename,finished_at,succeeded)
+             SELECT id,?2,?3,?4 FROM drafts WHERE id=?1",
+            params![
+                id.to_string(),
+                filename,
+                Timestamp::now().as_millis(),
+                succeeded
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn action_runs(&self, id: DraftId) -> Result<Vec<ActionRun>> {
+        let mut query=self.conn.prepare(
+            "SELECT filename,finished_at,succeeded FROM action_runs WHERE draft_id=?1 ORDER BY run DESC"
+        )?;
+        Ok(query
+            .query_map([id.to_string()], |row| {
+                Ok(ActionRun {
+                    filename: row.get(0)?,
+                    finished_at: Timestamp::from_millis(row.get(1)?),
+                    succeeded: row.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn clear_action_runs(&self, id: DraftId) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM action_runs WHERE draft_id=?1",
+            [id.to_string()],
+        )?;
+        Ok(())
+    }
+}
 
 /// How long to wait for another process's write before failing.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -598,6 +661,38 @@ mod tests {
 
     fn store() -> Store {
         Store::open_in_memory().expect("open in-memory store")
+    }
+
+    #[test]
+    fn action_history_is_local_bounded_and_cascades() {
+        let store = store();
+        let first = store
+            .create_draft("one", Folder::Inbox, false)
+            .expect("draft")
+            .id();
+        let second = store
+            .create_draft("two", Folder::Inbox, false)
+            .expect("draft")
+            .id();
+        store.record_action(second, "other", true).expect("record");
+        for index in 0..29 {
+            store
+                .record_action(first, &index.to_string(), index % 2 == 0)
+                .expect("record");
+        }
+        let runs = store.action_runs(first).expect("runs");
+        assert_eq!(runs.len(), 25);
+        assert_eq!(runs.first().expect("latest").filename, "28");
+        assert!(runs.first().expect("latest").succeeded);
+        assert_eq!(runs.last().expect("oldest").filename, "4");
+        store.clear_action_runs(first).expect("clear");
+        assert!(store.action_runs(first).expect("runs").is_empty());
+        assert_eq!(store.action_runs(second).expect("other").len(), 1);
+        store.delete(second).expect("delete");
+        store
+            .record_action(second, "late", false)
+            .expect("late completion");
+        assert!(store.action_runs(second).expect("deleted").is_empty());
     }
 
     #[test]
