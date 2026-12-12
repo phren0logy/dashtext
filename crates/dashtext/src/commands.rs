@@ -35,6 +35,7 @@ gpui_kit::actions!(
         QuickCapture,
         /// Start a new draft in the drafts window.
         NewDraft,
+        SaveDraft,
         /// Move focus to the search field of the draft list.
         FocusSearch,
         /// Move focus to the draft list.
@@ -79,6 +80,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-w", CloseWindow, None),
         KeyBinding::new("secondary-shift-n", QuickCapture, None),
         KeyBinding::new("secondary-n", NewDraft, drafts),
+        KeyBinding::new("secondary-s", SaveDraft, drafts),
         #[cfg(unix)]
         KeyBinding::new("secondary-shift-p", RunAction, drafts),
         #[cfg(unix)]

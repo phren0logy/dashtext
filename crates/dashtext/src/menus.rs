@@ -36,6 +36,7 @@ fn build(state: MenuState) -> Vec<Menu> {
     vec![
         Menu::new("File").items([
             MenuItem::action("New Draft", commands::NewDraft),
+            MenuItem::action("Save Draft", commands::SaveDraft),
             MenuItem::action("Quick Capture…", commands::QuickCapture),
             MenuItem::separator(),
             MenuItem::action("Back Up Library…", commands::BackupLibrary),

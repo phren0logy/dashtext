@@ -53,8 +53,10 @@ pub fn init(cx: &mut App) {
             let drafts = windows.drafts.clone();
             let capture = windows.capture.clone();
             if let Some((handle, view)) = capture
-                && !handle
-                    .update(cx, |_, window, cx| {
+                // Updating the typed handle borrows Root, which the error
+                // notification also needs when stashing fails.
+                && !cx
+                    .update_window(handle.into(), |_, window, cx| {
                         view.update(cx, |this, cx| this.can_close(window, cx))
                             .unwrap_or(true)
                     })
@@ -297,6 +299,35 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(cx.update(scope), Scope::Inbox);
         assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    }
+
+    #[gpui_kit::test]
+    fn quit_with_a_failed_capture_stash_allows_retry(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &[]);
+        let window = cx.update(|cx| {
+            super::init(cx);
+            open_capture(cx);
+            cx.global::<Windows>().capture.as_ref().expect("capture").0
+        });
+        cx.run_until_parked();
+        let db = rusqlite::Connection::open(dir.path().join("library.db")).expect("db");
+        db.execute_batch(
+            "CREATE TRIGGER fail BEFORE INSERT ON settings BEGIN SELECT RAISE(ABORT,'busy'); END;",
+        )
+        .expect("trigger");
+        cx.update_window(window.into(), |_, window, cx| {
+            window.input("pending", cx);
+            window.press("secondary-q", cx);
+        })
+        .expect("capture");
+        cx.run_until_parked();
+        db.execute_batch("DROP TRIGGER fail").expect("retry");
+        cx.update_window(window.into(), |_, window, cx| {
+            window.press("secondary-enter", cx);
+        })
+        .expect("still open");
+        cx.run_until_parked();
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["pending"]);
     }
 
     #[gpui_kit::test]

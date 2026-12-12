@@ -237,6 +237,7 @@ dashtext actions export meeting ./meeting.action.json
 | Command | Shortcut |
 | --- | --- |
 | New draft | `Ctrl+N` |
+| Save now or retry a failed save | `Ctrl+S` |
 | Quick capture | `Ctrl+Shift+N` |
 | Edit tags | `Ctrl+Shift+T` |
 | New workspace | `Ctrl+Alt+N` |

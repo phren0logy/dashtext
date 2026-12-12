@@ -901,11 +901,17 @@ impl DraftsWindow {
             .border_color(cx.theme().border)
             .text_xs()
             .text_color(cx.theme().muted_foreground)
-            .child(format!("{words} · {characters}"))
-            .child(div().flex_1())
             .map(|this| match error {
-                Some(error) => this.child(div().text_color(cx.theme().danger).child(error)),
-                None => this.children(modified),
+                Some(error) => {
+                    this.child(div().flex_1().text_color(cx.theme().danger).child(error))
+                        .child(Button::new("retry-save").small().label("Retry").on_click(
+                            |_, w, c| w.dispatch_action(commands::SaveDraft.boxed_clone(), c),
+                        ))
+                }
+                None => this
+                    .child(format!("{words} · {characters}"))
+                    .child(div().flex_1())
+                    .children(modified),
             })
     }
 }
@@ -978,6 +984,9 @@ impl Render for DraftsWindow {
         let list_width = window.rem_size() * 22.;
 
         self.command_root(cx)
+            .on_action(cx.listener(|this, _: &commands::SaveDraft, _, cx| {
+                this.editor.update(cx, DraftEditor::save);
+            }))
             .on_action(cx.listener(|this, _: &commands::NewDraft, window, cx| {
                 this.start_new_draft(window, cx);
             }))
@@ -1256,6 +1265,12 @@ mod tests {
         assert_eq!(test_support::contents(cx, Scope::Inbox), ["Original"]);
         assert!(cx.update(|cx| drafts.read(cx).editor.read(cx).error().is_some()));
         db.execute_batch("DROP TRIGGER fail").expect("retry");
+        type_keys(cx, window, &["secondary-s"]);
+        assert_eq!(
+            open_content(cx, &drafts).as_deref(),
+            Some("Original change")
+        );
+        assert!(cx.update(|cx| drafts.read(cx).editor.read(cx).error().is_none()));
         type_keys(cx, window, &["secondary-n"]);
         assert_eq!(
             test_support::contents(cx, Scope::Inbox),
