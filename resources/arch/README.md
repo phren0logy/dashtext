@@ -12,6 +12,36 @@ For older GPUI libraries, use `dashtext verify /path/to/library.db` first. Run `
 
 Keep the workspace, lockfile, browser manifest, PKGBUILD and documentation versions aligned. On the fork, enable GitHub Actions if disabled. Run the Arch workflow manually to build artifacts without publishing. A pushed version tag matching the package version also prepares a draft GitHub release. Review the build and checksums before publishing. The upstream signing workflow is separate.
 
-The generated AUR archive contains PKGBUILD and .SRCINFO for a source build. It expects the exact source tarball attached to the corresponding GitHub release. After publication, verify the recipe in a clean Arch environment with `makepkg --verifysource` followed by `makepkg`. Check name availability and AUR submission requirements before uploading separately. No AUR credentials are needed for a local build.
-
 The release includes a standalone Omarchy plugin Git bundle and tarball. Use a matching version tag such as `v0.6.0`. To offer an early build, mark its draft as a GitHub prerelease before publishing. Promote those same artifacts to stable by clearing the prerelease flag after testing. Give changed builds a new version. The updater compares numeric version and package revision, ignores drafts and includes prereleases only with `--channel beta`. It requires Python 3.11 or newer and a GitHub SHA-256 asset digest. This check relies on the integrity of the fork’s release account.
+
+## Preview AUR packages
+
+The source package `dashtext-omarchy` compiles the tagged source with the locked Rust dependencies. The prebuilt package `dashtext-omarchy-bin` extracts the x86-64 Arch release. Both provide `dashtext` and share its data directory. Install only one.
+
+The **AUR recipes** workflow accepts a published tag through **Run workflow**. A manual run verifies both downloads against GitHub’s SHA-256 digests and uploads the recipes as an artifact. Select **build** to build both packages in separate Arch containers and install each in a fresh minimal Arch environment. Manual runs cannot publish, even if publishing has been enabled. For example, to preview the beta from the command line, run
+
+```sh
+gh workflow run aur.yml --ref omarchy -f tag=v0.6.0 -f build=true
+```
+
+For a local preview on Arch, use Python 3.11 or later, Git, `base-devel` and Docker. The output directory must be empty or absent. Omit `AUR_ALLOW_PRERELEASE` for stable releases.
+
+```sh
+AUR_ALLOW_PRERELEASE=1 tools/aur-recipes v0.6.0 target/aur-preview
+tools/test-aur-build target/aur-preview/dashtext-omarchy
+tools/test-aur-build target/aur-preview/dashtext-omarchy-bin
+```
+
+Each directory contains `PKGBUILD`, `.SRCINFO` and `LICENSE`. The release build uses the same generator with local assets before upload. Preview again from GitHub to verify the published files. Run `python3 tools/test-aur.py` for local metadata and digest checks. With `python-yaml` installed, `python3 tools/test-aur-publish.py` exercises the publishing step against two disposable Git repositories with network protocols disabled.
+
+## Enable AUR publication
+
+Publishing is off by default. The [AUR submission guidelines](https://wiki.archlinux.org/title/AUR_submission_guidelines) cover package ownership, naming and SSH access. Confirm both names remain available or belong to the publishing account. Review the recipes and run the full preview first.
+
+1. Register a dedicated Ed25519 public key with the AUR account. Keep its private key out of the repository. Check the pinned AUR host key in the workflow against the [published fingerprint](https://aur.archlinux.org/).
+2. Create the GitHub environment `aur` with required reviewers and restrict deployments to trusted release tags. Protect release tags and the default branch. Store the dedicated noninteractive private key as the environment secret `AUR_SSH_PRIVATE_KEY`. Set environment variables `AUR_GIT_NAME` and `AUR_GIT_EMAIL` to the identity intended for public commits.
+3. Set the repository variable `AUR_PUBLISH_ENABLED` to `true` only when ready. Remove it to disable future publishing.
+
+On a stable release, both validation jobs must pass before the environment can publish. The publishing job reads the generated files without running their contents. It checks both repositories before pushing, skips unchanged commits and rejects downgrades or changes without a version bump. The two pushes are independent. If the second fails, correct the cause and rerun the failed job. The first repository will be skipped if unchanged.
+
+A release tag created before this workflow existed may lack the release trigger. For such a tag, use the verified manual preview and follow the ArchWiki upload steps, or publish with the next stable release. Never move a published tag to trigger automation.

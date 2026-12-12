@@ -316,7 +316,7 @@ macOS uses `~/Library/Application Support/app.dashtext.Dashtext/` and Windows us
 
 Download the [0.6.0 beta for x86-64 Arch Linux](https://github.com/phren0logy/dashtext/releases/tag/v0.6.0) and follow the checksum and installation instructions there. The optional [Omarchy bar widget](https://github.com/phren0logy/omarchy-dashtext) can be installed and updated independently. [Watch Quick Capture and Recent in 11 seconds](https://github.com/phren0logy/omarchy-dashtext/releases/download/v0.6.1/dashtext-demo.mp4).
 
-To build locally on Omarchy or x86-64 Arch Linux, run these commands from this checkout with Rust, Git, `base-devel` and `just` installed.
+To build locally on Omarchy or x86-64 Arch Linux, run these commands from this checkout with Rust, Git, `base-devel`, `clang`, `cmake`, `just` and the [runtime dependencies](resources/arch/PKGBUILD) installed.
 
 ```bash
 just package-arch
@@ -378,7 +378,7 @@ Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
 The `omarchy` branch carries this distribution. Keep general fixes in focused commits. For a contribution to [upstream](https://github.com/joshuadavidthomas/dashtext), start a branch from the latest upstream main and cherry-pick only the relevant commits. Keep desktop-specific integration optional.
 
-`just release-arch` builds a clean committed revision, source archive, checksums and AUR recipe under `target/release-arch`. The Arch workflow prepares a draft release on a matching version tag. Manual runs build artifacts only. AUR submission is separate. See [release instructions](resources/arch/README.md).
+`just release-arch` builds a clean committed revision, source archive, checksums and both AUR recipes under `target/release-arch`. The Arch workflow prepares a draft release on a matching version tag. Manual runs build artifacts only. AUR publishing is opt-in and disabled by default. See [release instructions](resources/arch/README.md).
 
 The code is a Cargo workspace:
 

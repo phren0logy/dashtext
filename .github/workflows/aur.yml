@@ -1,0 +1,159 @@
+name: AUR recipes
+
+on:
+  release:
+    # Includes promotion from prerelease. Listening to published too would duplicate stable runs.
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to preview, including betas (never pushes)
+        required: true
+        type: string
+      build:
+        description: Also build and install the recipes in isolated Arch environments
+        type: boolean
+        default: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  recipes:
+    if: >-
+      github.repository == 'phren0logy/dashtext' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (!github.event.release.draft && !github.event.release.prerelease))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Generate both recipes from verified release assets
+        env:
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          AUR_ALLOW_PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir "$RUNNER_TEMP/aur"
+          docker run --rm -e TAG -e AUR_ALLOW_PRERELEASE -e BUILDER_UID="$(id -u)" \
+            -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/aur:/output" \
+            archlinux:base-devel bash -euc '
+              pacman -Syu --noconfirm --needed python python-yaml git ca-certificates
+              useradd -m -u "$BUILDER_UID" builder
+              cd /repo
+              runuser -u builder -- python3 tools/test-aur-publish.py
+              runuser -u builder -- tools/aur-recipes "$TAG" /output/recipes
+            '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: aur-recipes
+          path: ${{ runner.temp }}/aur/recipes
+          include-hidden-files: true # .SRCINFO
+          if-no-files-found: error
+
+  validate:
+    needs: recipes
+    if: github.event_name == 'release' || inputs.build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [dashtext-omarchy, dashtext-omarchy-bin]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: aur-recipes
+          path: ${{ runner.temp }}/recipes
+      - name: Build and test in separate Arch environments
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: tools/test-aur-build "$RUNNER_TEMP/recipes/$PACKAGE"
+
+  publish:
+    needs: validate
+    if: >-
+      github.repository == 'phren0logy/dashtext' &&
+      github.event_name == 'release' && github.event.action == 'released' &&
+      !github.event.release.draft && !github.event.release.prerelease &&
+      vars.AUR_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: aur
+    concurrency: aur-publish
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: aur-recipes
+          path: ${{ runner.temp }}/recipes
+      # No checkout or execution of artifact contents in the credentialed job.
+      - name: Commit recipes and fast-forward both AUR repositories
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          AUR_GIT_NAME: ${{ vars.AUR_GIT_NAME }}
+          AUR_GIT_EMAIL: ${{ vars.AUR_GIT_EMAIL }}
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          set -u
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          : "${AUR_GIT_NAME:?}" "${AUR_GIT_EMAIL:?}" "${AUR_SSH_PRIVATE_KEY:?}"
+          umask 077
+          export KEYS
+          KEYS=$(mktemp -d)
+          trap 'rm -rf "$KEYS"' EXIT
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$KEYS/key"
+          unset AUR_SSH_PRIVATE_KEY
+          # Ed25519 fingerprint from https://aur.archlinux.org/
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > "$KEYS/hosts"
+          # shellcheck disable=SC2016 # Git expands KEYS when invoking ssh.
+          export GIT_SSH_COMMAND='ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i "$KEYS/key" -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile="$KEYS/hosts"'
+
+          package_version() {
+            local version
+            version=$(awk '$1 == "pkgver" {v=$3} $1 == "pkgrel" {r=$3} END {print v "-" r}')
+            [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$ ]] || return 1
+            echo "$version"
+          }
+
+          pending=()
+          for pkg in dashtext-omarchy dashtext-omarchy-bin; do
+            src="$RUNNER_TEMP/recipes/$pkg"
+            grep -Fxq "pkgbase = $pkg" "$src/.SRCINFO"
+            grep -Fxq "pkgname = $pkg" "$src/.SRCINFO"
+            grep -Fxq $'\tpkgver = '"${TAG#v}" "$src/.SRCINFO"
+            next=$(package_version < "$src/.SRCINFO")
+            git -c init.defaultBranch=master clone --no-checkout "ssh://aur@aur.archlinux.org/$pkg.git" "$pkg"
+            cd "$pkg"
+            [[ $(git branch --show-current) == master ]]
+            previous=
+            if git rev-parse --verify -q HEAD >/dev/null; then
+              git read-tree HEAD
+              previous=$(git show HEAD:.SRCINFO | package_version)
+            fi
+            install -m644 "$src"/{PKGBUILD,.SRCINFO,LICENSE} .
+            git add -f -- PKGBUILD .SRCINFO LICENSE
+            if ! git diff --cached --quiet; then
+              if [[ -n $previous && $(printf '%s\n' "$previous" "$next" | sort -V | tail -1) == "$previous" ]]; then
+                echo "Refusing to replace $pkg $previous with $next. Increment pkgver or pkgrel." >&2
+                exit 1
+              fi
+              git -c user.name="$AUR_GIT_NAME" -c user.email="$AUR_GIT_EMAIL" commit -m "Update $pkg to $TAG"
+              pending+=("$pkg")
+            fi
+            cd ..
+          done
+          for pkg in "${pending[@]}"; do
+            git -C "$pkg" push origin HEAD:master
+          done

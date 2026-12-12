@@ -4,13 +4,13 @@ conflicts=('dashtext')
 pkgver=0.6.0
 provides=("dashtext=$pkgver")
 pkgrel=1
-pkgdesc='Quick capture and a Markdown inbox for the desktop'
+pkgdesc='Quick capture and a Markdown inbox with optional Omarchy integration'
 arch=('x86_64')
 url='https://github.com/phren0logy/dashtext'
 license=('Apache-2.0')
-depends=('glibc' 'gcc-libs' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'fontconfig' 'vulkan-icd-loader' 'wayland')
-makedepends=('cargo' 'git' 'pkgconf')
+depends=('glibc' 'libgcc' 'bash' 'hicolor-icon-theme' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'fontconfig' 'vulkan-icd-loader' 'wayland')
 optdepends=('python: Omarchy setup, diagnostics and launcher'
+            'quickshell: optional Omarchy bar widget'
             'walker: alternate draft picker'
             'waybar: optional Inbox counter'
             'wl-clipboard: Wayland clipboard capture and copy action'
@@ -19,6 +19,7 @@ optdepends=('python: Omarchy setup, diagnostics and launcher'
             'less: read a draft in an Omarchy terminal'
             'libnotify: clipboard notifications on Omarchy'
             'xdg-desktop-portal: native folder selection')
+makedepends=('cargo' 'git' 'pkgconf' 'clang' 'cmake')
 options=('!debug' '!lto' '!buildflags')
 
 build() {

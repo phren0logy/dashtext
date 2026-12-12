@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Generate both AUR repositories from verified GitHub or local release assets."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "phren0logy/dashtext"
+NAME = "dashtext-omarchy"
+HEADER = """# Maintainer: phren0logy (https://github.com/phren0logy)
+# SPDX-License-Identifier: Apache-2.0
+
+"""
+SOURCE = """provides=("dashtext=$pkgver")
+conflicts=('dashtext')
+options=('!debug' '!lto' '!buildflags')
+source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+"""
+BUILD = """
+prepare() {
+    cd "$srcdir/$pkgname-$pkgver"
+    cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
+}
+
+build() {
+    cd "$srcdir/$pkgname-$pkgver"
+    cargo build --profile release-fast --frozen --target-dir target
+}
+
+check() {
+    cd "$srcdir/$pkgname-$pkgver"
+    test "$(target/release-fast/dashtext --version)" = "dashtext $pkgver"
+}
+
+"""
+BINARY = """provides=("dashtext=$pkgver" "dashtext-omarchy=$pkgver")
+conflicts=('dashtext' 'dashtext-omarchy')
+options=('!debug' '!strip')
+_asset="dashtext-omarchy-$pkgver-$pkgrel-$CARCH.pkg.tar.zst"
+source=("$url/releases/download/v$pkgver/$_asset")
+noextract=("$_asset")
+"""
+REPACK = """
+package() {
+    bsdtar -xf "$srcdir/$_asset" -C "$pkgdir" usr
+    mv "$pkgdir/usr/share/licenses/dashtext-omarchy" "$pkgdir/usr/share/licenses/$pkgname"
+}
+"""
+
+
+def assets(tag, release, allow_beta=False):
+    if release["tag_name"] != tag or release["draft"] or (release["prerelease"] and not allow_beta):
+        raise ValueError("Expected a published stable release for this tag")
+    prefix = f"{NAME}-{tag[1:]}"
+    versions = {}
+    for item in release["assets"]:
+        name = item["name"]
+        match = re.fullmatch(re.escape(prefix) + r"-([1-9][0-9]*)-x86_64\.pkg\.tar\.zst", name)
+        if match or name == prefix + ".tar.gz":
+            digest = item.get("digest") or ""
+            if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+                raise ValueError(f"Missing SHA-256 digest for {name}")
+            key = int(match[1]) if match else 0
+            if key in versions:
+                raise ValueError("Ambiguous release asset")
+            versions[key] = digest[7:]
+    if 0 not in versions or len(versions) < 2:
+        raise ValueError("Expected both source and x86_64 package")
+    revision = max(versions)
+    return revision, versions[0], versions[revision]
+
+
+def recipe(version, revision, binary, digest):
+    local = (ROOT / "resources/arch/PKGBUILD").read_text()
+    metadata = local[local.index("pkgdesc="):local.index("makedepends=" if binary else "options=")]
+    if binary:
+        metadata = metadata.replace("integration'", "integration (prebuilt)'")
+    name = NAME + ("-bin" if binary else "")
+    text = HEADER + f"pkgname={name}\npkgver={version}\npkgrel={revision}\n" + metadata
+    text += BINARY if binary else SOURCE
+    text += f"sha256sums=('{digest}')\n"
+    if binary:
+        return text + REPACK
+    package = local[local.index("package() {"):].replace('"$startdir/../.."', '"$srcdir/$pkgname-$pkgver"')
+    return text + BUILD + package
+
+
+def generate(tag, output, local=None):
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        raise ValueError("Expected vMAJOR.MINOR.PATCH")
+    output = output.resolve()
+    if output.exists() and any(output.iterdir()):
+        raise ValueError("Use an empty output directory")
+    if local:
+        prefix = f"{NAME}-{tag[1:]}"
+        release = dict(tag_name=tag, draft=False, prerelease=False, assets=[])
+        for path in [local / (prefix + ".tar.gz"), *local.glob(prefix + "-*-x86_64.pkg.tar.zst")]:
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            release["assets"].append(dict(name=path.name, digest="sha256:" + digest))
+    else:
+        with urllib.request.urlopen(f"https://api.github.com/repos/{REPO}/releases/tags/{tag}", timeout=30) as response:
+            release = json.load(response)
+    revision, source, binary = assets(tag, release, os.getenv("AUR_ALLOW_PRERELEASE") == "1")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        cache = (local or Path(temp)).resolve()
+        stage = Path(temp) / "recipes"
+        for name, digest in [(NAME, source), (NAME + "-bin", binary)]:
+            directory = stage / name
+            directory.mkdir(parents=True)
+            (directory / "PKGBUILD").write_text(recipe(tag[1:], revision, name != NAME, digest))
+            shutil.copyfile(ROOT / "LICENSE", directory / "LICENSE")
+            with (directory / ".SRCINFO").open("w") as info:
+                subprocess.run(["makepkg", "--printsrcinfo"], cwd=directory, stdout=info, check=True)
+            subprocess.run(["makepkg", "--verifysource"], cwd=directory,
+                           env={**os.environ, "SRCDEST": str(cache)}, check=True)
+            if (directory / "src").is_dir():
+                (directory / "src").rmdir()
+        stage.replace(output)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tag")
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--local", type=Path, help="Use a local Arch build directory instead of GitHub")
+    args = parser.parse_args()
+    try:
+        generate(args.tag, args.output, args.local)
+    except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))

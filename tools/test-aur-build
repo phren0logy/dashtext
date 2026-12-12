@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Build one generated recipe and smoke-test the package without build dependencies.
+set -euo pipefail
+recipe=$(realpath "${1:?pass a generated AUR recipe directory}")
+test -f "$recipe/PKGBUILD"
+test -f "$recipe/.SRCINFO"
+out=$(mktemp -d)
+trap 'rm -rf -- "$out"' EXIT
+
+docker run --rm -i -v "$recipe:/recipe:ro" -v "$out:/out" archlinux:base-devel bash -eu <<'BUILD'
+useradd -m builder
+install -d -o builder /home/builder/pkg
+cd /home/builder/pkg
+install -o builder -m644 /recipe/{PKGBUILD,.SRCINFO,LICENSE} .
+runuser -u builder -- makepkg --printsrcinfo > /tmp/info
+diff -u .SRCINFO /tmp/info
+mapfile -t deps < <(awk '$1 == "depends" || $1 == "makedepends" {print $3 == "cargo" ? "rust" : $3}' .SRCINFO)
+pacman -Syu --needed --noconfirm "${deps[@]}"
+runuser -u builder -- makepkg --cleanbuild --noconfirm
+install -m644 "$(runuser -u builder -- makepkg --packagelist)" /out/
+BUILD
+
+docker run --rm -i -v "$out:/out:ro" archlinux:base bash -eu <<'INSTALL'
+# The minimal image normally discards documentation, which breaks pacman -Qkk.
+sed -i '/^NoExtract .*usr\/share\/doc\//d' /etc/pacman.conf
+pacman -Syu --noconfirm
+pacman -U --noconfirm /out/*.pkg.tar.zst
+pkg=$(pacman -Qqp /out/*.pkg.tar.zst)
+pacman -Qkk "$pkg"
+useradd -m tester
+runuser -u tester -- dashtext --version
+runuser -u tester -- dashtext list --widget-state
+runuser -u tester -- dashtext new "Disposable runtime check"
+runuser -u tester -- dashtext list --json | grep -F "Disposable runtime check"
+INSTALL
