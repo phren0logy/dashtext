@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+dir="${DASHTEXT_NOTES_DIR:-$HOME/Documents/Daily}"
+mkdir -p "$dir"
+{
+  cat
+  printf '\n\n'
+} >> "$dir/$(date +%F).md"

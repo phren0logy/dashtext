@@ -1,5 +1,7 @@
 //! The drafts window: the library's scopes, the draft list and the editor.
 
+#[cfg(unix)]
+mod actions;
 mod editor;
 mod list;
 
@@ -827,9 +829,19 @@ impl Render for DraftsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let list_width = window.rem_size() * 22.;
 
-        v_flex()
-            .key_context(DRAFTS_CONTEXT)
-            .track_focus(&self.focus_handle)
+        let root = v_flex().key_context(DRAFTS_CONTEXT);
+        #[cfg(unix)]
+        let root = root.on_action(cx.listener(|this, _: &commands::RunAction, window, cx| {
+            let editor = this.editor.read(cx);
+            if !editor
+                .draft()
+                .is_some_and(|draft| draft.folder() == Folder::Trash)
+            {
+                actions::show(editor.action_text(cx), window, cx);
+            }
+        }));
+
+        root.track_focus(&self.focus_handle)
             .size_full()
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(|this, _: &commands::NewDraft, window, cx| {

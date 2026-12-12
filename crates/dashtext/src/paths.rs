@@ -21,9 +21,18 @@ pub struct Paths {
 }
 
 impl Paths {
+    fn project_dirs() -> anyhow::Result<ProjectDirs> {
+        ProjectDirs::from("app", "dashtext", "Dashtext")
+            .context("could not determine the home directory")
+    }
+
+    #[cfg(unix)]
+    pub fn actions() -> anyhow::Result<PathBuf> {
+        Ok(Self::project_dirs()?.config_dir().join("actions"))
+    }
+
     pub fn resolve() -> anyhow::Result<Self> {
-        let dirs = ProjectDirs::from("app", "dashtext", "Dashtext")
-            .context("could not determine the home directory")?;
+        let dirs = Self::project_dirs()?;
         let data_dir = dirs.data_dir().to_path_buf();
         // Without `$XDG_RUNTIME_DIR` (or off Linux) keep the socket beside
         // the library; it is private to the user either way.

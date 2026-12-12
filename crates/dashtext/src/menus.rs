@@ -52,6 +52,8 @@ fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action("Select All", input::SelectAll),
         ]),
         Menu::new("Draft").items([
+            #[cfg(unix)]
+            MenuItem::action("Run Action…", commands::RunAction).disabled(in_trash),
             MenuItem::action(
                 if flagged { "Unflag" } else { "Flag" },
                 commands::ToggleFlag,

@@ -30,9 +30,13 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 dashtext                      Open the drafts window
 dashtext inbox                Switch to Inbox, even from another folder
 dashtext capture              Open the quick capture window
+dashtext clipboard            Save Wayland clipboard text to Inbox (Linux)
+dashtext clipboard --primary  Save the current Wayland selection instead
 dashtext new "Call Sam"       Add a draft to the inbox
 echo "from a pipe" | dashtext new --flag
 ```
+
+On Linux, `dashtext clipboard` uses `wl-paste` from `wl-clipboard`. It reads text only when invoked, keeps whitespace and line breaks, and rejects empty or non-text clipboards. Add `--flag` to flag the draft. Like `dashtext new`, it prints the draft ID without opening a window.
 
 A second `dashtext` hands its request to the running instance, so `dashtext capture` opens instantly once the app is running.
 
@@ -56,8 +60,9 @@ With Dashtext on your `PATH`, you can enable either or both integrations from th
 | --- | --- |
 | `Super+D` | Bring Quick Capture to the active workspace, centered and ready to type |
 | `Super+Alt+D` | Open or focus the drafts window and switch to Inbox |
+| `Super+Shift+V` | Save clipboard text directly to Inbox and show a notification |
 
-Check for conflicts with `omarchy menu keybindings --print`. To change either shortcut, edit the two bindings at the end of the installed Lua file.
+The clipboard shortcut uses `wl-paste` and `notify-send`. Check for conflicts with `omarchy menu keybindings --print`. To change a shortcut, edit the bindings at the end of the installed Lua file.
 
 ```bash
 install -Dm644 resources/omarchy/dashtext.lua ~/.config/hypr/dashtext.lua
@@ -74,6 +79,25 @@ omarchy theme refresh
 
 Dashtext reads `~/.local/state/omarchy/current/theme/dashtext.json` and updates open windows when Omarchy switches themes. To restore system appearance, remove the template and run `omarchy theme refresh` again. To disable the shortcuts and window rules, remove the `require` line and reload Hyprland.
 
+### Shell actions (Linux and macOS)
+
+Open **Draft → Run Action…** or press `Ctrl+Shift+P`. Type to filter, use the arrow keys to choose an action, and press Enter to run it or Esc to cancel. Actions receive the current text, including edits waiting for autosave. Blank drafts and drafts in Trash are excluded.
+
+On Linux, install the two optional examples from the repository root.
+
+```bash
+actions="${XDG_CONFIG_HOME:-$HOME/.config}/dashtext/actions"
+mkdir -p "$actions"
+cp -n resources/actions/* "$actions/"
+```
+
+- **Append to daily note** appends to `~/Documents/Daily/YYYY-MM-DD.md`. Set `DASHTEXT_NOTES_DIR` to choose another folder.
+- **Copy to clipboard** uses `wl-copy` from `wl-clipboard` on Wayland.
+
+To add an action, put an executable script with a shebang in that directory. On macOS use `~/Library/Application Support/app.dashtext.Dashtext/actions/`. The picker reads the directory each time it opens and uses filenames as labels. Hidden files and symlinks are skipped.
+
+**Only install scripts you trust.** They run with your user permissions and receive the full draft on standard input. Dashtext leaves the draft unchanged, discards stdout and stderr, and reports success or failure from the exit status.
+
 ### Keyboard shortcuts
 
 | Command | Shortcut |
@@ -82,6 +106,7 @@ Dashtext reads `~/.local/state/omarchy/current/theme/dashtext.json` and updates 
 | Quick capture | `Ctrl+Shift+N` |
 | Search drafts | `Ctrl+F` |
 | Back to the list from the editor | `Esc` |
+| Run action (Linux and macOS) | `Ctrl+Shift+P` |
 | Flag / unflag | `Ctrl+Shift+L` |
 | Archive / move to inbox | `Ctrl+Shift+A` |
 | Move to trash / restore | `Ctrl+Shift+Backspace` |

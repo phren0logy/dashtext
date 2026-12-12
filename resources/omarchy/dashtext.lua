@@ -29,3 +29,10 @@ end
 
 bind("SUPER + D", "Dashtext quick capture", "dashtext capture", capture)
 bind("SUPER + ALT + D", "Dashtext inbox", "dashtext inbox", drafts)
+o.bind("SUPER + SHIFT + V", "Save clipboard to Dashtext", [[
+  if dashtext clipboard >/dev/null; then
+    notify-send -a Dashtext "Clipboard saved to Inbox"
+  else
+    notify-send -a Dashtext "Could not save clipboard" "Copy some text and try again."
+  fi
+]])

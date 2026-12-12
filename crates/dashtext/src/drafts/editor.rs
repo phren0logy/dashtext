@@ -87,6 +87,12 @@ impl DraftEditor {
         }
     }
 
+    /// Include edits still waiting for the autosave timer.
+    #[cfg(unix)]
+    pub fn action_text(&self, cx: &gpui_kit::App) -> String {
+        self.input.read(cx).value().to_string()
+    }
+
     pub fn draft(&self) -> Option<&Draft> {
         self.draft.as_ref()
     }

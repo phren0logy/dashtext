@@ -26,6 +26,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ### Added
 
+- Wayland clipboard and primary selection capture with `dashtext clipboard` and an optional Omarchy shortcut
+- Searchable shell actions on Linux and macOS, with daily note and Wayland clipboard examples
 - Optional Omarchy shortcuts, floating quick capture and live theme integration
 - `dashtext inbox` opens the inbox even when another folder was selected
 - Quick capture window that keeps unsaved text across closes and restarts

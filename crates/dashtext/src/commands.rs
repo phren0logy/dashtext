@@ -55,6 +55,9 @@ gpui_kit::actions!(
     ]
 );
 
+#[cfg(unix)]
+gpui_kit::actions!(dashtext, [RunAction]);
+
 pub fn bind_keys(cx: &mut App) {
     let drafts = Some(DRAFTS_CONTEXT);
     let capture = Some(CAPTURE_CONTEXT);
@@ -65,6 +68,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-w", CloseWindow, None),
         KeyBinding::new("secondary-shift-n", QuickCapture, None),
         KeyBinding::new("secondary-n", NewDraft, drafts),
+        #[cfg(unix)]
+        KeyBinding::new("secondary-shift-p", RunAction, drafts),
         KeyBinding::new("secondary-f", FocusSearch, drafts),
         KeyBinding::new("secondary-shift-l", ToggleFlag, drafts),
         KeyBinding::new("secondary-shift-a", ToggleArchive, drafts),

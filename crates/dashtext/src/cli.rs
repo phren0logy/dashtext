@@ -34,6 +34,16 @@ enum Command {
     /// Bind this to a global shortcut in your desktop environment for
     /// system-wide capture.
     Capture,
+    /// Save Wayland clipboard text directly to the inbox.
+    #[cfg(target_os = "linux")]
+    Clipboard {
+        /// Use the primary selection instead of the regular clipboard.
+        #[arg(long)]
+        primary: bool,
+        /// Flag the new draft.
+        #[arg(long)]
+        flag: bool,
+    },
     /// Add a draft to the inbox without opening a window.
     New {
         /// The draft's text. Read from standard input when omitted.
@@ -57,6 +67,12 @@ impl Cli {
             Command::Open => Ok(Invocation::Gui(Request::Open)),
             Command::Inbox => Ok(Invocation::Gui(Request::Inbox)),
             Command::Capture => Ok(Invocation::Gui(Request::Capture)),
+            #[cfg(target_os = "linux")]
+            Command::Clipboard { primary, flag } => {
+                let content = read_clipboard(primary)?;
+                save_draft(paths, &content, flag)?;
+                Ok(Invocation::Done)
+            }
             Command::New { text, flag } => {
                 new_draft(paths, &text, flag)?;
                 Ok(Invocation::Done)
@@ -80,15 +96,60 @@ fn new_draft(paths: &Paths, text: &[String], flag: bool) -> anyhow::Result<()> {
         text.join(" ")
     };
 
+    save_draft(paths, &content, flag)
+}
+
+#[cfg(target_os = "linux")]
+fn read_clipboard(primary: bool) -> anyhow::Result<String> {
+    let mut paste = std::process::Command::new("wl-paste");
+    if primary {
+        paste.arg("--primary");
+    }
+    let output = paste
+        .args(["--no-newline", "--type", "text"])
+        .output()
+        .context("could not start wl-paste (install wl-clipboard)")?;
+    if !output.status.success() {
+        bail!("no text available from wl-paste ({})", output.status);
+    }
+    String::from_utf8(output.stdout).context("clipboard text is not UTF-8")
+}
+
+fn save_draft(paths: &Paths, content: &str, flag: bool) -> anyhow::Result<()> {
     if content.trim().is_empty() {
         bail!("the draft is empty");
     }
 
     let store = Store::open(&paths.library()).context("could not open the draft library")?;
-    let draft = store.create_draft(&content, Folder::Inbox, flag)?;
+    let draft = store.create_draft(content, Folder::Inbox, flag)?;
     println!("{}", draft.id());
 
     // Let a running instance show the new draft; nothing to do otherwise.
     instance::notify(paths, Request::Reload);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use dashtext_core::Scope;
+    use dashtext_core::Sort;
+
+    use super::*;
+
+    #[test]
+    fn capture_preserves_text_and_flag_and_rejects_blanks() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = Paths::in_dir(dir.path());
+        let text = "  first  \nβ\n";
+        assert!(save_draft(&paths, "  \t\n", false).is_err());
+        save_draft(&paths, text, true).expect("capture");
+        let drafts = Store::open(&paths.library())
+            .expect("open")
+            .drafts(Scope::Inbox, Sort::default())
+            .expect("inbox");
+        assert_eq!(drafts.len(), 1);
+        let draft = drafts.first().expect("saved draft");
+        assert_eq!(draft.content(), text);
+        assert!(draft.is_flagged());
+    }
 }
