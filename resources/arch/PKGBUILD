@@ -3,7 +3,7 @@ pkgname=dashtext-omarchy
 conflicts=('dashtext')
 pkgver=0.5.0
 provides=("dashtext=$pkgver")
-pkgrel=2
+pkgrel=3
 pkgdesc='Quick capture and a Markdown inbox for the desktop'
 arch=('x86_64')
 url='https://github.com/phren0logy/dashtext'

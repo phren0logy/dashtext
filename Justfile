@@ -71,3 +71,12 @@ test-omarchy:
     python3 tools/omarchy-test.py
     node --test tools/test-widget.mjs
     omarchy plugin validate resources/omarchy/phren0logy.dashtext
+
+# Upgrade an existing user-local installation from this checkout.
+upgrade-omarchy: package-arch
+    tools/upgrade-omarchy "$(cd target/arch && makepkg --packagelist)"
+
+# Exercise the real Quickshell menu in an isolated desktop session.
+[positional-arguments]
+test-widget binary="target/release-fast/dashtext":
+    timeout -k 5s 90s tools/test-widget-wayland "$1"

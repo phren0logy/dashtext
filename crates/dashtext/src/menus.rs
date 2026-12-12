@@ -73,6 +73,8 @@ fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action("Copy Draft Link", commands::CopyLink),
             MenuItem::action("Links and Backlinks…", commands::LinkedDrafts),
             MenuItem::action("Select Drafts…", commands::BulkEdit),
+            MenuItem::action("Process Inbox", commands::ProcessInbox),
+            MenuItem::action("Undo Last Move", commands::UndoMove),
             MenuItem::action("Today’s Note", commands::DailyNote),
             MenuItem::action("New from Template…", commands::FromTemplate),
         ]),

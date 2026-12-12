@@ -35,6 +35,7 @@ use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::v_flex;
 use gpui_kit::div;
+use gpui_kit::prelude::FluentBuilder as _;
 
 use crate::commands;
 use crate::commands::CAPTURE_CONTEXT;
@@ -42,6 +43,13 @@ use crate::library::Library;
 
 /// How long typing must pause before unsaved text is stashed.
 const STASH_DELAY: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Copy)]
+enum CaptureTarget {
+    Inbox,
+    Today,
+    Draft(dashtext_core::DraftId, bool),
+}
 
 /// A small window for getting text into the inbox quickly.
 ///
@@ -51,6 +59,7 @@ pub struct CaptureWindow {
     library: Entity<Library>,
     input: Entity<TextareaState>,
     tags: Entity<InputState>,
+    recent_tags: Option<Vec<String>>,
     flagged: bool,
     stash_task: Task<()>,
     focus_handle: FocusHandle,
@@ -82,9 +91,30 @@ impl CaptureWindow {
         });
         let subscriptions = vec![
             cx.subscribe_in(&tags, window, |this, _, event, window, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.schedule_stash(window, cx);
+                match event {
+                    InputEvent::Focus | InputEvent::Change => {
+                        this.recent_tags.get_or_insert_with(|| {
+                            this.library.read(cx).tags().unwrap_or_default()
+                        });
+                        if matches!(event, InputEvent::Change) {
+                            this.schedule_stash(window, cx);
+                        }
+                    }
+                    InputEvent::Blur => this.recent_tags = None,
+                    InputEvent::PressEnter {
+                        secondary: false,
+                        shift: false,
+                    } => {
+                        crate::tag_completion::accept_first(
+                            &this.tags,
+                            this.recent_tags.as_deref().unwrap_or_default(),
+                            window,
+                            cx,
+                        );
+                    }
+                    InputEvent::PressEnter { .. } => return,
                 }
+                cx.notify();
             }),
             cx.subscribe_in(&input, window, |this, _, event, window, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -114,6 +144,7 @@ impl CaptureWindow {
             library,
             input,
             tags,
+            recent_tags: None,
             flagged,
             stash_task: Task::ready(()),
             focus_handle: cx.focus_handle(),
@@ -153,17 +184,14 @@ impl CaptureWindow {
             window,
             cx,
             move |id, w, c| {
-                _ = owner.update(c, |this, c| this.save(Some((id, prepend)), w, c));
+                _ = owner.update(c, |this, c| {
+                    this.save(CaptureTarget::Draft(id, prepend), w, c);
+                });
             },
         );
     }
 
-    fn save(
-        &mut self,
-        target: Option<(dashtext_core::DraftId, bool)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn save(&mut self, target: CaptureTarget, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.text(cx);
         if text.trim().is_empty() {
             return;
@@ -171,11 +199,19 @@ impl CaptureWindow {
         let flagged = self.flagged;
         let tags = self.tags.read(cx).value();
         let result = self.library.update(cx, |library, cx| match target {
-            Some(dest) => library.extend_capture(dest, &text, &tags, flagged, cx),
-            None => library.commit_capture(&text, &tags, flagged, cx),
+            CaptureTarget::Draft(id, prepend) => {
+                library.extend_capture((id, prepend), &text, &tags, flagged, cx)
+            }
+            CaptureTarget::Today => library.append_daily_capture(&text, &tags, flagged, cx),
+            CaptureTarget::Inbox => library.commit_capture(&text, &tags, flagged, cx),
         });
         match result {
             Ok(()) => {
+                crate::widget::saved(match target {
+                    CaptureTarget::Today => "daily",
+                    CaptureTarget::Inbox => "inbox",
+                    CaptureTarget::Draft(..) => "draft",
+                });
                 self.flagged = false;
                 self.tags
                     .update(cx, |input, cx| input.set_value("", window, cx));
@@ -261,6 +297,19 @@ impl CaptureWindow {
         h_flex()
             .gap_1()
             .child(
+                Button::new("capture-daily")
+                    .ghost()
+                    .small()
+                    .icon(IconName::CalendarDays)
+                    .disabled(empty)
+                    .tooltip_with_action(
+                        "Append to Today’s Note",
+                        &commands::CaptureToday,
+                        Some(CAPTURE_CONTEXT),
+                    )
+                    .on_click(|_, w, c| w.dispatch_action(commands::CaptureToday.boxed_clone(), c)),
+            )
+            .child(
                 Button::new("capture-append")
                     .ghost()
                     .small()
@@ -288,6 +337,56 @@ impl CaptureWindow {
                     )
                     .on_click(|_, w, c| {
                         w.dispatch_action(commands::PrependCapture.boxed_clone(), c);
+                    }),
+            )
+    }
+
+    fn footer(&self, empty: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let flagged = self.flagged;
+        h_flex()
+            .flex_none()
+            .px_3()
+            .py_2()
+            .gap_2()
+            .bg(cx.theme().status_bar)
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(
+                Button::new("capture-flag")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Flag)
+                    .selected(flagged)
+                    .toggled(flagged)
+                    .tooltip_with_action(
+                        if flagged { "Unflag" } else { "Flag" },
+                        &commands::ToggleFlag,
+                        Some(CAPTURE_CONTEXT),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toggle_flag(window, cx);
+                    })),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&self.tags).small()),
+            )
+            .child(Self::target_buttons(empty))
+            .child(
+                Button::new("capture-save")
+                    .primary()
+                    .small()
+                    .label("Save to Inbox")
+                    .disabled(empty)
+                    .tooltip_with_action(
+                        "Save to Inbox",
+                        &commands::SaveCapture,
+                        Some(CAPTURE_CONTEXT),
+                    )
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(commands::SaveCapture.boxed_clone(), cx);
                     }),
             )
     }
@@ -333,11 +432,18 @@ impl Focusable for CaptureWindow {
 impl Render for CaptureWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let empty = self.text(cx).trim().is_empty();
-        let flagged = self.flagged;
+        let tags = crate::tag_completion::buttons(
+            &self.tags,
+            self.recent_tags.as_deref().unwrap_or_default(),
+            cx,
+        );
 
         v_flex()
             .key_context(CAPTURE_CONTEXT)
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &commands::CaptureToday, w, c| {
+                this.save(CaptureTarget::Today, w, c);
+            }))
             .on_action(cx.listener(|this, _: &commands::AppendCapture, w, c| {
                 this.choose_target(false, w, c);
             }))
@@ -347,7 +453,7 @@ impl Render for CaptureWindow {
             .size_full()
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(|this, _: &commands::SaveCapture, window, cx| {
-                this.save(None, window, cx);
+                this.save(CaptureTarget::Inbox, window, cx);
             }))
             .on_action(
                 cx.listener(|this, _: &commands::DismissCapture, window, cx| {
@@ -372,54 +478,20 @@ impl Render for CaptureWindow {
                         .text_base(),
                 ),
             )
-            .child(
-                h_flex()
-                    .flex_none()
-                    .px_3()
-                    .py_2()
-                    .gap_2()
-                    .bg(cx.theme().status_bar)
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        Button::new("capture-flag")
-                            .ghost()
-                            .small()
-                            .icon(IconName::Flag)
-                            .selected(flagged)
-                            .toggled(flagged)
-                            .tooltip_with_action(
-                                if flagged { "Unflag" } else { "Flag" },
-                                &commands::ToggleFlag,
-                                Some(CAPTURE_CONTEXT),
-                            )
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_flag(window, cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&self.tags).small()),
-                    )
-                    .child(Self::target_buttons(empty))
-                    .child(
-                        Button::new("capture-save")
-                            .primary()
-                            .small()
-                            .label("Save to Inbox")
-                            .disabled(empty)
-                            .tooltip_with_action(
-                                "Save to Inbox",
-                                &commands::SaveCapture,
-                                Some(CAPTURE_CONTEXT),
-                            )
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(commands::SaveCapture.boxed_clone(), cx);
-                            }),
-                    ),
-            )
+            .when(!tags.is_empty(), |pane| {
+                pane.child(
+                    h_flex()
+                        .flex_none()
+                        .px_3()
+                        .gap_1()
+                        .overflow_hidden()
+                        .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
+                            window.prevent_default();
+                        })
+                        .children(tags),
+                )
+            })
+            .child(self.footer(empty, cx))
     }
 }
 
@@ -440,6 +512,60 @@ mod tests {
         gpui_kit::Entity<CaptureWindow>,
     ) {
         test_support::open(cx, |window, cx| cx.new(|cx| CaptureWindow::new(window, cx)))
+    }
+
+    #[gpui_kit::test]
+    fn tag_enter_completes_recent_prefix_and_persists_across_escape(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &[]);
+        cx.update(|cx| {
+            crate::library::Library::global(cx).update(cx, |library, cx| {
+                library
+                    .create_tagged("First", false, "work/calls", cx)
+                    .expect("tagged");
+            });
+        });
+        let (window, view) = open_capture(cx);
+        cx.update_window(window.into(), |_, window, cx| {
+            let tags = view.read(cx).tags.clone();
+            tags.update(cx, |input, cx| input.focus(window, cx));
+        })
+        .expect("focus");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| {
+            window.input("café, #WO", cx);
+            window.press("enter", cx);
+        })
+        .expect("type");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| window.press("escape", cx))
+            .expect("dismiss");
+        cx.run_until_parked();
+        let (_, reopened) = open_capture(cx);
+        assert_eq!(
+            cx.update(|cx| reopened.read(cx).tags.read(cx).value().to_string()),
+            "café, work/calls, "
+        );
+    }
+
+    #[gpui_kit::test]
+    fn daily_shortcut_appends_to_the_same_note(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &[]);
+        for line in ["Start", "Finish"] {
+            let (window, _) = open_capture(cx);
+            cx.update_window(window.into(), |_, window, cx| {
+                window.input(line, cx);
+                window.press("secondary-alt-d", cx);
+            })
+            .expect("capture");
+            cx.run_until_parked();
+        }
+        let contents = test_support::contents(cx, Scope::Inbox);
+        assert_eq!(contents.len(), 1);
+        assert!(
+            contents
+                .first()
+                .is_some_and(|s| s.ends_with("\n\nStart\nFinish"))
+        );
     }
 
     #[gpui_kit::test]

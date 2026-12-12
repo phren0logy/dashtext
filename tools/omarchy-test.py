@@ -2,6 +2,7 @@
 """Run without a desktop, against an isolated HOME and simulated executables."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -77,6 +78,60 @@ esac
         extra.unlink()
         self.call("widget", "remove")
         self.assertFalse(widget.exists())
+
+    def test_scratchpad_override_is_opt_in_reversible_and_preserved_on_upgrade(self):
+        self.mock("hyprctl", """
+if [ "$1" = -j ]; then
+    echo '[{"modmask":65,"key":"W","description":"Omawrite"}]'
+fi
+""")
+        self.call("setup")
+        self.assertIn("local use_scratchpad = false", self.module.read_text())
+        self.assertIn("Replacing SUPER + SHIFT + W", self.call("setup", "--scratchpad", "--dry-run"))
+        self.assertIn("local use_scratchpad = false", self.module.read_text())
+        self.call("setup", "--scratchpad")
+        self.assertIn("local use_scratchpad = true", self.module.read_text())
+        self.assertNotIn('["SUPER + SHIFT + W"] = true', self.module.read_text())
+        self.assertIn("Already up to date", self.call("setup"))
+        self.call("setup", "--no-scratchpad")
+        self.assertIn("local use_scratchpad = false", self.module.read_text())
+
+    def test_user_shortcuts_win_over_opt_in_and_primary_selection(self):
+        self.mock("hyprctl", """
+if [ "$1" = -j ]; then
+    echo '[{"modmask":65,"key":"W","description":"My app"},
+           {"modmask":73,"key":"V","description":"Personal paste"}]'
+fi
+""")
+        self.call("setup", "--scratchpad")
+        self.assertIn('["SUPER + SHIFT + W"] = true', self.module.read_text())
+        self.assertIn('["SUPER + ALT + SHIFT + V"] = true', self.module.read_text())
+
+    @unittest.skipUnless(shutil.which("lua"), "Lua interpreter unavailable")
+    def test_capture_toggle_and_focus(self):
+        self.call("setup", "--scratchpad")
+        command = subprocess.check_output(
+            [shutil.which("lua"), Path(__file__).with_name("test-bindings.lua"), self.module],
+            env=self.env, text=True, timeout=10)
+        self.mock("notify-send", 'echo "$@"')
+        self.mock("dashtext", 'test "$*" = "clipboard --primary"')
+        self.mock("omarchy", 'echo "[]"')
+        self.mock("jq", 'exit "$WIDGET_DISABLED"')
+
+        def save():
+            return subprocess.check_output(["/bin/sh", "-c", command], env=self.env,
+                                           text=True, timeout=10)
+
+        self.assertIn("Selection saved", save())
+        manifest = self.root / ".config/omarchy/plugins/phren0logy.dashtext/manifest.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.touch()
+        self.env["WIDGET_DISABLED"] = "1"
+        self.assertIn("Selection saved", save())
+        self.env["WIDGET_DISABLED"] = "0"
+        self.assertEqual(save(), "")
+        self.mock("dashtext", "exit 1")
+        self.assertIn("Could not save selection", save())
 
     def test_install_conflict_and_remove(self):
         bar = self.bar.read_bytes()

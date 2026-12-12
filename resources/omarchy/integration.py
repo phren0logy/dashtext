@@ -24,7 +24,8 @@ STATE = HOME / ".local/state/dashtext/omarchy.json"
 BAR = Path(os.environ.get("XDG_CONFIG_HOME") or CONFIG) / "waybar"
 LOAD = '\nrequire("hypr.dashtext") -- Managed by Dashtext\n'
 LUA = (ASSETS / MODULE.name).read_text()
-BINDINGS = dict(re.findall(r'^(?:shortcut|bind)\("([^"]+)", "([^"]+)"', LUA, re.M))
+BINDINGS = dict(re.findall(r'^[ \t]*(?:shortcut|bind)\("([^"]+)", "([^"]+)"', LUA, re.M))
+SCRATCHPAD = "SUPER + SHIFT + W"
 MODIFIERS = {"SUPER": 64, "ALT": 8, "CTRL": 4, "SHIFT": 1}
 WAYBAR = {
     "exec": "dashtext omarchy waybar", "return-type": "json", "interval": 30,
@@ -39,7 +40,7 @@ def run(*args):
     return subprocess.run(args, text=True, capture_output=True, check=True, timeout=30).stdout
 
 
-def conflicts():
+def conflicts(scratchpad=False, installing=False):
     # The menu resolves layout-dependent keycodes. Raw bindings also cover
     # commands hidden from the menu, including ones without descriptions.
     menu = run("omarchy", "menu", "keybindings", "--print")
@@ -49,6 +50,8 @@ def conflicts():
     owned = STATE.exists() and MODULE.exists()
     taken = {}
     for combo, name in BINDINGS.items():
+        if combo == SCRATCHPAD and not scratchpad:
+            continue
         *mods, key = combo.split(" + ")
         mask = sum(MODIFIERS[mod] for mod in mods)
         names = [b.get("description") or "unnamed shortcut" for b in raw
@@ -57,6 +60,9 @@ def conflicts():
             keys, arrow, label = line.partition("→")
             if arrow and set(keys.upper().replace("+", " ").split()) == {*mods, key}:
                 names.append(label.strip())
+        if installing and combo == SCRATCHPAD and names and set(names) == {"Omawrite"}:
+            print(f"Replacing {combo} (Omawrite) with Dashtext scratchpad")
+            continue
         for label in names:
             if not owned or label != name:
                 taken[combo] = label
@@ -166,7 +172,7 @@ def bar_configuration(text, remove, state):
     return text[:top] + BAR_MODULE + text[top:at] + item + text[at:]
 
 
-def setup(remove, dry_run, with_bar):
+def setup(remove, dry_run, with_bar, scratchpad):
     old_state = read(STATE)
     state = json.loads(old_state or "{}")
     if remove and not old_state:
@@ -186,11 +192,16 @@ def setup(remove, dry_run, with_bar):
     if remove:
         plan(MAIN, main, main.replace(LOAD, ""))
     else:
-        taken = conflicts()
+        if scratchpad is not None:
+            state["scratchpad"] = scratchpad
+        scratchpad = state.get("scratchpad", False)
+        taken = conflicts(scratchpad, installing=True)
         for combo, owner in taken.items():
             print(f"Skipping {combo} (in use by {owner})")
         disabled = ", ".join(f'["{combo}"] = true' for combo in taken)
         lua = LUA.replace("local skipped = {}", "local skipped = {" + disabled + "}")
+        if scratchpad:
+            lua = lua.replace("local use_scratchpad = false", "local use_scratchpad = true")
         if not old_state and re.search(r"""require\s*\(?\s*["']hypr\.dashtext["']""", main):
             raise ValueError("Dashtext is already loaded manually. Keep that setup or remove its require line first.")
 
@@ -258,6 +269,7 @@ def apply(changes):
 
 def doctor():
     healthy = True
+    state = {}
     for name in ("dashtext", "omarchy", "hyprctl", "wl-paste", "notify-send", "walker", "waybar"):
         found = shutil.which(name)
         required = name in ("dashtext", "omarchy", "hyprctl")
@@ -283,7 +295,7 @@ def doctor():
         if errors:
             print(errors)
             healthy = False
-        for combo, label in conflicts().items():
+        for combo, label in conflicts(state.get("scratchpad", False)).items():
             print(f"Shortcut conflict: {combo} ({label})")
             healthy = False
     return 0 if healthy else 1
@@ -348,6 +360,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     install = commands.add_parser("setup")
     install.add_argument("--waybar", action="store_true")
+    install.add_argument("--scratchpad", action=argparse.BooleanOptionalAction,
+                         help="Use Super+Shift+W for the scratchpad in place of Omawrite")
     for command in (install, commands.add_parser("remove")):
         command.add_argument("--dry-run", action="store_true")
     commands.add_parser("search").add_argument("--walker", action="store_true")
@@ -363,7 +377,8 @@ def main():
         return waybar()
     if args.command == "search":
         return picker(args.walker)
-    setup(args.command == "remove", args.dry_run, getattr(args, "waybar", False))
+    setup(args.command == "remove", args.dry_run, getattr(args, "waybar", False),
+          getattr(args, "scratchpad", None))
 
 
 if __name__ == "__main__":

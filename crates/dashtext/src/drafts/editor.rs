@@ -54,6 +54,8 @@ pub struct DraftEditor {
     focused_writing: bool,
     preview: bool,
     save_task: Task<()>,
+    // Continuous typing should never postpone autosave indefinitely.
+    checkpoint: Option<Task<()>>,
     /// Counts for the status bar, updated on edit rather than each frame.
     stats: TextStats,
     error: Option<String>,
@@ -98,6 +100,7 @@ impl DraftEditor {
             focused_writing: false,
             preview: false,
             save_task: Task::ready(()),
+            checkpoint: None,
             stats: TextStats::default(),
             error: None,
             _subscriptions: subscriptions,
@@ -170,6 +173,7 @@ impl DraftEditor {
             // Deleted on purpose elsewhere (another window, a script). Honor
             // that: saving the text again would bring the draft back as new.
             Ok(None) => {
+                self.checkpoint = None;
                 self.save_task = Task::ready(());
                 self.load(None, window, cx);
             }
@@ -180,6 +184,7 @@ impl DraftEditor {
 
     /// Writes pending changes to the library now.
     pub fn save(&mut self, cx: &mut Context<Self>) {
+        self.checkpoint = None;
         self.save_task = Task::ready(());
         let text = self.input.read(cx).value();
         if text == self.saved_text {
@@ -214,6 +219,9 @@ impl DraftEditor {
                 if self.draft_id().is_some_and(|id| id != draft.id()) {
                     cx.emit(DraftEditorEvent::Conflict(draft.id()));
                 }
+                if self.draft_id() != Some(draft.id()) {
+                    self.remember(Some(draft.id()), cx);
+                }
                 self.draft = Some(draft);
                 self.saved_text = text;
                 self.error = None;
@@ -239,6 +247,7 @@ impl DraftEditor {
             .is_some_and(|draft| draft.folder() == Folder::Trash);
         match self.draft_id() {
             Some(id) if blank && !trashed => {
+                self.checkpoint = None;
                 self.save_task = Task::ready(());
                 match self
                     .library
@@ -258,7 +267,16 @@ impl DraftEditor {
             }
             _ => self.save(cx),
         }
+        if self.error.is_none() {
+            self.remember(None, cx);
+        }
         self.error.is_none()
+    }
+
+    fn remember(&self, id: Option<DraftId>, cx: &gpui_kit::App) {
+        if let Err(error) = self.library.read(cx).remember_editor(id) {
+            log::warn!("Cannot record editor session: {error}");
+        }
     }
 
     fn load(&mut self, draft: Option<Draft>, window: &mut Window, cx: &mut Context<Self>) {
@@ -277,6 +295,7 @@ impl DraftEditor {
         });
         self.loading = false;
         self.draft = draft;
+        self.remember(self.draft_id(), cx);
         self.saved_text = self.input.read(cx).value();
         self.error = None;
         cx.notify();
@@ -306,6 +325,12 @@ impl DraftEditor {
     }
 
     fn schedule_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.checkpoint.is_none() {
+            self.checkpoint = Some(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                _ = this.update(cx, Self::save);
+            }));
+        }
         self.save_task = cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(SAVE_DELAY).await;
             // The editor may have closed meanwhile; then there is nothing to save.

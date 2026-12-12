@@ -97,7 +97,19 @@ pub fn reopen(cx: &mut App) {
 
 pub fn handle(request: Request, cx: &mut App) {
     match request {
-        Request::Open => open_drafts(None, cx),
+        Request::Open => {
+            let closed = cx
+                .global::<Windows>()
+                .drafts
+                .as_ref()
+                .is_none_or(|(_, view)| view.upgrade().is_none());
+            let interrupted = Library::global(cx).read(cx).interrupted_editor();
+            if closed && let Some(id) = interrupted {
+                handle(Request::Draft(id), cx);
+            } else {
+                open_drafts(None, cx);
+            }
+        }
         Request::Draft(id) => {
             open_drafts(None, cx);
             if let Some((handle, view)) = cx.global::<Windows>().drafts.clone() {
@@ -108,7 +120,7 @@ pub fn handle(request: Request, cx: &mut App) {
         }
         Request::Inbox => open_drafts(Some(Scope::Inbox), cx),
         Request::Capture => open_capture(cx),
-        Request::Reload => Library::global(cx).update(cx, Library::reload),
+        Request::Reload => Library::global(cx).update(cx, Library::external_reload),
     }
 }
 

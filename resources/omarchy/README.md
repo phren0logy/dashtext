@@ -8,16 +8,29 @@ Install Dashtext on your PATH and run these commands from an active Lua-based Om
     dashtext omarchy setup --dry-run
     dashtext omarchy setup
 
-The preview prints file paths and shortcut conflicts without writing configuration. Setup asks Omarchy for its current keyboard shortcuts, checks raw Hyprland bindings too, and skips each occupied combination. It does not unbind other apps. Run setup again to pick up newly available shortcuts. The doctor command reports missing executables, broken managed files, shortcut conflicts and compositor errors.
+The preview prints file paths and shortcut conflicts without writing configuration. Setup asks Omarchy for its current keyboard shortcuts, checks raw Hyprland bindings too, and skips occupied combinations by default. Run setup again to pick up newly available shortcuts. The doctor command reports missing executables, broken managed files, shortcut conflicts and compositor errors.
 
 | Shortcut | Action |
 | --- | --- |
-| Super+D | Bring Quick Capture to the active workspace |
+| Super+D | Bring Quick Capture here, or dismiss it while it has focus |
 | Super+Alt+D | Open Inbox |
 | Super+Alt+Shift+D | Find a draft by title or tag |
 | Super+Shift+V | Save clipboard text to Inbox |
+| Super+Alt+Shift+V | Save selected text to Inbox |
+| Super+Shift+W | Resume the scratchpad (opt in below) |
 
-Clipboard capture uses wl-clipboard and libnotify. The launcher shows pinned drafts first, followed by recent drafts. Search excludes Trash. Numbered rows distinguish identical titles. By default Dashtext uses the Omarchy menu when available and falls back to [Walker's dmenu mode](https://github.com/abenz1267/walker). Run either picker directly with the commands below.
+Press Super+D again or Esc to keep unfinished text, tags and flag for next time. Ctrl+Enter saves to Inbox. Closing Quick Capture returns focus to the previous visible window on this workspace. Explicit `dashtext capture` calls always open or focus the panel.
+
+Run `dashtext scratchpad` to resume the same draft across sessions. Dashtext creates a pinned Inbox draft on first use. Edit its title, archive it or unpin it without losing the link. It uses normal autosave and version history. Moving the scratchpad to Trash leaves it there and starts a new one on the next request.
+
+To open it with Super+Shift+W, preview and apply this optional change. It replaces the stock Omawrite launcher or uses a free combination. Other bindings are skipped. Omawrite stays installed and Markdown file associations stay intact.
+
+    dashtext omarchy setup --scratchpad --dry-run
+    dashtext omarchy setup --scratchpad
+
+Setup remembers your choice on upgrade. Use `dashtext omarchy setup --no-scratchpad` to restore the underlying binding. If you previously added a custom Super+Shift+W override in `~/.config/hypr/bindings.lua`, remove that line first to let setup manage the key.
+
+Clipboard and selection capture use wl-clipboard and libnotify. The selection shortcut reads the Wayland primary selection on demand and leaves the clipboard alone. The launcher shows pinned drafts first, followed by recent drafts. Search excludes Trash. Numbered rows distinguish identical titles. By default Dashtext uses the Omarchy menu when available and falls back to [Walker's dmenu mode](https://github.com/abenz1267/walker). Run either picker directly with the commands below.
 
     dashtext omarchy search
     dashtext omarchy search --walker
@@ -28,13 +41,16 @@ The native picker displays 100 drafts at a time to fit Omarchy's command length 
 
 Run `dashtext omarchy widget install` from a running Omarchy shell. This adds Dashtext to the right side of the bar. Repeat after upgrading to refresh the plugin files. Omarchy preserves your placement. The installer stops if it finds local edits.
 
-Click the count for Inbox, right-click for Quick Capture, or middle-click to search. The chevron opens Quick Capture, Today’s Note, Search and up to three pinned and five recent drafts. The widget requests titles only when the menu opens and clears the list when it closes. Trash stays hidden. Opening Search still passes titles to your local launcher.
+Click the count for Inbox, right-click for Quick Capture, or middle-click to search. The chevron opens Quick Capture, Scratchpad, Today’s Note, Search and up to three pinned and five recent drafts. Navigate with the arrow keys, J/K or Tab. Press Enter or Space to open an item and Esc to close the menu. The widget requests titles only when the menu opens and clears the list when it closes. Trash stays hidden. Opening Search still passes titles to your local launcher.
 
-For screen sharing, hide the menu’s titles. To refresh the count only when opening the menu, turn off the 30-second timer. Each option accepts `true` to restore the default.
+A dot marks unfinished capture text. A brief confirmation shows where a capture was saved. The widget checks `dashtext list --widget-state` at startup and when the menu opens. Local save events refresh it immediately, even when the 30-second fallback timer is disabled. These events contain no draft titles or text.
+
+Hide titles for screen sharing, disable periodic checks or turn off save confirmations independently. Each option accepts `true` to restore the default.
 
 ```sh
 omarchy bar set phren0logy.dashtext showTitles false --json
 omarchy bar set phren0logy.dashtext autoRefresh false --json
+omarchy bar set phren0logy.dashtext confirmSaves false --json
 ```
 
 The chevron and hover marker follow Omarchy’s animation settings and accent color. The timer pauses while the widget is hidden or covered by a fullscreen window. No Dashtext background service is required.

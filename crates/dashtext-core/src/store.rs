@@ -3,6 +3,7 @@ mod capture;
 mod import;
 mod ingestion;
 mod organize;
+mod scratchpad;
 use std::path::Path;
 use std::time::Duration;
 use std::time::Instant;
@@ -457,8 +458,12 @@ impl Store {
         Ok(result)
     }
 
+    /// Suggest tags on recently written notes before older ones.
     pub fn tags(&self) -> Result<Vec<String>> {
-        let mut query = self.conn.prepare("SELECT DISTINCT tag FROM draft_tags JOIN drafts ON id=draft_id WHERE folder != 'trash' ORDER BY tag")?;
+        let mut query = self.conn.prepare(
+            "SELECT tag FROM draft_tags JOIN drafts ON id=draft_id
+             WHERE folder != 'trash' GROUP BY tag ORDER BY max(modified_at) DESC, tag",
+        )?;
         Ok(query
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?)

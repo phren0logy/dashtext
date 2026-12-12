@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Upgrade an existing user-local Dashtext from a trusted Arch package."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+
+def install_file(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as stage:
+        staged = Path(stage) / target.name
+        shutil.copy2(source, staged)
+        staged.replace(target)
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def upgrade(package, scratchpad):
+    home = Path.home()
+    prefix = home / ".local"
+    state = prefix / "state/dashtext"
+    binary = prefix / "bin/dashtext"
+    if not binary.is_file() or binary.is_symlink():
+        raise ValueError("Expected a regular ~/.local/bin/dashtext. Use pacman for system packages.")
+    setup = (state / "omarchy.json").is_file()
+    widget = (state / "widget.json").is_file()
+    if scratchpad and not setup:
+        raise ValueError("Run dashtext omarchy setup before enabling a scratchpad shortcut")
+    manifest = state / "installed-files.json"
+    known = json.loads(manifest.read_text()) if manifest.is_file() else {}
+    state.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.TemporaryDirectory() as temp:
+        subprocess.run(["bsdtar", "-xf", package, "-C", temp, "usr/bin/dashtext",
+                        "usr/bin/dashtext-share", "usr/share/applications", "usr/share/icons",
+                        "usr/share/dashtext/actions", "usr/share/dashtext/browser",
+                        "usr/share/dashtext/omarchy"], check=True)
+        root = Path(temp) / "usr"
+        new = root / "bin/dashtext"
+        subprocess.run([new, "--version"], check=True)
+        args = ["omarchy", "setup"] + (["--scratchpad"] if scratchpad else [])
+        if setup:
+            subprocess.run([new, *args, "--dry-run"], check=True)
+        files = {}
+        # Never swap the share/dashtext directory, which can also contain library.db.
+        for source in root.rglob("*"):
+            relative = source.relative_to(root)
+            target = prefix / relative
+            if source.is_symlink() or target.is_symlink():
+                raise ValueError(f"Keeping symbolic link at {target}")
+            if source.is_dir():
+                continue
+            if target.exists() and (not target.is_file() or
+                                    (str(relative) in known and digest(target) != known[str(relative)])):
+                raise ValueError(f"Keeping edited file at {target}")
+            files[str(relative)] = digest(source)
+        backup = Path(tempfile.mkdtemp(prefix="upgrade-", dir=state))
+        changed = []
+        # A widget failure can follow successful shortcut setup. Restore
+        # the actual prior files, including the previous opt-in preference.
+        desktop = [state / "omarchy.json", home / ".config/hypr/dashtext.lua",
+                   home / ".config/omarchy/themed/dashtext.json.tpl"] if setup else []
+        for path in desktop:
+            if path.is_file():
+                install_file(path, backup / "desktop" / path.name)
+        applied = {}
+        print(f"Previous files saved under {backup}", flush=True)
+        try:
+            for name, checksum in files.items():
+                target = prefix / name
+                if target.exists():
+                    if digest(target) == checksum:
+                        continue
+                    install_file(target, backup / name)
+                install_file(root / name, target)
+                changed.append(name)
+            if setup:
+                subprocess.run([binary, *args], check=True)
+                applied = {path: digest(path) for path in desktop}
+            if widget:
+                subprocess.run([binary, "omarchy", "widget", "install"], check=True)
+            record = Path(temp) / "installed-files.json"
+            record.write_text(json.dumps(files, indent=2, sort_keys=True) + "\n")
+            install_file(record, manifest)
+        except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
+            for name in reversed(changed):
+                if (backup / name).is_file():
+                    install_file(backup / name, prefix / name)
+                else:
+                    (prefix / name).unlink(missing_ok=True)
+            for path, checksum in applied.items():
+                if path.is_file() and digest(path) == checksum:
+                    old = backup / "desktop" / path.name
+                    if old.exists():
+                        install_file(old, path)
+                    else:
+                        path.unlink()
+            if applied:
+                subprocess.run(["hyprctl", "reload"], check=False)
+                subprocess.run(["omarchy", "theme", "refresh"], check=False)
+            raise
+        if not changed and not applied:
+            backup.rmdir()
+    print("Dashtext upgraded. Reopen any running Dashtext windows to use the new build.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("package", type=Path)
+    parser.add_argument("--scratchpad", action="store_true")
+    options = parser.parse_args()
+    if os.geteuid() == 0:
+        parser.error("Run this as the desktop user")
+    try:
+        upgrade(options.package.resolve(strict=True), options.scratchpad)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        parser.error(str(error))

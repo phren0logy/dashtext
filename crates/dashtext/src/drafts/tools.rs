@@ -98,6 +98,9 @@ impl DraftsWindow {
         {
             report(window, cx, "Couldn’t remember workspace.", &error);
         }
+        if self.processing.is_focused(window) {
+            self.focus_editor(window, cx);
+        }
         self.workspace = view;
         self.list
             .update(cx, |list, cx| list.set_query("", window, cx));
@@ -259,36 +262,7 @@ impl DraftsWindow {
         window.open_dialog(cx, move |dialog, _, cx| {
             let library = library.clone();
             let input = tags.clone();
-            let query = tags.read(cx).value();
-            let prefix = query
-                .split(',')
-                .next_back()
-                .unwrap_or_default()
-                .trim()
-                .to_lowercase();
-            let active = dashtext_core::parse_tags(&query);
-            let suggestions = known
-                .iter()
-                .filter(|t| t.starts_with(&prefix) && !active.contains(t))
-                .take(5)
-                .map(|tag| {
-                    let input = tags.clone();
-                    let tag = tag.clone();
-                    Button::new(SharedString::from(tag.clone()))
-                        .small()
-                        .ghost()
-                        .label(tag.clone())
-                        .on_click(move |_, w, c| {
-                            input.update(c, |state, c| {
-                                let value = state.value();
-                                let before = value
-                                    .rsplit_once(',')
-                                    .map_or(String::new(), |(head, _)| format!("{head}, "));
-                                state.set_value(format!("{before}{tag}, "), w, c);
-                                state.focus(w, c);
-                            });
-                        })
-                });
+            let suggestions = crate::tag_completion::buttons(&tags, &known, cx);
             dialog
                 .title("Tags")
                 .child("Separate tags with commas. Use / for nested tags.")
@@ -443,9 +417,17 @@ impl DraftsWindow {
             window,
             cx,
         );
+        let backups = choice(
+            vec!["Daily backups", "Manual only"],
+            usize::from(prefs.disable_backups),
+            window,
+            cx,
+        );
+        let backup_status = crate::snapshots::status(cx);
         let minutes = field(&prefs.away_minutes.to_string(), "Minutes", window, cx);
         window.open_dialog(cx, move |dialog, _, _| {
             let values = (appearance.clone(), font.clone(), minutes.clone());
+            let policy = backups.clone();
             let family = typeface.clone();
             let leading = spacing.clone();
             dialog
@@ -463,6 +445,8 @@ impl DraftsWindow {
                 .child(Select::new(&spacing))
                 .child("New draft after minutes away (0 to disable)")
                 .child(Input::new(&minutes))
+                .child(backup_status.clone())
+                .child(Select::new(&backups))
                 .child(
                     Button::new("clients")
                         .label("Capture API…")
@@ -482,6 +466,7 @@ impl DraftsWindow {
                         font: selected(&values.1, c),
                         typeface: selected(&family, c),
                         spacing: selected(&leading, c),
+                        disable_backups: selected(&policy, c) == 1,
                         away_minutes,
                     };
                     if let Err(e) = prefs.save(c) {

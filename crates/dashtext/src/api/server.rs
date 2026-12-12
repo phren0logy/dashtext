@@ -172,6 +172,7 @@ async fn submit(State(state): State<Arc<Service>>, request: Request) -> Result<R
             .submit(&digest, submission, key.as_ref(), &fingerprint)
             .map_err(|_err| UNAVAILABLE)?;
         if matches!(receipt, Receipt::Created(_)) {
+            crate::widget::emit(Some("inbox"), None);
             instance::notify(&state.paths, instance::Request::Reload);
         }
         Ok(receipt)

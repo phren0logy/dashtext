@@ -57,9 +57,14 @@ enum Command {
         /// Print up to three pinned and five recent titles as JSON.
         #[arg(long, conflicts_with_all = ["json", "inbox_count"])]
         panel: bool,
+        /// Return only the Inbox count and whether a capture is pending.
+        #[arg(long, conflicts_with_all = ["json", "inbox_count", "panel"])]
+        widget_state: bool,
     },
     /// Open today's local daily note, creating it once.
     Daily,
+    /// Resume the persistent scratchpad, creating a pinned draft on first use.
+    Scratchpad,
     /// Add text before or after an existing draft.
     Append {
         id: dashtext_core::DraftId,
@@ -173,6 +178,9 @@ impl Cli {
                 Ok(Invocation::Done)
             }
             Command::Open { id } => Ok(Invocation::Gui(id.map_or(Request::Open, Request::Draft))),
+            Command::List {
+                widget_state: true, ..
+            } => widget_state(paths),
             Command::List { panel: true, .. } => panel(paths),
             Command::List {
                 json, inbox_count, ..
@@ -181,9 +189,15 @@ impl Cli {
                 crate::snapshots::run(paths, keep)?;
                 Ok(Invocation::Done)
             }
+            Command::Scratchpad => {
+                let draft = Store::open(&paths.library())?.scratchpad()?;
+                crate::widget::emit(Some("refresh"), None);
+                Ok(Invocation::Gui(Request::Draft(draft.id())))
+            }
             Command::Daily => {
                 let draft = Store::open(&paths.library())?
                     .daily(&chrono::Local::now().format("%Y-%m-%d").to_string())?;
+                crate::widget::emit(Some("refresh"), None);
                 Ok(Invocation::Gui(Request::Draft(draft.id())))
             }
             Command::Append { id, prepend, text } => {
@@ -214,27 +228,7 @@ impl Cli {
                 preview,
                 conflicts,
             } => import(paths, &path, preview, &conflicts),
-            Command::Export { path, scope, id } => {
-                use dashtext_core::Scope;
-                let scope = match scope.as_str() {
-                    "inbox" => Scope::Inbox,
-                    "archive" => Scope::Archive,
-                    "flagged" => Scope::Flagged,
-                    _ => Scope::All,
-                };
-                let mut drafts =
-                    Store::open(&paths.library())?.drafts(scope, dashtext_core::Sort::default())?;
-                if let Some(id) = id {
-                    drafts.retain(|d| d.id() == id);
-                    if drafts.is_empty() {
-                        bail!("draft {id} not found in selected scope");
-                    }
-                }
-                dashtext_core::export_markdown(&path, &drafts)
-                    .with_context(|| format!("could not export to {}", path.display()))?;
-                println!("Exported {} drafts", drafts.len());
-                Ok(Invocation::Done)
-            }
+            Command::Export { path, scope, id } => export(paths, &path, &scope, id),
             Command::New {
                 text,
                 flag,
@@ -246,6 +240,33 @@ impl Cli {
             }
         }
     }
+}
+
+fn export(
+    paths: &Paths,
+    path: &std::path::Path,
+    scope: &str,
+    id: Option<dashtext_core::DraftId>,
+) -> anyhow::Result<Invocation> {
+    use dashtext_core::Scope;
+    let scope = match scope {
+        "inbox" => Scope::Inbox,
+        "archive" => Scope::Archive,
+        "flagged" => Scope::Flagged,
+        _ => Scope::All,
+    };
+    let mut drafts =
+        Store::open(&paths.library())?.drafts(scope, dashtext_core::Sort::default())?;
+    if let Some(id) = id {
+        drafts.retain(|d| d.id() == id);
+        if drafts.is_empty() {
+            bail!("draft {id} not found in selected scope");
+        }
+    }
+    dashtext_core::export_markdown(path, &drafts)
+        .with_context(|| format!("could not export to {}", path.display()))?;
+    println!("Exported {} drafts", drafts.len());
+    Ok(Invocation::Done)
 }
 
 fn import(
@@ -273,6 +294,7 @@ fn import(
     };
     let count = store.import_with_policy(&drafts, policy)?;
     if count > 0 {
+        crate::widget::emit(Some("refresh"), None);
         instance::notify(paths, Request::Reload);
     }
     println!("Imported {count} of {} drafts", drafts.len());
@@ -326,6 +348,7 @@ fn save_draft(paths: &Paths, content: &str, flag: bool, tags: &str) -> anyhow::R
     let draft = store.create_tagged(content, Folder::Inbox, flag, tags)?;
     println!("{}", draft.id());
 
+    crate::widget::emit(Some("inbox"), None);
     // Let a running instance show the new draft; nothing to do otherwise.
     instance::notify(paths, Request::Reload);
     Ok(())
@@ -337,6 +360,18 @@ fn parse_id(value: &str) -> Result<dashtext_core::DraftId, String> {
         .unwrap_or(value)
         .parse::<dashtext_core::DraftId>()
         .map_err(|e| e.to_string())
+}
+
+fn widget_state(paths: &Paths) -> anyhow::Result<Invocation> {
+    let store = Store::open(&paths.library())?;
+    let pending = store
+        .setting("capture.buffer")?
+        .is_some_and(|s| !s.trim().is_empty());
+    println!(
+        "{}",
+        serde_json::json!({"count":store.inbox_count()?, "pending":pending})
+    );
+    Ok(Invocation::Done)
 }
 
 fn panel(paths: &Paths) -> anyhow::Result<Invocation> {
@@ -428,6 +463,21 @@ mod tests {
     use dashtext_core::Sort;
 
     use super::*;
+
+    #[test]
+    fn scratchpad_reopens_the_same_editor_target() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = Paths::in_dir(dir.path());
+        let open = || {
+            let cli = Cli::try_parse_from(["dashtext", "scratchpad"]).expect("command");
+            match cli.run(&paths).expect("scratchpad") {
+                Invocation::Gui(Request::Draft(id)) => Some(id),
+                Invocation::Gui(_) | Invocation::Done => None,
+            }
+        };
+        let id = open().expect("opens a draft");
+        assert_eq!(open(), Some(id));
+    }
 
     #[test]
     fn capture_preserves_text_and_flag_and_rejects_blanks() {

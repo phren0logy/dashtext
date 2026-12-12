@@ -178,6 +178,26 @@ impl Library {
         self.store.revoke_client(id)?;
         Ok(())
     }
+    /// Only an interrupted editor leaves this marker behind. Keep text in
+    /// the draft and its normal revision history, never in a second cache.
+    pub fn remember_editor(&self, id: Option<DraftId>) -> anyhow::Result<()> {
+        match id {
+            Some(id) => self.store.set_setting("editor.active", &id.to_string())?,
+            None => self.store.remove_setting("editor.active")?,
+        }
+        Ok(())
+    }
+
+    pub fn interrupted_editor(&self) -> Option<DraftId> {
+        let id = self.setting("editor.active")?.parse().ok()?;
+        self.store
+            .draft(id)
+            .ok()
+            .flatten()
+            .filter(|draft| draft.folder() != Folder::Trash)
+            .map(|draft| draft.id())
+    }
+
     pub fn setting(&self, key: &str) -> Option<String> {
         self.store.setting(key).unwrap_or_else(|e| {
             log::warn!("Unable to read {key}: {e}");
@@ -247,6 +267,20 @@ impl Library {
         Ok(draft)
     }
 
+    pub fn undo_move(
+        &mut self,
+        id: DraftId,
+        expected: Folder,
+        from: Folder,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<Option<Draft>> {
+        let restored = self.store.undo_move(id, expected, from)?;
+        if let Some(draft) = &restored {
+            self.changed(LibraryEvent::Saved(draft.clone()), cx);
+        }
+        Ok(restored)
+    }
+
     pub fn move_to(
         &mut self,
         id: DraftId,
@@ -283,7 +317,9 @@ impl Library {
     }
 
     pub fn stash_capture(&self, text: &str, tags: &str, flagged: bool) -> anyhow::Result<()> {
-        Ok(self.store.stash_capture(text, tags, flagged)?)
+        self.store.stash_capture(text, tags, flagged)?;
+        crate::widget::emit(None, Some(!text.trim().is_empty()));
+        Ok(())
     }
 
     pub fn pins(&self) -> anyhow::Result<std::collections::HashSet<DraftId>> {
@@ -309,6 +345,20 @@ impl Library {
         self.reload(cx);
         Ok(result)
     }
+    pub fn append_daily_capture(
+        &mut self,
+        text: &str,
+        tags: &str,
+        flagged: bool,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+        self.store
+            .append_daily_capture(&date, text, tags, flagged)?;
+        self.reload(cx);
+        Ok(())
+    }
+
     pub fn commit_capture(
         &mut self,
         text: &str,
@@ -346,8 +396,20 @@ impl Library {
         self.changed(LibraryEvent::Reloaded, cx);
     }
 
-    fn changed(&mut self, event: LibraryEvent, cx: &mut Context<Self>) {
+    // The CLI or API has already sent the widget its destination. A second
+    // event here could overwrite the receipt before Quickshell sees it.
+    pub fn external_reload(&mut self, cx: &mut Context<Self>) {
         self.refresh_counts();
+        cx.emit(LibraryEvent::Reloaded);
+        cx.notify();
+    }
+
+    fn changed(&mut self, event: LibraryEvent, cx: &mut Context<Self>) {
+        let before = self.counts.get(Scope::Inbox);
+        self.refresh_counts();
+        if before != self.counts.get(Scope::Inbox) {
+            crate::widget::emit(Some("refresh"), None);
+        }
         cx.emit(event);
         cx.notify();
     }

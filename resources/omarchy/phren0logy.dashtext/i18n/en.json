@@ -9,5 +9,11 @@
   "empty": "No drafts yet",
   "untitled": "Untitled",
   "unavailable": "Could not load drafts",
-  "loading": "Loading drafts…"
+  "loading": "Loading drafts…",
+  "scratchpad": "Scratchpad",
+  "resume": "Resume Quick Capture",
+  "pending": "Unfinished capture · Right-click to resume\nClick for Inbox · Middle-click to search",
+  "saved.inbox": "Saved to Inbox",
+  "saved.daily": "Added to today’s note",
+  "saved.draft": "Added to draft"
 }

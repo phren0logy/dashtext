@@ -83,6 +83,7 @@ impl Store {
         let report = store.validate()?;
         store.conn.pragma_update(None, "secure_delete", "ON")?;
         store.conn.execute("DELETE FROM capture_clients", [])?;
+        store.remove_setting("editor.active")?;
         store.conn.execute_batch("VACUUM")?;
         if store.validate()? != report {
             return Err(StoreError::Corrupt(

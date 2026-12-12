@@ -3,17 +3,44 @@ local capture = [[^app\.dashtext\.Dashtext\.capture$]]
 local drafts = [[^app\.dashtext\.Dashtext$]]
 -- Setup lists keys already owned by other applications here.
 local skipped = {}
+local use_scratchpad = false
 
 o.window(capture, { float = true, center = true, focus_on_activate = true })
 
-local function bind(keys, description, command, class)
+-- Return to the most recently focused visible window on this workspace.
+-- Run only on close, including Esc and successful saves. A failed stash
+-- keeps the panel open and a background close must never steal focus.
+hl.on("window.close", function(window)
+  if not window or window.class ~= "app.dashtext.Dashtext.capture" then return end
+  local active = hl.get_active_window()
+  if active and active.address ~= window.address then return end
+  local workspace = hl.get_active_workspace()
+  if not workspace then return end
+  local previous
+  for _, other in ipairs(hl.get_windows()) do
+    if other.address ~= window.address and other.visible and other.accepts_input
+      and other.workspace and other.workspace.id == workspace.id
+      and other.focus_history_id >= 0
+      and (not previous or other.focus_history_id < previous.focus_history_id) then
+      previous = other
+    end
+  end
+  if previous then hl.dispatch(hl.dsp.focus({ window = previous })) end
+end)
+
+local function bind(keys, description, command, class, replace)
   if skipped[keys] then return end
   local function open()
-    -- Always ask Dashtext to select the inbox or focus the capture editor.
     -- Give existing windows compositor focus even without an activation token.
     local window = hl.get_window("class:" .. class)
     if window then
       if class == capture then
+        -- Only this keyboard shortcut toggles. Explicit capture requests
+        -- from a launcher or widget continue to focus the editor.
+        if window.active then
+          hl.dispatch(hl.dsp.window.close())
+          return
+        end
         local workspace = hl.get_active_workspace()
         if workspace and window.workspace and window.workspace.id ~= workspace.id then
           hl.dispatch(hl.dsp.window.move({ window = window, workspace = workspace.addressable_name, follow = false }))
@@ -27,20 +54,39 @@ local function bind(keys, description, command, class)
 
   -- Let Omarchy's keybindings menu run the command too.
   o.bind_commands[open] = o.launch(command)
-  o.bind(keys, description, open)
+  if replace then
+    o.rebind(keys, description, open)
+  else
+    o.bind(keys, description, open)
+  end
 end
 
 bind("SUPER + D", "Dashtext quick capture", "dashtext capture", capture)
 bind("SUPER + ALT + D", "Dashtext inbox", "dashtext inbox", drafts)
+if use_scratchpad then
+  bind("SUPER + SHIFT + W", "Dashtext scratchpad", "dashtext scratchpad", drafts, true)
+end
+
 local function shortcut(keys, description, command)
   if not skipped[keys] then o.bind(keys, description, command) end
 end
 
 shortcut("SUPER + ALT + SHIFT + D", "Find a Dashtext draft", "dashtext omarchy search")
-shortcut("SUPER + SHIFT + V", "Save clipboard to Dashtext", [[
-  if dashtext clipboard >/dev/null; then
-    notify-send -a Dashtext "Clipboard saved to Inbox"
-  else
-    notify-send -a Dashtext "Could not save clipboard" "Copy some text and try again."
-  fi
-]])
+
+-- Keep notification fallback for users without a running widget. When
+-- the widget is enabled, its own confirmation preference takes effect.
+local function save_text(flag, source, retry)
+  return string.format([[
+    if ! dashtext clipboard %s >/dev/null; then
+      notify-send -a Dashtext "Could not save %s" "%s"
+    elif [ ! -f "$HOME/.config/omarchy/plugins/phren0logy.dashtext/manifest.json" ] ||
+         ! omarchy plugin list --json 2>/dev/null | jq -e 'any(.[]; .id == "phren0logy.dashtext" and .enabled)' >/dev/null; then
+      notify-send -a Dashtext "%s saved to Inbox"
+    fi
+  ]], flag, source:lower(), retry, source)
+end
+
+shortcut("SUPER + SHIFT + V", "Save clipboard to Dashtext",
+  save_text("", "Clipboard", "Copy some text and try again."))
+shortcut("SUPER + ALT + SHIFT + V", "Save selection to Dashtext",
+  save_text("--primary", "Selection", "Select some text and try again."))

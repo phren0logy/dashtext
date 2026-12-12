@@ -42,6 +42,7 @@ dashtext list --json          List draft metadata, pinned first
 dashtext open UUID            Open a specific draft in the running app
 dashtext append UUID "Milk"   Append a line or use --prepend
 dashtext daily                Open or create today’s note
+dashtext scratchpad           Resume a persistent scratchpad, pinned on creation
 dashtext inbox                Switch to Inbox, even from another folder
 dashtext capture              Open the quick capture window
 dashtext clipboard            Save Wayland clipboard text to Inbox (Linux)
@@ -101,7 +102,9 @@ Without a filename, `dashtext verify` checks a temporary copy of the current lib
 
 For full recovery, quit Dashtext and stop the capture service if it is running. Preserve the existing data directory by moving it aside. Run `dashtext restore ~/Documents/notes-backup.db` without `--to` to recover into the standard location. Restore refuses to overwrite existing library files. Recreate API clients as needed.
 
-For automatic backups, the Arch package includes an optional user timer. Run `systemctl --user enable --now dashtext-backup.timer` to schedule daily backups, or `systemctl --user disable --now dashtext-backup.timer` to stop them. `dashtext snapshot --keep 14` keeps the latest 14 automatic snapshots in the library’s `backups` directory after a successful write. Reserve filenames starting with `auto-` in that directory for the app. Copy backups off the device for protection against disk loss.
+Dashtext checks for a due backup on launch and hourly while running. By default it keeps 14 verified daily snapshots in the library’s `backups` directory. Settings shows the last successful automatic backup and lets you choose **Manual only**. Local backups contain draft text, history and Trash, so protect them like the library itself. A normal launch after an interruption reopens the last active draft at its latest autosave. Typing saves after a 400 ms pause or every two seconds during continuous editing. A sudden shutdown can still lose the last unsaved keystrokes.
+
+For backups while the app is closed, the Arch package also includes an independent optional user timer. Run `systemctl --user enable --now dashtext-backup.timer` to schedule daily backups, or `systemctl --user disable --now dashtext-backup.timer` to stop them. `dashtext snapshot --keep 14` keeps the latest 14 automatic snapshots in the library’s `backups` directory after a successful write. Reserve filenames starting with `auto-` in that directory for the app. Copy backups off the device for protection against disk loss.
 
 ### Capture from other apps
 
@@ -153,16 +156,18 @@ Wayland does not let applications grab global shortcuts themselves, so bind one 
 
 ### Omarchy integration
 
-Run `dashtext omarchy widget install` to add an optional Quickshell Inbox counter. Click to open the Inbox, right-click for Quick Capture, or middle-click to search. The chevron opens Today’s Note, pinned drafts and recent drafts. See [widget settings](resources/omarchy/README.md#quickshell-widget) to hide titles or stop periodic refreshes.
+Run `dashtext omarchy widget install` to add an optional Quickshell Inbox counter. Click to open the Inbox, right-click for Quick Capture, or middle-click to search. The chevron opens a keyboard-navigable menu with Scratchpad, Today’s Note, pinned drafts and recent drafts. A dot marks unfinished capture text. See [widget settings](resources/omarchy/README.md#quickshell-widget) to hide titles or stop periodic refreshes.
 
 Install the package, then run `dashtext doctor` and `dashtext omarchy setup --dry-run` in a Lua-based Omarchy session. Run `dashtext omarchy setup` to add shortcuts, floating capture and live themes. Occupied bindings are skipped. Use `dashtext omarchy remove` to reverse setup. See the [integration guide](resources/omarchy/README.md) for existing manual installs, optional Waybar support and launcher behavior.
 
 | Shortcut | Action |
 | --- | --- |
-| `Super+D` | Quick Capture on the current workspace |
+| `Super+D` | Toggle Quick Capture on the current workspace |
+| `Super+Shift+W` | Resume Scratchpad with `dashtext omarchy setup --scratchpad` |
 | `Super+Alt+D` | Open Inbox |
 | `Super+Alt+Shift+D` | Search draft titles and tags |
 | `Super+Shift+V` | Save clipboard text to Inbox |
+| `Super+Alt+Shift+V` | Save selected text to Inbox without changing the clipboard |
 
 `dashtext omarchy search` uses the native menu when available. `dashtext omarchy search --walker` runs Walker directly. Both show draft titles and tags in the local launcher. The native menu passes these labels as local command arguments.
 
@@ -243,12 +248,20 @@ dashtext actions import ./log.action.json
 dashtext actions export meeting ./meeting.action.json
 ```
 
+### Processing your Inbox
+
+Choose **Library → Process Inbox** or press `Ctrl+Alt+I`. Use `J` and `K` to move between drafts, `F` to toggle the flag, `A` to archive or `T` to move to Trash. Moving a draft advances to its neighbor. Press `Z` to undo the latest move. Press `Enter` to edit or `Esc` to exit. Single-letter commands only work while the processing bar has focus.
+
+In Quick Capture, select the Tags field for suggestions from recently edited drafts. Type a prefix and press `Enter` to accept the first match, or click a suggestion. Press `Ctrl+Alt+D` to append the capture and its tags to Today’s Note in Dashtext.
+
 ### Keyboard shortcuts
 
 | Command | Shortcut |
 | --- | --- |
 | Toggle library and editor | `Ctrl+Shift+B` |
 | Quick Open / pin current draft | `Ctrl+O` / `Ctrl+Alt+P` |
+| Append capture to Today’s Note | `Ctrl+Alt+D` |
+| Process Inbox / undo last move | `Ctrl+Alt+I` / `Ctrl+Alt+Z` |
 | Append / prepend in Quick Capture | `Ctrl+Shift+A` / `Ctrl+Shift+P` |
 | Select Drafts | `Ctrl+Shift+U` |
 | Copy link / browse links | `Ctrl+Alt+C` / `Ctrl+Alt+K` |
@@ -295,8 +308,10 @@ On Omarchy or x86-64 Arch Linux, run these commands from this checkout with Rust
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-omarchy-0.5.0-2-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.5.0-3-x86_64.pkg.tar.zst
 ```
+
+If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.
 
 The package includes the desktop entry, icon, examples and optional Omarchy integration. Installing it leaves your keybindings and theme configuration alone.
 

@@ -6,6 +6,7 @@ mod clients;
 mod editor;
 mod list;
 mod navigation;
+mod processing;
 mod tools;
 mod transfer;
 
@@ -90,6 +91,8 @@ pub struct DraftsWindow {
     app_menu_bar: Entity<AppMenuBar>,
     menu_state: Option<MenuState>,
     focus_handle: FocusHandle,
+    processing: FocusHandle,
+    last_move: Option<processing::LastMove>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -131,7 +134,9 @@ impl DraftsWindow {
         let list_view = cx.new(|_| DraftListView::new(list.clone()));
         let editor = cx.new(|cx| DraftEditor::new(library.clone(), window, cx));
 
+        let processing = cx.focus_handle();
         let subscriptions = vec![
+            cx.on_blur(&processing, window, |_, _, cx| cx.notify()),
             cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
                 LibraryEvent::Saved(draft) => this.apply_saved(draft, window, cx),
                 LibraryEvent::Deleted(id) => this.apply_deleted(*id, window, cx),
@@ -145,19 +150,7 @@ impl DraftsWindow {
                     window.push_notification(Notification::warning("Another edit arrived. Saved your text as a new Inbox draft tagged conflict."),cx);
                 }
             }),
-            cx.observe_window_activation(window, |this, window, cx| {
-                if !window.is_window_active() {
-                    this.inactive_since = Some(std::time::Instant::now());
-                } else if let Some(start) = this.inactive_since.take() {
-                    let minutes = crate::preferences::Preferences::current(cx).away_minutes;
-                    if minutes > 0
-                        && start.elapsed() >= Duration::from_secs(u64::from(minutes) * 60)
-                        && !window.has_active_dialog(cx)
-                    {
-                        this.start_new_draft(window, cx);
-                    }
-                }
-            }),
+            cx.observe_window_activation(window, Self::activation_changed),
             cx.observe_window_appearance(window, |_, window, cx| {
                 crate::theme::sync_system_appearance(window, cx);
             }),
@@ -193,6 +186,8 @@ impl DraftsWindow {
             app_menu_bar: AppMenuBar::new(cx),
             menu_state: None,
             focus_handle: cx.focus_handle(),
+            processing,
+            last_move: None,
             _subscriptions: subscriptions,
         };
         this.open_first(window, cx);
@@ -202,6 +197,20 @@ impl DraftsWindow {
         let editor_focus = this.editor.focus_handle(cx);
         window.defer(cx, move |window, cx| editor_focus.focus(window, cx));
         this
+    }
+
+    fn activation_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !window.is_window_active() {
+            self.inactive_since = Some(std::time::Instant::now());
+        } else if let Some(start) = self.inactive_since.take() {
+            let minutes = crate::preferences::Preferences::current(cx).away_minutes;
+            if minutes > 0
+                && start.elapsed() >= Duration::from_secs(u64::from(minutes) * 60)
+                && !window.has_active_dialog(cx)
+            {
+                self.start_new_draft(window, cx);
+            }
+        }
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -305,6 +314,9 @@ impl DraftsWindow {
         }
         if !self.save_pending(cx) {
             return;
+        }
+        if self.processing.is_focused(window) {
+            self.focus_editor(window, cx);
         }
         select_scope(&self.library, &mut self.workspace, scope, cx);
         if let Some(view) = self
@@ -490,34 +502,7 @@ impl DraftsWindow {
 
         self.move_on_if_gone(&moved, neighbor, window, cx);
 
-        let message = match folder {
-            Folder::Inbox => "Moved to Inbox",
-            Folder::Archive => "Archived",
-            Folder::Trash => "Moved to Trash",
-        };
-        let id = moved.id();
-        let library = self.library.clone();
-        window.push_notification(
-            Notification::new()
-                .message(message)
-                .action(move |_, _, cx| {
-                    let library = library.clone();
-                    Button::new("undo-move")
-                        .label("Undo")
-                        .small()
-                        .on_click(cx.listener(move |notification, _, window, cx| {
-                            if let Err(error) =
-                                library.update(cx, |library, cx| library.move_to(id, from, cx))
-                            {
-                                log::error!("could not undo move of {id}: {error:#}");
-                            }
-                            notification.dismiss(window, cx);
-                        }))
-                })
-                // After `action`, which turns autohide off.
-                .autohide(true),
-            cx,
-        );
+        self.offer_undo(&moved, from, window, cx);
     }
 
     fn toggle_archive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1167,6 +1152,10 @@ impl DraftsWindow {
 impl Render for DraftsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.command_root(cx)
+            .on_action(
+                cx.listener(|this, _: &commands::ProcessInbox, w, c| this.process_inbox(w, c)),
+            )
+            .on_action(cx.listener(|this, _: &commands::UndoMove, w, c| this.undo_move(w, c)))
             .on_action(cx.listener(|this, _: &commands::SaveDraft, _, cx| {
                 this.editor.update(cx, DraftEditor::save);
             }))
@@ -1227,6 +1216,9 @@ impl Render for DraftsWindow {
                         .on_close_window(cx.listener(|this, _, window, cx| this.close(window, cx)))
                         .child(self.app_menu_bar.clone()),
                 )
+            })
+            .when(self.processing.is_focused(window), |root| {
+                root.child(self.processing_bar(cx))
             })
             .child(self.render_panes(window, cx))
     }
@@ -1357,6 +1349,29 @@ mod tests {
         // Let the autosave debounce elapse.
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn process_inbox_moves_and_restores_without_stealing_editor_keys(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &["First", "Second"]);
+        let (window, drafts) = open_drafts(cx);
+        type_keys(cx, window, &["secondary-alt-i"]);
+        type_keys(cx, window, &["j"]);
+        assert_eq!(open_content(cx, &drafts).as_deref(), Some("First"));
+        type_keys(cx, window, &["k", "f"]);
+        assert_eq!(test_support::contents(cx, Scope::Flagged), ["Second"]);
+        type_keys(cx, window, &["a"]);
+        assert_eq!(test_support::contents(cx, Scope::Archive), ["Second"]);
+        assert_eq!(open_content(cx, &drafts).as_deref(), Some("First"));
+        type_keys(cx, window, &["z"]);
+        assert_eq!(open_content(cx, &drafts).as_deref(), Some("Second"));
+        type_keys(cx, window, &["t"]);
+        assert_eq!(test_support::contents(cx, Scope::Trash), ["Second"]);
+        type_keys(cx, window, &["secondary-alt-z"]);
+        assert!(test_support::contents(cx, Scope::Trash).is_empty());
+        type_keys(cx, window, &["enter"]);
+        type_keys(cx, window, &["text:atoz"]);
+        assert_eq!(open_content(cx, &drafts).as_deref(), Some("Secondatoz"));
     }
 
     #[gpui_kit::test]

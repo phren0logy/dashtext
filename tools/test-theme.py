@@ -21,7 +21,19 @@ stock = Path(os.environ.get("OMARCHY_PATH", "/usr/share/omarchy")) / "themes"
 next_theme = current / "next-theme"
 theme = current / "theme"
 total = 0
-for source in sorted(stock.glob("*/colors.toml")):
+
+
+def set_scale(scale):
+    # Keep at least 1100 logical pixels across. Fractional scales exercise
+    # compositor resampling and the desktop’s own layout at the same time.
+    width = int(1100 * scale)
+    height = int(720 * scale)
+    subprocess.run(["swaymsg", "output", "*", "mode", f"{width}x{height}",
+                    "scale", str(scale)], check=True, stdout=subprocess.DEVNULL)
+    time.sleep(0.3)
+
+
+def check_theme(source, scale):
     next_theme.mkdir()
     shutil.copyfile(source, next_theme / "colors.toml")
     subprocess.run(["omarchy-theme-set-templates"], check=True)
@@ -46,14 +58,42 @@ for source in sorted(stock.glob("*/colors.toml")):
 
         if (
             sample(width // 2, height // 2) == rgb
-            and sample(width - 80, height - 120) == rgb
+            and sample(width - int(80 * scale), height - int(120 * scale)) == rgb
         ):
             break
     else:
         raise RuntimeError(
             f"{source.parent.name} did not repaint both windows ({rgb.hex()})"
         )
-    total += 1
-    print(f"{source.parent.name} OK", flush=True)
+    # Catch empty or collapsed windows even if both backgrounds match.
+    tree = json.loads(subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"]))
+    outputs = json.loads(subprocess.check_output(["swaymsg", "-r", "-t", "get_outputs"]))
+    assert outputs[0]["scale"] == scale, outputs
+    windows = {}
+
+    def visit(node):
+        if node.get("app_id"):
+            windows[node["app_id"]] = node["rect"]
+        for child in node.get("nodes", []) + node.get("floating_nodes", []):
+            visit(child)
+
+    visit(tree)
+    capture = windows["app.dashtext.Dashtext.capture"]
+    main = windows["app.dashtext.Dashtext"]
+    assert main["width"] >= 1000 and main["height"] >= 650, main
+    assert 350 <= capture["width"] < main["width"], capture
+    assert 220 <= capture["height"] < main["height"], capture
+    assert capture["x"] >= 0 and capture["y"] >= 0, capture
+    assert capture["x"] + capture["width"] <= main["width"] + 5, capture
+    assert capture["y"] + capture["height"] <= main["height"] + 30, capture
+    print(f"{source.parent.name} @ {scale}x OK", flush=True)
+
+
+for scale in (1, 1.25, 1.5, 2):
+    set_scale(scale)
+    for source in sorted(stock.glob("*/colors.toml")):
+        check_theme(source, scale)
+        total += 1
+
 assert total, f"No themes at {stock}"
-print(f"{total} live Omarchy themes passed")
+print(f"{total} live Omarchy theme and scale checks passed")

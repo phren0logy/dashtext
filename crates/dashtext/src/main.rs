@@ -19,10 +19,12 @@ mod paths;
 mod picker;
 mod preferences;
 mod snapshots;
+mod tag_completion;
 #[cfg(test)]
 mod test_support;
 mod theme;
 mod time_format;
+mod widget;
 
 use std::process::ExitCode;
 
@@ -82,6 +84,7 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
         )
     })?;
 
+    let snapshot_paths = paths.clone();
     let application = gpui_kit::application().with_assets(AppAssets);
     #[cfg(target_os = "macos")]
     application.on_reopen(app::reopen);
@@ -92,6 +95,7 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
         commands::bind_keys(cx);
         Library::init(store, cx);
         preferences::Preferences::load(cx);
+        snapshots::init(snapshot_paths, cx);
         theme::init(cx);
         app::init(cx);
 

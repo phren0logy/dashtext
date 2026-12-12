@@ -1,11 +1,86 @@
-//! The optional user timer operates only on snapshots in its private directory.
+//! The desktop and optional user timer share verified automatic snapshots.
 use std::fs;
 use std::path::Path;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::Context as _;
+use chrono::Local;
+use chrono::NaiveDateTime;
+use chrono::Utc;
 use dashtext_core::Store;
+use gpui_kit::App;
+use gpui_kit::AppContext as _;
+use gpui_kit::Global;
 
 use crate::paths::Paths;
+
+const FORMAT: &str = "auto-%Y%m%dT%H%M%S%9fZ.db";
+
+struct Worker {
+    failed: bool,
+}
+
+impl Global for Worker {}
+
+pub fn init(paths: Paths, cx: &mut App) {
+    cx.set_global(Worker { failed: false });
+    cx.spawn(async move |cx| {
+        loop {
+            if cx.update(|cx| !crate::preferences::Preferences::current(cx).disable_backups) {
+                let target = paths.clone();
+                let result = cx.background_spawn(async move { daily(&target) }).await;
+                if let Err(error) = &result {
+                    log::warn!("Daily backup failed: {error:#}");
+                }
+                cx.update(|cx| cx.global_mut::<Worker>().failed = result.is_err());
+            }
+            cx.background_executor()
+                .timer(Duration::from_hours(1))
+                .await;
+        }
+    })
+    .detach();
+}
+
+fn latest(paths: &Paths) -> anyhow::Result<Option<chrono::DateTime<Utc>>> {
+    let dir = paths
+        .library()
+        .parent()
+        .context("library directory")?
+        .join("backups");
+    if !dir.try_exists()? {
+        return Ok(None);
+    }
+    Ok(snapshots(&dir)?
+        .last()
+        .and_then(|path| NaiveDateTime::parse_from_str(path.file_name()?.to_str()?, FORMAT).ok())
+        .map(|date| date.and_utc()))
+}
+
+pub fn status(cx: &App) -> String {
+    let label = match Paths::resolve().and_then(|paths| latest(&paths)) {
+        Ok(Some(date)) => format!(
+            "Last backup {}",
+            date.with_timezone(&Local).format("%b %e, %H:%M")
+        ),
+        Ok(None) => "No automatic backup yet".to_owned(),
+        Err(_) => "Backup folder unavailable".to_owned(),
+    };
+    if cx.try_global::<Worker>().is_some_and(|w| w.failed) {
+        format!("Backup failed · {label}")
+    } else {
+        label
+    }
+}
+
+fn daily(paths: &Paths) -> anyhow::Result<()> {
+    let now = Utc::now();
+    if !latest(paths)?.is_some_and(|date| date <= now && (now - date).num_hours() < 24) {
+        run(paths, 14)?;
+    }
+    Ok(())
+}
 
 pub fn run(paths: &Paths, keep: u16) -> anyhow::Result<()> {
     let library = paths.library();
@@ -26,11 +101,7 @@ pub fn run(paths: &Paths, keep: u16) -> anyhow::Result<()> {
         dir.symlink_metadata()?.is_dir(),
         "expected a private backups directory"
     );
-    let target = dir.join(
-        chrono::Utc::now()
-            .format("auto-%Y%m%dT%H%M%S%9fZ.db")
-            .to_string(),
-    );
+    let target = dir.join(chrono::Utc::now().format(FORMAT).to_string());
     let report = Store::backup_library(&library, &target)?;
     println!("Saved {report} to {}", target.display());
     prune(&dir, keep)?;
@@ -38,23 +109,31 @@ pub fn run(paths: &Paths, keep: u16) -> anyhow::Result<()> {
 }
 
 fn prune(dir: &Path, keep: u16) -> anyhow::Result<()> {
+    for path in snapshots(dir)?.iter().rev().skip(usize::from(keep)) {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+fn snapshots(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    anyhow::ensure!(
+        dir.symlink_metadata()?.is_dir(),
+        "expected a backups directory"
+    );
     let mut files = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         if entry.file_type()?.is_file()
             && entry.file_name().to_str().is_some_and(|name| {
-                chrono::NaiveDateTime::parse_from_str(name, "auto-%Y%m%dT%H%M%S%9fZ.db")
-                    .is_ok_and(|date| date.format("auto-%Y%m%dT%H%M%S%9fZ.db").to_string() == name)
+                chrono::NaiveDateTime::parse_from_str(name, FORMAT)
+                    .is_ok_and(|date| date.format(FORMAT).to_string() == name)
             })
         {
             files.push(entry.path());
         }
     }
     files.sort();
-    for path in files.iter().rev().skip(usize::from(keep)) {
-        fs::remove_file(path)?;
-    }
-    Ok(())
+    Ok(files)
 }
 
 #[cfg(test)]
@@ -68,7 +147,10 @@ mod tests {
         store
             .create_draft("one", dashtext_core::Folder::Inbox, false)
             .expect("write");
-        run(&paths, 1).expect("first");
+        daily(&paths).expect("first");
+        let first = latest(&paths).expect("status").expect("snapshot");
+        daily(&paths).expect("not due");
+        assert_eq!(latest(&paths).expect("status"), Some(first));
         let backups = dir.path().join("backups");
         fs::write(backups.join("auto-personal.db"), "personal").expect("unrelated");
         run(&paths, 1).expect("next");

@@ -58,7 +58,7 @@ expect() {
     fi
 }
 launch() {
-    "$bin" inbox >>"$sandbox/app.log" 2>&1 &
+    "$bin" "${1:-inbox}" >>"$sandbox/app.log" 2>&1 &
     app=$!
     for ((i=0; i<100; i++)); do
         kill -0 "$app"
@@ -118,4 +118,26 @@ press -M ctrl -k Return -m ctrl
 expect "SELECT content FROM drafts WHERE flagged=1" 'Keep both spaces  '
 expect "SELECT count(*) FROM settings WHERE key LIKE 'capture.%'" 0
 expect 'PRAGMA integrity_check' ok
-echo "Wayland search, save retry, Trash recovery and capture restart passed."
+# Kill only the isolated test process. A newer Inbox draft must not
+# displace the interrupted editor when a plain launch resumes it.
+timeout 8 "$bin" scratchpad
+sleep .6
+press -d 35 'Session marker'
+expect "SELECT count(*) FROM drafts WHERE content LIKE '%Session marker'" 1
+expect "SELECT value FROM settings WHERE key='editor.active'" "$(sql "SELECT value FROM settings WHERE key='scratchpad.id'")"
+kill -KILL "$app"
+wait "$app" 2>/dev/null || true
+unset app
+"$bin" new "Newer draft"
+launch open
+press -d 35 ' resumed'
+expect "SELECT count(*) FROM drafts WHERE content LIKE '%Session marker resumed'" 1
+press -M ctrl -k q -m ctrl
+wait "$app"
+unset app
+expect "SELECT count(*) FROM settings WHERE key='editor.active'" 0
+shopt -s nullglob
+snapshots=("$XDG_DATA_HOME"/dashtext/backups/auto-*.db)
+[[ ${#snapshots[@]} == 1 ]]
+"$bin" verify "${snapshots[0]}"
+echo "Wayland search, save retry, Trash, crash recovery, capture and automatic backup passed."

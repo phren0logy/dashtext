@@ -94,23 +94,62 @@ impl Store {
         Ok(draft)
     }
 
+    /// Undo only if the draft is still where the original move put it.
+    pub fn undo_move(&self, id: DraftId, expected: Folder, from: Folder) -> Result<Option<Draft>> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let restored = if self
+            .draft(id)?
+            .is_some_and(|draft| draft.folder() == expected)
+        {
+            Some(self.move_to(id, from)?)
+        } else {
+            None
+        };
+        tx.commit()?;
+        Ok(restored)
+    }
+
     pub fn daily(&self, date: &str) -> Result<Draft> {
         let tx = rusqlite::Transaction::new_unchecked(
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
+        let saved = self.get_or_create_daily(date)?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
+    fn get_or_create_daily(&self, date: &str) -> Result<Draft> {
         let key = format!("daily.{date}");
         if let Some(id) = self.setting(&key)?.and_then(|v| v.parse().ok())
             && let Some(draft) = self.draft(id)?
             && draft.folder() != Folder::Trash
         {
-            tx.commit()?;
             return Ok(draft);
         }
         let draft = self.create_draft(&format!("# {date}\n\n"), Folder::Inbox, false)?;
         self.replace_tags(draft.id, "daily")?;
         self.set_setting(&key, &draft.id.to_string())?;
-        let saved = self.existing_draft(draft.id)?;
+        self.existing_draft(draft.id)
+    }
+
+    /// Resolve the date, append and consume the capture atomically.
+    pub fn append_daily_capture(
+        &self,
+        date: &str,
+        text: &str,
+        tags: &str,
+        flagged: bool,
+    ) -> Result<Draft> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let daily = self.get_or_create_daily(date)?;
+        let saved = self.merge_capture(daily.id, text, false, tags, flagged)?;
         tx.commit()?;
         Ok(saved)
     }
@@ -150,15 +189,26 @@ impl Store {
         flagged: bool,
     ) -> Result<Draft> {
         let tx = self.conn.unchecked_transaction()?;
+        let saved = self.merge_capture(id, text, prepend, tags, flagged)?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
+    fn merge_capture(
+        &self,
+        id: DraftId,
+        text: &str,
+        prepend: bool,
+        tags: &str,
+        flagged: bool,
+    ) -> Result<Draft> {
         let draft = self.join_text(id, text, prepend)?;
         if flagged {
             self.set_flagged(id, true)?;
         }
         self.replace_tags(id, &format!("{},{}", draft.tags.join(","), tags))?;
         self.clear_capture()?;
-        let saved = self.existing_draft(id)?;
-        tx.commit()?;
-        Ok(saved)
+        self.existing_draft(id)
     }
 
     /// An external append may race the debounce timer. Keep both versions.
@@ -229,6 +279,49 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn undo_move_does_not_resurrect_a_draft_trashed_after_archiving() {
+        let store = Store::open_in_memory().expect("store");
+        let draft = store
+            .create_draft("title", Folder::Archive, false)
+            .expect("draft");
+        store.move_to(draft.id(), Folder::Trash).expect("trash");
+        assert!(
+            store
+                .undo_move(draft.id(), Folder::Archive, Folder::Inbox)
+                .expect("undo")
+                .is_none()
+        );
+        assert_eq!(
+            store.existing_draft(draft.id()).expect("read").folder(),
+            Folder::Trash
+        );
+    }
+
+    #[test]
+    fn daily_capture_reuses_note_and_rolls_back_failed_creation() {
+        let store = Store::open_in_memory().expect("store");
+        store.stash_capture("one", "work", true).expect("stash");
+        let date = "2026-12-12";
+        assert!(store.append_daily_capture(date, " ", "", false).is_err());
+        assert_eq!(store.inbox_count().expect("count"), 0);
+        assert_eq!(
+            store.setting("capture.buffer").expect("stash").as_deref(),
+            Some("one")
+        );
+        let first = store
+            .append_daily_capture(date, "one", "work", true)
+            .expect("first");
+        let second = store
+            .append_daily_capture(date, "two", "home", false)
+            .expect("second");
+        assert_eq!(first.id(), second.id());
+        assert_eq!(second.content(), "# 2026-12-12\n\none\ntwo");
+        assert_eq!(second.tags(), ["daily", "home", "work"]);
+        assert!(second.is_flagged());
+        assert!(store.setting("capture.buffer").expect("stash").is_none());
+    }
+
     #[test]
     fn panel_separates_pins_and_recents_and_excludes_trash() {
         let store = Store::open_in_memory().expect("store");

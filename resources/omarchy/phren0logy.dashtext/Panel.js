@@ -18,3 +18,43 @@ function rows(text) {
   }
   return result
 }
+
+// Only local translation keys can reach the confirmation bubble.
+function widgetEvent(text) {
+  if (!text || text.length > 512) return null
+  let event
+  try { event = JSON.parse(text) } catch (error) { return null }
+  if (!event || typeof event.id !== "string" || !event.id.length || event.id.length > 128 ||
+      (event.pending !== null && typeof event.pending !== "boolean") ||
+      ![null, "inbox", "daily", "draft", "refresh"].includes(event.saved)) return null
+  return event
+}
+
+function widgetState(text) {
+  if (!text || text.length > 128) return null
+  let state
+  try { state = JSON.parse(text) } catch (error) { return null }
+  if (!state || !Number.isInteger(state.count) || state.count < 0 ||
+      state.count > 999999999 || typeof state.pending !== "boolean") return null
+  return state
+}
+
+// A single list drives keyboard selection and pointer activation. Section
+// headings belong to the first row of a group so they're never focusable.
+function menu(drafts) {
+  const entries = [
+    { key: "capture", glyph: "󱞂", args: ["capture"] },
+    { key: "scratchpad", glyph: "󰎞", args: ["scratchpad"] },
+    { key: "daily", glyph: "󰃶", args: ["daily"] },
+    { key: "search", glyph: "󰍉", args: ["omarchy", "search"] }
+  ]
+  for (const pinned of [true, false]) {
+    let heading = pinned ? "pinned" : "recent"
+    for (const draft of drafts) {
+      if (draft.pinned !== pinned || !validId(draft.id)) continue
+      entries.push({ heading: heading, title: draft.title, args: ["open", draft.id] })
+      heading = ""
+    }
+  }
+  return entries
+}

@@ -78,6 +78,9 @@ gpui_kit::actions!(
         ShowTrash,
         /// Save the quick capture text to the inbox.
         SaveCapture,
+        CaptureToday,
+        ProcessInbox,
+        UndoMove,
         AppendCapture,
         PrependCapture,
         /// Hide the quick capture window, keeping its text.
@@ -108,6 +111,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-alt-k", LinkedDrafts, drafts),
         KeyBinding::new("secondary-shift-u", BulkEdit, drafts),
         KeyBinding::new("secondary-alt-d", DailyNote, drafts),
+        KeyBinding::new("secondary-alt-i", ProcessInbox, drafts),
+        KeyBinding::new("secondary-alt-z", UndoMove, drafts),
+        KeyBinding::new("secondary-alt-d", CaptureToday, capture),
         KeyBinding::new("secondary-alt-t", FromTemplate, drafts),
         KeyBinding::new("secondary-q", Quit, None),
         KeyBinding::new("secondary-w", CloseWindow, None),

@@ -13,6 +13,7 @@ pub struct Preferences {
     pub font: usize,
     pub typeface: usize,
     pub spacing: usize,
+    pub disable_backups: bool,
     pub away_minutes: u32,
 }
 
