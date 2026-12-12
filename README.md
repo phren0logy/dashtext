@@ -21,6 +21,8 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 
 ![The drafts window: sidebar with Inbox, Flagged, Archive, All and Trash, the draft list and the editor](assets/drafts-window.png)
 
+When you first open a new library, start typing immediately or choose **Add two examples** to try a Markdown checklist and a short note. Both drafts have the `example` tag so you can find and delete them later.
+
 - **Quick capture window** — a small window for getting text down (a floating panel on macOS). `Ctrl+Enter` saves to the inbox; `Esc` keeps the text, tags and flag together for next time, even across restarts. If a save fails, the window stays open so you can retry or copy the text.
 - **Inbox, Flagged, Archive, All and Trash** — drafts live in one folder at a time; flags work across folders. The trash empties itself after 30 days.
 - **An editor that stays out of the way** — every draft is plain Markdown text. It saves as you type, the first line becomes the title, and erasing a saved draft moves its last nonempty version to Trash when you leave it.
@@ -56,7 +58,9 @@ echo "from a pipe" | dashtext new --flag
 
 On Linux, `dashtext clipboard` uses `wl-paste` from `wl-clipboard`. It reads text only when invoked, keeps whitespace and line breaks, and rejects empty or non-text clipboards. Add `--flag` to flag the draft. Like `dashtext new`, it prints the draft ID without opening a window.
 
-A second `dashtext` hands its request to the running instance, so `dashtext capture` opens instantly once the app is running.
+Dashtext remembers your cursor in each draft. On Linux and Windows, choose **Settings → Last window → Stay ready** to keep the process available after closing the last window. Use **File → Quit** to exit completely. The default is to quit on close.
+
+Quick Capture suggests **Paste** when empty, **+ #link** for a web URL, **Make checklist** for bullet lists and **+ #checklist** for Markdown tasks. Suggestions only act when you choose them. Drop up to 16 regular UTF-8 `.txt`, `.md` or `.markdown` files totaling up to 1 MiB onto either window to review them together before saving. Drop selected text or web links on the Omarchy bar widget to save directly to Inbox.
 
 ### Organize drafts
 
@@ -74,7 +78,9 @@ Press `Ctrl+Alt+N` to save a workspace. Choose a filter and sort by creation, mo
 
 ### Writing
 
-Use the Format menu while the editor has focus. Click the brackets in a Markdown task to check it off. The live preview is read-only. Focus Mode centers the editor and hides navigation. Search returns to the library. Settings includes editor typeface, size and line spacing.
+Use the Format menu while the editor has focus. Click the brackets in a Markdown task to check it off. The live preview is read-only. Search returns to the library.
+
+**Focus Mode** (`Ctrl+Shift+F`) hides navigation and centers the text. Choose a width of 60, 72 (default) or 90 columns in Settings, or use the full window. The measure follows your font size and shrinks to fit narrow tiles. Settings also lets you change the typeface and line spacing or select **Reduce motion** to skip the brief fades when switching drafts and workspaces.
 
 ### Import and export
 
@@ -89,6 +95,8 @@ Plain Markdown imports scan subfolders for `.md` and `.markdown` files, skip sym
 **Before upgrading**, quit Dashtext and back up the entire data directory. Opening an older GPUI library upgrades its schema automatically. Earlier builds cannot read the upgraded library. Markdown exports omit history, workspaces and preferences.
 
 ### Back up and recover a library
+
+**File → Recover from Backup…** or **Settings → Recover drafts…** opens the automatic snapshots and a file chooser. Pick a trusted backup to verify it and preview the differences. **Keep both versions** creates a separate draft for conflicting text or an original now in Trash. **Skip conflicts** keeps the local version. Repeated recovery skips matching copies. To preserve history, Trash and settings too, save the full library as a separate copy.
 
 **File → Back Up Library…** saves a verified SQLite snapshot to a new timestamped file. You can keep working while it runs. The snapshot includes committed edits, Trash, versions, tags, settings, workspaces, action logs and stashed Quick Capture text. Keep the file private. Scripts and action definitions live separately in your configuration folder. Backups omit API clients and request receipts to prevent an old restore from granting access again.
 
@@ -155,6 +163,8 @@ Wayland does not let applications grab global shortcuts themselves, so bind one 
 - **Omarchy**: see [Omarchy integration](#omarchy-integration) below
 
 ### Omarchy integration
+
+After setup, choose **Settings → Shortcuts…** to change global bindings. Use `dashtext omarchy menu install` to add a Dashtext section to the Omarchy menu. See the [Omarchy guide](resources/omarchy/README.md) for optional Scratchpad animation, native plugin installation, clipboard history and removal.
 
 Run `dashtext omarchy widget install` to add an optional Quickshell Inbox counter. Click to open the Inbox, right-click for Quick Capture, or middle-click to search. The chevron opens a keyboard-navigable menu with Scratchpad, Today’s Note, pinned drafts and recent drafts. A dot marks unfinished capture text. See [widget settings](resources/omarchy/README.md#quickshell-widget) to hide titles or stop periodic refreshes.
 
@@ -308,10 +318,12 @@ On Omarchy or x86-64 Arch Linux, run these commands from this checkout with Rust
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-omarchy-0.5.0-3-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.6.0-1-x86_64.pkg.tar.zst
 ```
 
 If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.
+
+Run `tools/update-omarchy` to check public GitHub releases. Add `--channel beta` to include prereleases. The command only downloads and applies an upgrade when you pass `--install` for a user-local installation. Quit Dashtext before installing. The updater checks GitHub’s SHA-256 digest before running the installer. It never runs in the background.
 
 The package includes the desktop entry, icon, examples and optional Omarchy integration. Installing it leaves your keybindings and theme configuration alone.
 
@@ -374,6 +386,10 @@ The code is a Cargo workspace:
 The toolchains and tools come from [devenv](https://devenv.sh/), so you need [Nix](https://nixos.org/download/) and devenv. [direnv](https://direnv.net/) is optional: with it, `direnv allow` loads the environment whenever you `cd` into the repository. Without it, run `devenv shell`.
 
 Run `just` to see the development commands (`just test`, `just clippy`, `just fmt`), and `devenv test` to run everything CI checks.
+
+### Desktop verification
+
+`tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to a mapped Quick Capture window, windowless resident memory and five seconds of idle CPU. Software rendering results can differ from a hardware session.
 
 ### Headless Wayland test
 

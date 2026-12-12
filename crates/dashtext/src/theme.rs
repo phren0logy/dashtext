@@ -4,7 +4,15 @@ use gpui_kit::App;
 use gpui_kit::Window;
 use gpui_kit::component::Theme;
 
+pub fn sync_motion(cx: &mut App) {
+    let reduced = crate::preferences::Preferences::current(cx).reduce_motion;
+    #[cfg(target_os = "linux")]
+    let reduced = reduced || omarchy::motion_disabled();
+    cx.set_reduce_motion(reduced);
+}
+
 pub fn init(cx: &mut App) {
+    sync_motion(cx);
     apply_preference(None, cx);
     #[cfg(target_os = "linux")]
     omarchy::init(cx);
@@ -60,6 +68,27 @@ mod omarchy {
 
     impl Global for SystemThemes {}
 
+    pub(super) fn motion_disabled() -> bool {
+        let Some(dirs) = BaseDirs::new() else {
+            return false;
+        };
+        let toggles = dirs.home_dir().join(".local/state/omarchy/toggles");
+        let software = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some_and(|signature| {
+            dirs.runtime_dir().is_some_and(|root| {
+                root.join("hypr")
+                    .join(signature)
+                    .join("omarchy-software-rendering")
+                    .is_file()
+            })
+        });
+        animations_off(&toggles, software)
+    }
+
+    fn animations_off(toggles: &Path, software: bool) -> bool {
+        toggles.join("hypr/no-animations.lua").is_file()
+            || (software && !toggles.join("animations-without-gpu").is_file())
+    }
+
     pub(super) fn init(cx: &mut App) {
         let Some(dirs) = BaseDirs::new() else { return };
         // Omarchy uses this exact path even with a custom XDG_STATE_HOME.
@@ -82,7 +111,12 @@ mod omarchy {
     fn watch(current: &Path, path: &Path, fonts: &Path, cx: &mut App) -> notify::Result<()> {
         // Omarchy builds next-theme/ and moves it to theme/. A watch on
         // theme/ itself would disappear on the very first switch.
+        let toggles = current.with_file_name("toggles");
         let targets = [
+            toggles.clone(),
+            toggles.join("hypr/no-animations.lua"),
+            toggles.join("animations-without-gpu"),
+            toggles.join("hypr"),
             current.join("theme"),
             current.join("theme.generation"),
             path.to_owned(),
@@ -108,6 +142,12 @@ mod omarchy {
             notify::Config::default().with_follow_symlinks(false),
         )?;
         watcher.watch(current, RecursiveMode::Recursive)?;
+        // A fresh install may only create toggles/ on the first switch.
+        if let Some(root) = current.parent() {
+            _ = watcher.watch(root, RecursiveMode::NonRecursive);
+        }
+        let mut watching_toggles =
+            toggles.is_dir() && watcher.watch(&toggles, RecursiveMode::Recursive).is_ok();
         if fonts.is_dir()
             && let Err(error) = watcher.watch(fonts, RecursiveMode::NonRecursive)
         {
@@ -115,14 +155,21 @@ mod omarchy {
         }
         let path = path.to_owned();
         cx.spawn(async move |cx| {
-            let _watcher = watcher;
             while changes.recv().await.is_ok() {
                 // Collapse the remove, rename and generation marker into one refresh.
                 cx.background_executor()
                     .timer(Duration::from_millis(80))
                     .await;
                 _ = changes.try_recv();
-                cx.update(|cx| reload(&path, cx));
+                if !toggles.is_dir() {
+                    watching_toggles = false;
+                } else if !watching_toggles {
+                    watching_toggles = watcher.watch(&toggles, RecursiveMode::Recursive).is_ok();
+                }
+                cx.update(|cx| {
+                    super::sync_motion(cx);
+                    reload(&path, cx);
+                });
             }
         })
         .detach();
@@ -261,6 +308,20 @@ mod omarchy {
         use gpui_kit::component::ThemeMode;
 
         use super::*;
+
+        #[test]
+        fn motion_follows_omarchy_and_software_rendering_override() {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let toggles = dir.path();
+            assert!(!animations_off(toggles, false));
+            assert!(animations_off(toggles, true));
+            std::fs::write(toggles.join("animations-without-gpu"), "").expect("allow animation");
+            assert!(!animations_off(toggles, true));
+            std::fs::create_dir(toggles.join("hypr")).expect("hypr toggles");
+            std::fs::write(toggles.join("hypr/no-animations.lua"), "").expect("disable animation");
+            assert!(animations_off(toggles, true));
+            assert!(animations_off(toggles, false));
+        }
 
         fn palette(mode: &str) -> String {
             let template = include_str!("../../../resources/omarchy/dashtext.json.tpl");

@@ -38,10 +38,12 @@ cp "$scratch/$prefix/resources/arch/PKGBUILD" "$scratch/$prefix/target/arch/"
 (
     cd "$scratch/$prefix/target/arch"
     PKGDEST="$out" makepkg --clean --force
+    "$scratch/$prefix/tools/test-upgrade" "$(PKGDEST="$out" makepkg --packagelist)"
+    "$scratch/$prefix/tools/package-plugin" "$out"
 )
 (
     cd "$out"
     tar -czf "$prefix-aur.tar.gz" -C aur PKGBUILD .SRCINFO
-    sha256sum ./*.pkg.tar.zst ./*.tar.gz >SHA256SUMS
+    sha256sum ./*.pkg.tar.zst ./*.tar.gz ./*.bundle >SHA256SUMS
     sha256sum -c SHA256SUMS
 )

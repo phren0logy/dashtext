@@ -69,6 +69,7 @@ test-themes binary="target/release-fast/dashtext":
 # Check the desktop installer and Quickshell menu without changing the bar.
 test-omarchy:
     python3 tools/omarchy-test.py
+    python3 tools/test-update.py
     node --test tools/test-widget.mjs
     omarchy plugin validate resources/omarchy/phren0logy.dashtext
 
@@ -80,3 +81,8 @@ upgrade-omarchy: package-arch
 [positional-arguments]
 test-widget binary="target/release-fast/dashtext":
     timeout -k 5s 90s tools/test-widget-wayland "$1"
+
+# Measure capture startup and windowless resident memory and CPU in headless Sway.
+[positional-arguments]
+benchmark-desktop binary="target/release-fast/dashtext":
+    DASHTEXT_BENCHMARK=1 timeout -k 5s 100s tools/test-wayland "$1"

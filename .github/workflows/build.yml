@@ -8,6 +8,8 @@ on:
     paths:
       - .github/workflows/build.yml
       - .github/actions/**
+      - tools/**
+      - Justfile
       - crates/**
       - resources/**
       - Cargo.toml
@@ -63,6 +65,10 @@ jobs:
 
       - name: Build
         run: cargo build --release --locked -p dashtext
+
+      - name: Exercise Wayland, Quickshell and Omarchy themes
+        if: github.repository == 'phren0logy/dashtext'
+        run: tools/desktop-ci target/release/dashtext
 
       - name: Create tarball
         run: |

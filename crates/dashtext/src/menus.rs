@@ -40,6 +40,7 @@ fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action("Quick Capture…", commands::QuickCapture),
             MenuItem::separator(),
             MenuItem::action("Back Up Library…", commands::BackupLibrary),
+            MenuItem::action("Recover from Backup…", commands::RecoverLibrary),
             MenuItem::action("Import Markdown Folder…", commands::ImportFolder),
             MenuItem::action("Export Visible Drafts…", commands::ExportView),
             MenuItem::action("Settings…", commands::Settings),

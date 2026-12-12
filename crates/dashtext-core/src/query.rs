@@ -186,7 +186,7 @@ impl SearchQuery {
     /// Whether lowercased `text` matches. Callers fold case once and reuse
     /// the result across searches.
     #[must_use]
-    pub fn matches_lowercase(&self, text: &str) -> bool {
+    fn matches_lowercase(&self, text: &str) -> bool {
         self.include.iter().all(|term| text.contains(term.as_str()))
             && !self.exclude.iter().any(|term| text.contains(term.as_str()))
     }

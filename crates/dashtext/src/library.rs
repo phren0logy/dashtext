@@ -112,6 +112,12 @@ impl Library {
         Ok(self.store.default_workspace()?)
     }
 
+    pub fn add_examples(&mut self, texts: &[&str], cx: &mut Context<Self>) -> anyhow::Result<()> {
+        self.store.populate_empty_inbox(texts)?;
+        self.reload(cx);
+        Ok(())
+    }
+
     pub fn save_workspace(&self, workspace: &Workspace) -> anyhow::Result<()> {
         Ok(self.store.save_workspace(workspace)?)
     }

@@ -1,5 +1,8 @@
 //! The quick capture window: type, save to the inbox, get back to work.
 
+pub(crate) mod drop_files;
+mod smart;
+
 use std::time::Duration;
 
 use gpui_kit::Action as _;
@@ -247,7 +250,7 @@ impl CaptureWindow {
         false
     }
 
-    fn header(cx: &gpui_kit::App) -> impl IntoElement {
+    fn header(&self, cx: &gpui_kit::App) -> impl IntoElement {
         let theme = cx.theme();
         h_flex()
             .h_10()
@@ -274,13 +277,19 @@ impl CaptureWindow {
                         window.start_window_move();
                     }),
             )
-            .child(div().text_xs().text_color(theme.muted_foreground).child(
-                if cfg!(target_os = "macos") {
-                    "⌘↵ to save"
+            .map(|row| {
+                if let Some(button) = self.suggestion_button(cx) {
+                    row.child(button)
                 } else {
-                    "Ctrl+Enter to save"
-                },
-            ))
+                    row.child(div().text_xs().text_color(theme.muted_foreground).child(
+                        if cfg!(target_os = "macos") {
+                            "⌘↵ to save"
+                        } else {
+                            "Ctrl+Enter to save"
+                        },
+                    ))
+                }
+            })
             .child(
                 Button::new("capture-cancel")
                     .ghost()
@@ -440,6 +449,12 @@ impl Render for CaptureWindow {
 
         v_flex()
             .key_context(CAPTURE_CONTEXT)
+            .on_drop(drop_files::receive)
+            .on_action(
+                cx.listener(|this, _: &commands::CaptureSuggestion, window, cx| {
+                    this.apply_suggestion(window, cx);
+                }),
+            )
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &commands::CaptureToday, w, c| {
                 this.save(CaptureTarget::Today, w, c);
@@ -466,7 +481,7 @@ impl Render for CaptureWindow {
             .on_action(cx.listener(|this, _: &commands::ToggleFlag, window, cx| {
                 this.toggle_flag(window, cx);
             }))
-            .child(Self::header(cx))
+            .child(self.header(cx))
             .child(
                 div().flex_1().min_h_0().child(
                     Textarea::new(&self.input)
@@ -512,6 +527,27 @@ mod tests {
         gpui_kit::Entity<CaptureWindow>,
     ) {
         test_support::open(cx, |window, cx| cx.new(|cx| CaptureWindow::new(window, cx)))
+    }
+
+    #[gpui_kit::test]
+    fn paste_and_tag_require_separate_explicit_actions(cx: &mut TestAppContext) {
+        use gpui_kit::Action as _;
+
+        let _library = test_support::init(cx, &[]);
+        let url = "https://example.org/note";
+        cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url.into())));
+        let (window, view) = open_capture(cx);
+        for (expected_text, expected_tag) in [("", ""), (url, ""), (url, "link")] {
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, window, cx| {
+                assert_eq!(view.read(cx).input.read(cx).value().as_ref(), expected_text);
+                assert_eq!(view.read(cx).tags.read(cx).value().as_ref(), expected_tag);
+                if expected_tag.is_empty() {
+                    window.dispatch_action(crate::commands::CaptureSuggestion.boxed_clone(), cx);
+                }
+            })
+            .expect("apply suggestion");
+        }
     }
 
     #[gpui_kit::test]

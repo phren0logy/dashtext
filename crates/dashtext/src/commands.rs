@@ -19,6 +19,7 @@ gpui_kit::actions!(
         /// Quit the application.
         Quit,
         BackupLibrary,
+        RecoverLibrary,
         ImportFolder,
         ExportView,
         EditTags,
@@ -79,6 +80,7 @@ gpui_kit::actions!(
         /// Save the quick capture text to the inbox.
         SaveCapture,
         CaptureToday,
+        CaptureSuggestion,
         ProcessInbox,
         UndoMove,
         AppendCapture,

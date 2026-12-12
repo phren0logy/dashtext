@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dashtext Capture",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Capture a page or selected text to your local Dashtext inbox.",
   "action": {
     "default_title": "Capture to Dashtext",

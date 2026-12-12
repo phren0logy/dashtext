@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Check public Dashtext releases. Only --install changes a user-local install."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+
+REPO = "phren0logy/dashtext"
+VERSION = r"([0-9]+)\.([0-9]+)\.([0-9]+)"
+
+
+def latest(releases, beta):
+    candidates = []
+    for item in releases:
+        match = re.fullmatch("v" + VERSION, item["tag_name"])
+        if not match or item["draft"] or (item["prerelease"] and not beta):
+            continue
+        version = match[0][1:]
+        pattern = rf"dashtext-omarchy-{re.escape(version)}-([0-9]+)-x86_64\.pkg\.tar\.zst"
+        for asset in item["assets"]:
+            package = re.fullmatch(pattern, asset["name"])
+            if package:
+                key = tuple(map(int, (*match.groups(), package[1])))
+                candidates.append((key, item["tag_name"], asset))
+    return max(candidates, key=lambda row: row[0], default=None)
+
+
+def download(tag, asset, directory):
+    expected = asset.get("digest") or ""
+    if not re.fullmatch("sha256:[a-f0-9]{64}", expected):
+        raise ValueError("Release package has no GitHub SHA-256 digest")
+    name = asset["name"]
+    url = f"https://github.com/{REPO}/releases/download/{tag}/{name}"
+    path = directory / name
+    with urllib.request.urlopen(url, timeout=30) as response, path.open("xb") as output:
+        shutil.copyfileobj(response, output)
+    with path.open("rb") as stream:
+        if "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            raise ValueError("Package checksum mismatch")
+    return path
+
+
+def installed(binary):
+    version = subprocess.check_output([binary, "--version"], text=True).strip().split()[-1]
+    match = re.fullmatch(VERSION, version)
+    if not match:
+        raise ValueError(f"Unknown local build {version}")
+    # Only trust a recorded package revision for the matching executable.
+    stamp = Path.home() / ".local/state/dashtext/installed-files.json"
+    if binary == Path.home() / ".local/bin/dashtext" and stamp.is_file():
+        record = json.loads(stamp.read_text())
+        with binary.open("rb") as stream:
+            if "@pkgrel" in record and record.get("bin/dashtext") == hashlib.file_digest(stream, "sha256").hexdigest():
+                return (*map(int, match.groups()), int(record["@pkgrel"]))
+    # Older installations cannot establish the revision. Avoid downgrading.
+    return (*map(int, match.groups()), float("inf"))
+
+
+def main(options):
+    local = Path.home() / ".local/bin/dashtext"
+    binary = local if local.is_file() else shutil.which("dashtext")
+    if not binary:
+        raise ValueError("Install Dashtext first")
+    if options.install and (binary != local or local.is_symlink() or os.geteuid() == 0):
+        raise ValueError("Only regular user-local installations can be updated here. Use pacman for system packages.")
+    current = installed(binary)
+    with urllib.request.urlopen(f"https://api.github.com/repos/{REPO}/releases?per_page=100", timeout=15) as response:
+        release = latest(json.load(response), options.channel == "beta")
+    if not release:
+        print("No matching release has been published.")
+        return
+    version, tag, asset = release
+    print(f"Latest {options.channel} package is {asset['name']}", flush=True)
+    if version <= current:
+        print("No newer version available.")
+    elif options.install:
+        with tempfile.TemporaryDirectory() as temp:
+            package = download(tag, asset, Path(temp))
+            subprocess.run([Path(__file__).resolve().with_name("upgrade-omarchy"), package], check=True)
+    else:
+        print(f"https://github.com/{REPO}/releases/tag/{tag}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--channel", choices=["stable", "beta"], default="stable")
+    parser.add_argument("--install", action="store_true")
+    try:
+        main(parser.parse_args())
+    except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+        parser.error(str(error))

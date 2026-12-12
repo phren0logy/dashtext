@@ -74,6 +74,10 @@ launch() {
 
 "$bin" new --tags garden "Saturday"
 "$bin" new "Sunday"
+if [[ ${DASHTEXT_BENCHMARK:-} == 1 ]]; then
+    python3 tools/benchmark-desktop.py "$bin"
+    exit
+fi
 if [[ ${DASHTEXT_TEST_THEMES:-} == 1 ]]; then
     mkdir -p "$HOME/.local/state/omarchy/current"
     launch
@@ -136,8 +140,34 @@ press -M ctrl -k q -m ctrl
 wait "$app"
 unset app
 expect "SELECT count(*) FROM settings WHERE key='editor.active'" 0
+# Persist a non-terminal caret, then exercise windowless capture and
+# explicit Quit without starting a second process or losing the buffer.
+sql "INSERT OR REPLACE INTO settings(key,value) VALUES('preferences','{\"resident\":true}')"
+launch
+timeout 8 "$bin" scratchpad
+sleep .6
+press -k Home -k Right
+press -M ctrl -k w -m ctrl
+kill -0 "$app"
+if swaymsg -t get_tree -r | grep -F '"app.dashtext.Dashtext"' >/dev/null; then
+    echo "Drafts window still open" >&2
+    exit 1
+fi
+timeout 8 "$bin" capture
+sleep .6
+press -d 35 'Ready'
+press -k Escape
+kill -0 "$app"
+expect "SELECT value FROM settings WHERE key='capture.buffer'" 'Ready'
+timeout 8 "$bin" scratchpad
+sleep .6
+press -d 35 '!'
+expect "SELECT count(*) FROM drafts WHERE content LIKE '%S!ession marker resumed'" 1
+press -M ctrl -k q -m ctrl
+wait "$app"
+unset app
 shopt -s nullglob
 snapshots=("$XDG_DATA_HOME"/dashtext/backups/auto-*.db)
 [[ ${#snapshots[@]} == 1 ]]
 "$bin" verify "${snapshots[0]}"
-echo "Wayland search, save retry, Trash, crash recovery, capture and automatic backup passed."
+echo "Wayland search, save retry, Trash, crash recovery, resident capture, cursor restore and automatic backup passed."

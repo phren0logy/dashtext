@@ -43,19 +43,38 @@ pub fn init(paths: Paths, cx: &mut App) {
     .detach();
 }
 
-fn latest(paths: &Paths) -> anyhow::Result<Option<chrono::DateTime<Utc>>> {
+pub fn available(paths: &Paths) -> anyhow::Result<Vec<PathBuf>> {
     let dir = paths
         .library()
         .parent()
         .context("library directory")?
         .join("backups");
     if !dir.try_exists()? {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    Ok(snapshots(&dir)?
+    snapshots(&dir)
+}
+
+fn latest(paths: &Paths) -> anyhow::Result<Option<chrono::DateTime<Utc>>> {
+    Ok(available(paths)?
         .last()
         .and_then(|path| NaiveDateTime::parse_from_str(path.file_name()?.to_str()?, FORMAT).ok())
         .map(|date| date.and_utc()))
+}
+
+pub fn label(path: &Path) -> String {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| NaiveDateTime::parse_from_str(name, FORMAT).ok())
+        .map_or_else(
+            || "Backup".into(),
+            |date| {
+                date.and_utc()
+                    .with_timezone(&Local)
+                    .format("%a, %b %e %Y · %H:%M:%S")
+                    .to_string()
+            },
+        )
 }
 
 pub fn status(cx: &App) -> String {

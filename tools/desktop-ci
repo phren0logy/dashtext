@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Use the Linux build already produced by the workflow. Nothing inside the
+# disposable test environment needs networking, a real display or a home mount.
+set -euo pipefail
+bin=$(realpath "${1:-target/release/dashtext}")
+[[ -x "$bin" && -f "$bin" ]]
+docker build -t dashtext-desktop-ci - <tools/desktop-ci.Dockerfile
+docker run --rm --network none --shm-size=512m \
+    -v "$PWD/Justfile:/repo/Justfile:ro" -v "$PWD/resources:/repo/resources:ro" \
+    -v "$PWD/resources/omarchy:/repo/share/dashtext/omarchy:ro" \
+    -v "$PWD/tools:/repo/tools:ro" -v "$bin:/repo/bin/dashtext:ro" \
+    dashtext-desktop-ci bash -euc '
+        just test-omarchy
+        just test-wayland /repo/bin/dashtext
+        just test-widget /repo/bin/dashtext
+        just test-themes /repo/bin/dashtext
+        just benchmark-desktop /repo/bin/dashtext
+    '

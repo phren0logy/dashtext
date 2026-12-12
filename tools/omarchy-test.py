@@ -61,6 +61,143 @@ esac
         self.assertEqual(result.returncode, 0 if succeeds else 1, result.stderr)
         return result.stdout + result.stderr
 
+    def test_native_icon_templates_and_legacy_icon_migration(self):
+        icon = "app.dashtext.Dashtext.svg"
+        stock = (SCRIPT.parent.parent / "linux" / icon).read_bytes()
+        root = self.root / "data/icons"
+        self.env["XDG_DATA_HOME"] = str(root.parent)
+        hicolor = root / "hicolor/scalable/apps" / icon
+        hicolor.parent.mkdir(parents=True)
+        hicolor.write_bytes(stock)
+        templates = [self.root / ".config/omarchy/icons" / name / (icon + ".tpl")
+                     for name in ("papercraft", "arcade")]
+        self.call("setup", "--dry-run")
+        self.assertFalse(any(path.exists() for path in templates))
+        self.assertEqual(hicolor.read_bytes(), stock)
+        self.call("setup")
+        self.assertFalse(hicolor.exists())
+        self.assertEqual((root / icon).read_bytes(), stock)
+        for path in templates:
+            self.assertIn("{{ icon_main }}", path.read_text())
+        hicolor.symlink_to(root / icon)
+        self.assertIn("Already up to date", self.call("setup"))
+        self.call("remove")
+        self.assertTrue(hicolor.is_symlink())
+        self.assertEqual((root / icon).read_bytes(), stock)
+        self.assertFalse(any(path.exists() for path in templates))
+
+    def test_custom_icons_are_preserved(self):
+        icon = "app.dashtext.Dashtext.svg"
+        hicolor = self.root / ".local/share/icons/hicolor/scalable/apps" / icon
+        static = self.root / ".config/omarchy/icons/papercraft" / icon
+        custom = self.root / ".config/omarchy/icons/arcade" / (icon + ".tpl")
+        for path in (hicolor, static, custom):
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"custom")
+        self.call("setup")
+        self.assertFalse(static.with_suffix(".svg.tpl").exists())
+        self.call("remove")
+        for path in (hicolor, static, custom):
+            self.assertEqual(path.read_bytes(), b"custom")
+
+    def test_edited_icon_template_blocks_changes(self):
+        path = self.root / ".config/omarchy/icons/arcade/app.dashtext.Dashtext.svg.tpl"
+        self.call("setup")
+        path.write_text("mine")
+        for action in ("remove", "setup"):
+            self.assertIn("edited icon", self.call(action, succeeds=False))
+            self.assertEqual(path.read_text(), "mine")
+
+    def test_shortcut_changes_validate_then_persist(self):
+        self.call("setup")
+        keys = json.loads(self.call("shortcuts"))
+        self.assertEqual(keys["capture"], "SUPER + D")
+        self.assertEqual(keys["inbox"], "")
+        self.assertEqual(keys["clipboard"], "")
+        self.assertEqual(keys["scratchpad"], "")
+        original = self.module.read_bytes()
+        changes = {"search": "super+d", "capture": "shift + alt + super + d", "selection": ""}
+        self.call("shortcuts", "--set", json.dumps(changes), "--dry-run")
+        self.assertEqual(self.module.read_bytes(), original)
+        self.call("shortcuts", "--set", json.dumps(changes))
+        self.assertIn('shortcut("SUPER + D", "Find a Dashtext draft"', self.module.read_text())
+        self.assertIn('shortcut("", "Save selection', self.module.read_text())
+        self.assertIn("Already up to date", self.call("setup"))
+        self.assertEqual(json.loads(self.call("shortcuts"))["capture"], "SUPER + ALT + SHIFT + D")
+
+    def test_shortcut_conflicts_and_invalid_keys_leave_files_unchanged(self):
+        self.call("setup")
+        before = self.module.read_bytes(), self.state.read_bytes()
+        for value in ('SUPER + D")', "CTRL + CTRL + X", "SHIFT + F25", "D", 3,
+                      "SUPER + SHIFT + V", "SUPER + ALT + D", "SUPER + ALT + SHIFT + D"):
+            with self.subTest(value=value):
+                self.call("shortcuts", "--set", json.dumps({"capture": value}), succeeds=False)
+                self.assertEqual(before, (self.module.read_bytes(), self.state.read_bytes()))
+
+    @unittest.skipUnless(shutil.which("lua"), "requires Lua")
+    def test_scratchpad_animation_is_optional(self):
+        self.call("setup", "--scratchpad", "--scratchpad-animation")
+        self.assertIn("Already up to date", self.call("setup"))
+        subprocess.check_output([shutil.which("lua"), Path(__file__).with_name("test-bindings.lua"),
+                                 self.module, "animate"], env=self.env, timeout=10)
+        self.call("shortcuts", "--set", '{"capture":"SUPER+SHIFT+W","scratchpad":""}', succeeds=False)
+        self.call("setup", "--no-scratchpad-animation")
+        self.assertIn("local animate_scratchpad = false", self.module.read_text())
+
+    def test_menu_preserves_comments_and_unrelated_changes(self):
+        menu = self.root / ".config/omarchy/extensions/omarchy-menu.jsonc"
+        menu.parent.mkdir(parents=True)
+        original = '// custom\n{"items": {/* test */ "mine":{"action":"https://local"},},}\n'
+        menu.write_text(original)
+        self.call("menu", "install")
+        self.call("menu", "install")
+        self.assertEqual(menu.read_text().count('"dashtext.capture"'), 1)
+        menu.write_text(menu.read_text().replace("mine", "edited"))
+        self.call("menu", "remove")
+        self.assertEqual(menu.read_text(), original.replace("mine", "edited"))
+        menu.unlink()
+        self.call("menu", "install")
+        self.call("menu", "remove")
+        self.assertFalse(menu.exists())
+
+    def test_menu_accepts_new_entries_after_managed_block(self):
+        self.call("menu", "install")
+        menu = self.root / ".config/omarchy/extensions/omarchy-menu.jsonc"
+        menu.write_text(menu.read_text().rstrip()[:-1] + '"personal": {"label": "Mine"}}')
+        self.call("menu", "remove")
+        self.assertEqual(json.loads(menu.read_text()), {"personal": {"label": "Mine"}})
+
+    def test_menu_respects_user_owned_actions(self):
+        menu = self.root / ".config/omarchy/extensions/omarchy-menu.jsonc"
+        menu.parent.mkdir(parents=True)
+        menu.write_text('{"dashtext.custom": {}}')
+        self.call("menu", "install", succeeds=False)
+        menu.unlink()
+        self.call("menu", "install")
+        edited = menu.read_text().replace("Quick Capture", "My action")
+        menu.write_text(edited)
+        self.call("menu", "remove", succeeds=False)
+        self.assertEqual(menu.read_text(), edited)
+
+    def test_history_only_saves_current_text_via_stdin(self):
+        self.mock("dashtext", 'echo "$*" > "$HOME/args"; /usr/bin/cat > "$HOME/saved"')
+        path = self.root / ".local/state/omarchy/clipboard-history.json"
+        path.parent.mkdir(parents=True)
+        self.assertEqual(json.loads(self.call("history", "--json")), [])
+        text = "  $(echo hello)\n🌙\n "
+        path.write_text(json.dumps([{"type": "image", "text": "image"},
+                                    {"type": "text", "text": "private", "sensitive": True},
+                                    {"type": "text", "text": text}] + ["old"] * 20))
+        clips = json.loads(self.call("history", "--json"))
+        self.assertEqual(len(clips), 10)
+        self.assertEqual(clips[0]["title"], "$(echo hello) 🌙")
+        self.call("history", "--save", clips[0]["token"])
+        self.assertEqual((self.root / "args").read_text().strip(), "new --verbatim")
+        self.assertEqual((self.root / "saved").read_text(), text)
+        path.write_text('["changed"]')
+        self.call("history", "--save", clips[0]["token"], succeeds=False)
+        self.assertEqual((self.root / "saved").read_text(), text)
+
     def test_shell_widget_is_independent_and_preserves_edits(self):
         self.mock("omarchy-shell", "exit 0")
         widget = self.root / ".config/omarchy/plugins/phren0logy.dashtext"

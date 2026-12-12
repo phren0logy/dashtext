@@ -7,6 +7,7 @@ use dashtext_core::Draft;
 use dashtext_core::DraftId;
 use dashtext_core::Folder;
 use dashtext_core::TextStats;
+use gpui_kit::AnimationExt as _;
 use gpui_kit::AppContext as _;
 use gpui_kit::Context;
 use gpui_kit::Entity;
@@ -104,6 +105,29 @@ impl DraftEditor {
             stats: TextStats::default(),
             error: None,
             _subscriptions: subscriptions,
+        }
+    }
+
+    // Byte offsets match GPUI. An end-of-note caret follows appended text.
+    // Store no draft text and write only after a save or when leaving the editor.
+    fn remember_cursor(&self, cx: &gpui_kit::App) {
+        let Some(draft) = self.draft() else { return };
+        if draft.folder() == Folder::Trash || self.error.is_some() {
+            return;
+        }
+        let library = self.library.read(cx);
+        let key = format!("editor.cursor.{}", draft.id());
+        let cursor = self.input.read(cx).cursor();
+        let position = if cursor >= self.saved_text.len() {
+            "end".to_owned()
+        } else {
+            cursor.to_string()
+        };
+        let previous = library.setting(&key);
+        if previous.as_deref().unwrap_or("end") != position
+            && let Err(error) = library.set_setting(&key, &position)
+        {
+            log::warn!("Cannot remember editor cursor: {error}");
         }
     }
 
@@ -225,6 +249,7 @@ impl DraftEditor {
                 self.draft = Some(draft);
                 self.saved_text = text;
                 self.error = None;
+                self.remember_cursor(cx);
             }
             Err(error) => {
                 log::error!("could not save draft: {error:#}");
@@ -268,6 +293,7 @@ impl DraftEditor {
             _ => self.save(cx),
         }
         if self.error.is_none() {
+            self.remember_cursor(cx);
             self.remember(None, cx);
         }
         self.error.is_none()
@@ -284,14 +310,22 @@ impl DraftEditor {
             .as_ref()
             .map(|draft| draft.content().to_owned())
             .unwrap_or_default();
-        let end = text.len();
+        let position = draft
+            .as_ref()
+            .and_then(|d| {
+                self.library
+                    .read(cx)
+                    .setting(&format!("editor.cursor.{}", d.id()))
+            })
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(text.len());
+        let cursor = text.floor_char_boundary(position);
         self.stats = TextStats::of(&text);
         self.loading = true;
         self.input.update(cx, |input, cx| {
             input.close_search(cx);
             input.set_value(text, window, cx);
-            // Continue where the text ends, the usual next step for a draft.
-            input.set_selected_range(end..end, cx);
+            input.set_selected_range(cursor..cursor, cx);
         });
         self.loading = false;
         self.draft = draft;
@@ -363,7 +397,7 @@ impl Focusable for DraftEditor {
 }
 
 impl Render for DraftEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Drafts in the trash are kept for reference; restore one to edit it.
         let readonly = self
             .draft
@@ -375,6 +409,23 @@ impl Render for DraftEditor {
             1 => cx.theme().font_family.clone(),
             2 => "serif".into(),
             _ => cx.theme().mono_font_family.clone(),
+        };
+        let size = match prefs.font {
+            1 => 0.875,
+            2 => 1.125,
+            3 => 1.25,
+            _ => 1.0,
+        };
+        let line_width = if self.focus_mode() {
+            columns(prefs.writing_width).map(|chars| {
+                let text = cx.text_system();
+                let font = text.resolve_font(&gpui_kit::font(font_family.clone()));
+                let em = window.rem_size() * size;
+                // The editor includes 1.5 rem of padding on either side.
+                text.ch_advance(font, em).unwrap_or(em * 0.6) * chars + window.rem_size() * 3.
+            })
+        } else {
+            None
         };
         let editor = Editor::new(&self.input)
             .appearance(false)
@@ -389,17 +440,12 @@ impl Render for DraftEditor {
                 3 => 2.0,
                 _ => 1.5,
             }))
-            .text_size(gpui_kit::rems(match prefs.font {
-                1 => 0.875,
-                2 => 1.125,
-                3 => 1.25,
-                _ => 1.0,
-            }));
+            .text_size(gpui_kit::rems(size));
         let source = Self::writing_commands(cx)
             .h_full()
             .flex_1()
             .min_w_0()
-            .when(self.focus_mode(), |el| el.max_w(gpui_kit::rems(48.)))
+            .when_some(line_width, gpui_kit::Styled::max_w)
             .child(editor);
         h_flex()
             .size_full()
@@ -422,5 +468,22 @@ impl Render for DraftEditor {
                         ),
                 )
             })
+            .with_animation(
+                self.draft_id().map_or_else(
+                    || gpui_kit::ElementId::from("new-draft-editor"),
+                    |id| gpui_kit::ElementId::Uuid(id.as_uuid()),
+                ),
+                super::switch_animation(),
+                |editor, t| editor.opacity(0.85 + 0.15 * t),
+            )
+    }
+}
+
+fn columns(index: usize) -> Option<f32> {
+    match index {
+        1 => Some(60.),
+        2 => Some(90.),
+        3 => None,
+        _ => Some(72.),
     }
 }

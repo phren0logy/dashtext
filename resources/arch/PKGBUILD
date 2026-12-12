@@ -1,9 +1,9 @@
 # Local checkout build. Run via "just package-arch" from the project root.
 pkgname=dashtext-omarchy
 conflicts=('dashtext')
-pkgver=0.5.0
+pkgver=0.6.0
 provides=("dashtext=$pkgver")
-pkgrel=3
+pkgrel=1
 pkgdesc='Quick capture and a Markdown inbox for the desktop'
 arch=('x86_64')
 url='https://github.com/phren0logy/dashtext'

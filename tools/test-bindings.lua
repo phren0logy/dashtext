@@ -1,6 +1,6 @@
 -- Load the generated module with a simulated Hyprland desktop.
 local handlers, keys = {}, {}
-local panel, active, dispatched, launched
+local panel, active, dispatched, launched, animation
 local workspace = { id = 1 }
 local previous = { address = "1", workspace = workspace, visible = true, accepts_input = true, focus_history_id = 1 }
 local elsewhere = { address = "2", workspace = { id = 2 }, visible = true, accepts_input = true, focus_history_id = 0 }
@@ -20,7 +20,7 @@ hl = {
   get_windows = function() return { elsewhere, previous, panel } end,
   get_active_window = function() return active end,
   get_active_workspace = function() return workspace end,
-  exec_cmd = function(cmd) launched = cmd end,
+  exec_cmd = function(cmd, rules) launched, animation = cmd, rules and rules.animation end,
   dispatch = function(action) dispatched = action end,
   dsp = {
     focus = function(args) return args.window end,
@@ -29,7 +29,11 @@ hl = {
 }
 dofile(arg[1])
 keys["SUPER + SHIFT + W"]()
-assert(launched == "dashtext scratchpad")
+if arg[2] == "animate" then
+  assert(launched == "exec dashtext scratchpad" and animation == "popin 96%")
+else
+  assert(launched == "dashtext scratchpad" and not animation)
+end
 assert(keys["SUPER + ALT + SHIFT + V"]:find("clipboard --primary", 1, true))
 
 local toggle = keys["SUPER + D"]

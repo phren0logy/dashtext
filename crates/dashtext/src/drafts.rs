@@ -7,8 +7,10 @@ mod editor;
 mod list;
 mod navigation;
 mod processing;
+mod recovery;
 mod tools;
 mod transfer;
+mod welcome;
 
 use std::time::Duration;
 
@@ -18,6 +20,7 @@ use dashtext_core::Folder;
 use dashtext_core::Scope;
 use dashtext_core::Workspace;
 use gpui_kit::Action;
+use gpui_kit::AnimationExt as _;
 use gpui_kit::AppContext as _;
 use gpui_kit::Context;
 use gpui_kit::Div;
@@ -78,7 +81,14 @@ use crate::time_format;
 /// How often the status bar's relative time ("5 minutes ago") is redrawn.
 const STATUS_CLOCK_INTERVAL: Duration = Duration::from_mins(1);
 
+// One short, stationary fade keyed to the new view. The animation wrapper
+// respects GPUI reduced motion and stops requesting frames on completion.
+fn switch_animation() -> gpui_kit::Animation {
+    gpui_kit::Animation::new(Duration::from_millis(100)).with_easing(|t| 1. - (1. - t).powi(3))
+}
+
 pub struct DraftsWindow {
+    welcome: bool,
     library: Entity<Library>,
     workspace: Workspace,
     workspaces: Vec<Workspace>,
@@ -99,6 +109,7 @@ pub struct DraftsWindow {
 impl DraftsWindow {
     pub fn new(scope: Option<Scope>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let library = Library::global(cx);
+        let welcome = Self::first_visit(library.read(cx));
         let mut workspace = library
             .read(cx)
             .default_workspace()
@@ -174,6 +185,7 @@ impl DraftsWindow {
         .detach();
 
         let mut this = Self {
+            welcome,
             library,
             workspace,
             workspaces,
@@ -252,6 +264,10 @@ impl DraftsWindow {
 
     /// Re-reads the whole scope. Used when many drafts may have changed.
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.welcome {
+            let counts = self.library.read(cx).counts();
+            self.welcome = counts.get(Scope::All) == 0 && counts.get(Scope::Trash) == 0;
+        }
         let drafts = load_drafts(&self.library, &self.workspace, cx);
         let workspace = self.workspace.clone();
         self.editor
@@ -266,6 +282,7 @@ impl DraftsWindow {
     /// Patches the list for one saved draft; this runs after every autosave,
     /// so it must not re-read the library.
     fn apply_saved(&mut self, draft: &Draft, window: &mut Window, cx: &mut Context<Self>) {
+        self.welcome = false;
         let sort = self.workspace.sort();
         let row = draft.clone();
         self.editor.update(cx, |editor, cx| editor.adopt(draft, cx));
@@ -807,11 +824,19 @@ impl DraftsWindow {
                     ),
             )
             .child(
-                div().flex_1().min_h_0().child(
-                    self.list_view
-                        .clone()
-                        .cached(StyleRefinement::default().size_full()),
-                ),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        self.list_view
+                            .clone()
+                            .cached(StyleRefinement::default().size_full()),
+                    )
+                    .with_animation(
+                        self.workspace.id().to_string(),
+                        switch_animation(),
+                        |list, t| list.opacity(0.8 + 0.2 * t),
+                    ),
             )
     }
 
@@ -1066,6 +1091,13 @@ impl DraftsWindow {
             .size_full()
             .min_w_0()
             .when(!focus, |pane| pane.child(self.render_toolbar(single, cx)))
+            .when(
+                !focus
+                    && self.welcome
+                    && self.scope() == Scope::Inbox
+                    && self.editor.read(cx).draft_id().is_none(),
+                |pane| pane.child(Self::welcome_panel(cx)),
+            )
             .child(
                 self.editor
                     .clone()
@@ -1125,11 +1157,17 @@ impl DraftsWindow {
             );
 
         root.track_focus(&self.focus_handle)
+            .on_drop(crate::capture::drop_files::receive)
             .size_full()
             .text_color(cx.theme().foreground)
             .on_action(
                 cx.listener(|this, _: &commands::ImportFolder, w, c| this.import_folder(w, c)),
             )
+            .on_action(cx.listener(|this, _: &commands::RecoverLibrary, w, c| {
+                if this.save_pending(c) {
+                    recovery::choose(w, c);
+                }
+            }))
             .on_action(cx.listener(|this, _: &commands::BackupLibrary, w, c| this.backup(w, c)))
             .on_action(cx.listener(|this, _: &commands::ExportView, w, c| this.export_view(w, c)))
             .on_action(cx.listener(|this, _: &commands::EditTags, w, c| this.edit_tags(w, c)))

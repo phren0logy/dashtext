@@ -4,6 +4,7 @@ local drafts = [[^app\.dashtext\.Dashtext$]]
 -- Setup lists keys already owned by other applications here.
 local skipped = {}
 local use_scratchpad = false
+local animate_scratchpad = false
 
 o.window(capture, { float = true, center = true, focus_on_activate = true })
 
@@ -29,7 +30,7 @@ hl.on("window.close", function(window)
 end)
 
 local function bind(keys, description, command, class, replace)
-  if skipped[keys] then return end
+  if keys == "" or skipped[keys] then return end
   local function open()
     -- Give existing windows compositor focus even without an activation token.
     local window = hl.get_window("class:" .. class)
@@ -49,12 +50,18 @@ local function bind(keys, description, command, class, replace)
       end
       hl.dispatch(hl.dsp.focus({ window = window }))
     end
-    hl.exec_cmd(o.launch(command))
+    if animate_scratchpad and command == "dashtext scratchpad" and not window then
+      -- Hyprland matches exec rules by process ID. Avoid an intermediate
+      -- launcher for this one window and respect global animation settings.
+      hl.exec_cmd("exec dashtext scratchpad", { animation = "popin 96%" })
+    else
+      hl.exec_cmd(o.launch(command))
+    end
   end
 
   -- Let Omarchy's keybindings menu run the command too.
   o.bind_commands[open] = o.launch(command)
-  if replace then
+  if replace and keys == "SUPER + SHIFT + W" then
     o.rebind(keys, description, open)
   else
     o.bind(keys, description, open)
@@ -68,7 +75,7 @@ if use_scratchpad then
 end
 
 local function shortcut(keys, description, command)
-  if not skipped[keys] then o.bind(keys, description, command) end
+  if keys ~= "" and not skipped[keys] then o.bind(keys, description, command) end
 end
 
 shortcut("SUPER + ALT + SHIFT + D", "Find a Dashtext draft", "dashtext omarchy search")

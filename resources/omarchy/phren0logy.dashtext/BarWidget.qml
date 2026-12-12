@@ -18,7 +18,11 @@ BarWidget {
   property bool pendingUpdated: false
   property string destination: ""
   readonly property bool available: !!bar && visible && !underFullscreen && !bar.barHidden && !bar.sessionLocked
-  readonly property var entries: Panel.menu(drafts)
+  property bool historyOpen: false
+  property bool historyFailed: false
+  property var clips: []
+  readonly property var entries: historyOpen
+    ? [{ key: "historyBack", glyph: "󰁍" }].concat(clips) : Panel.menu(drafts, showTitles)
   property int selected: 0
   property var drafts: []
   property bool failed: false
@@ -28,6 +32,22 @@ BarWidget {
   function launch(args) {
     close()
     Quickshell.execDetached(["dashtext"].concat(args))
+  }
+  function setHistory(open) {
+    selected = 0
+    historyOpen = open
+    historyFailed = false
+    clips = []
+    if (open) historyReader.running = true
+  }
+  function activate(row) {
+    if (!row || historySave.running) return
+    if (row.key === "history") setHistory(true)
+    else if (row.key === "historyBack") setHistory(false)
+    else if (row.token) {
+      historySave.command = ["dashtext", "omarchy", "history", "--save", row.token]
+      historySave.running = true
+    } else if (row.args) launch(row.args)
   }
   function refresh() {
     if (!available) return
@@ -42,7 +62,8 @@ BarWidget {
     else close()
   }
   onPopupOpenChanged: {
-    if (popupOpen) {
+    if (!popupOpen) setHistory(false)
+    else {
       selected = 0
       failed = false
       refresh()
@@ -51,9 +72,50 @@ BarWidget {
   }
   onShowTitlesChanged: {
     if (!showTitles) {
+      setHistory(false)
       drafts = []
       selected = 0
     } else if (popupOpen) titles.running = true
+  }
+
+  function captureDrop(text, urls) {
+    if (!available || ingest.running) return false
+    const value = Panel.droppedText(text, urls)
+    if (value === null) return false
+    ingest.payload = value
+    ingest.stdinEnabled = true
+    ingest.running = true
+    return true
+  }
+
+  DropArea {
+    id: dropTarget
+    anchors.fill: parent
+    enabled: root.available && !ingest.running
+    onEntered: function(drag) {
+      if ((drag.supportedActions & Qt.CopyAction) && (drag.hasText || drag.hasUrls)) drag.accept(Qt.CopyAction)
+      else drag.accepted = false
+    }
+    onDropped: function(drop) {
+      if ((drop.supportedActions & Qt.CopyAction) && root.captureDrop(drop.hasText ? drop.text : "", drop.hasUrls ? drop.urls : [])) drop.accept(Qt.CopyAction)
+      else drop.accepted = false
+    }
+  }
+
+  // Keep dropped content out of command arguments and process listings.
+  Process {
+    id: ingest
+    property string payload: ""
+    command: ["dashtext", "new", "--verbatim"]
+    onStarted: {
+      write(payload)
+      payload = ""
+      stdinEnabled = false
+    }
+    onExited: function(code) {
+      payload = ""
+      if (code !== 0) Quickshell.execDetached(["notify-send", "-a", "Dashtext", strings.t("dropFailed")])
+    }
   }
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
@@ -128,6 +190,31 @@ BarWidget {
     onExited: function(code) { if (code !== 0) root.failed = true }
   }
 
+  Process {
+    id: historyReader
+    command: ["dashtext", "omarchy", "history", "--json"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (!root.historyOpen || !root.popupOpen || !root.showTitles) return
+        const rows = Panel.clipboardRows(text)
+        root.historyFailed = rows === null
+        root.clips = rows || []
+      }
+    }
+    onExited: function(code) { if (code !== 0) root.historyFailed = true }
+  }
+  Process {
+    id: historySave
+    onExited: function(code) {
+      if (code === 0) root.close()
+      else {
+        root.selected = 0
+        root.clips = []
+        root.historyFailed = true
+      }
+    }
+  }
+
   Grid {
     id: buttons
     anchors.centerIn: parent
@@ -177,7 +264,7 @@ BarWidget {
     height: Style.space(2)
     width: root.width * reveal
     color: Commons.Color.accent
-    property real reveal: root.popupOpen || pulse.running ? 1 : 0
+    property real reveal: root.popupOpen || pulse.running || dropTarget.containsDrag ? 1 : 0
     Behavior on reveal {
       NumberAnimation { duration: Style.duration(90); easing.type: Easing.OutCubic }
     }
@@ -236,7 +323,7 @@ BarWidget {
     content: PanelKeyCatcher {
       implicitHeight: column.implicitHeight
       onCloseRequested: root.close()
-      onActivateRequested: root.launch(root.entries[root.selected].args)
+      onActivateRequested: root.activate(root.entries[root.selected])
       onMoveRequested: function(dx, dy) { if (dy) move(dy) }
       onTabRequested: function(direction) { move(direction) }
       function move(direction) {
@@ -301,7 +388,7 @@ BarWidget {
           cursorShape: Qt.PointingHandCursor
           onPositionChanged: root.selected = entry.row
           onEntered: root.selected = entry.row
-          onClicked: root.launch(root.entries[entry.row].args)
+          onClicked: root.activate(root.entries[entry.row])
         }
       }
       component Caption: Text {
@@ -349,7 +436,12 @@ BarWidget {
             }
           }
           Caption {
-            visible: root.showTitles && !root.drafts.length
+            visible: root.historyOpen
+            text: strings.t(root.historyFailed ? "historyFailed" : historyReader.running
+              ? "historyLoading" : root.clips.length ? "historySave" : "historyEmpty")
+          }
+          Caption {
+            visible: !root.historyOpen && root.showTitles && !root.drafts.length
             text: strings.t(root.failed ? "unavailable" : titles.running ? "loading" : "empty")
           }
         }

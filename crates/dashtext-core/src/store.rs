@@ -410,7 +410,7 @@ impl Store {
 
     /// Replaces a draft's content. The modification time only moves when the
     /// content actually changes.
-    pub fn update_content(&self, id: DraftId, content: &str) -> Result<Draft> {
+    fn update_content(&self, id: DraftId, content: &str) -> Result<Draft> {
         let now = Timestamp::now();
         self.conn.execute(
             "UPDATE drafts SET content = ?2, modified_at = ?3 WHERE id = ?1 AND content != ?2",
@@ -437,6 +437,22 @@ impl Store {
                 params![key, tag],
             )?;
         }
+        Ok(())
+    }
+
+    /// Seed an empty library in one write, even if a capture arrives while
+    /// the first-run prompt is on screen. Existing or trashed drafts win.
+    pub fn populate_empty_inbox(&self, texts: &[&str]) -> Result<()> {
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let occupied: bool =
+            tx.query_row("SELECT EXISTS(SELECT 1 FROM drafts)", [], |row| row.get(0))?;
+        if !occupied {
+            for text in texts {
+                let draft = self.create_draft(text, Folder::Inbox, false)?;
+                self.replace_tags(draft.id(), "example")?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -691,6 +707,19 @@ mod tests {
 
     fn store() -> Store {
         Store::open_in_memory().expect("open in-memory store")
+    }
+
+    #[test]
+    fn examples_never_mix_with_another_capture_or_trash() {
+        for folder in [Folder::Inbox, Folder::Archive, Folder::Trash] {
+            let store = store();
+            store
+                .create_draft("Personal", folder, false)
+                .expect("draft");
+            store.populate_empty_inbox(&["Example"]).expect("seed");
+            let counts = store.counts().expect("counts");
+            assert_eq!(counts.get(Scope::All) + counts.get(Scope::Trash), 1);
+        }
     }
 
     #[test]

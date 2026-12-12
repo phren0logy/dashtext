@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Build a standalone archive and a Git bundle for omarchy plugin add."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+
+def package(output):
+    source = Path(__file__).resolve().parents[1] / "resources/omarchy/phren0logy.dashtext"
+    manifest = json.loads((source / "manifest.json").read_text())
+    if manifest.get("id") != source.name:
+        raise ValueError("Wrong Dashtext plugin id")
+    if shutil.which("omarchy"):
+        subprocess.run(["omarchy", "plugin", "validate", source], check=True)
+    output.mkdir(parents=True, exist_ok=True)
+    # Native plugin add clones a Git source with manifest.json at its root.
+    # Create a reproducible, one-revision bundle without changing the checkout.
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "plugin.git"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+        def git(*args, **kwargs):
+            subprocess.run(["git", *args], check=True, env=env, **kwargs)
+
+        git("init", "--quiet", "--bare", "-b", "main", repo)
+        payload = bytearray(b"commit refs/heads/main\ncommitter Dashtext <dashtext@localhost> 1 +0000\ndata 8\nDashtext\n")
+        for item in sorted(source.rglob("*")):
+            if item.is_symlink():
+                raise ValueError(f"Unexpected link {item}")
+            if item.is_file():
+                data = item.read_bytes()
+                name = json.dumps(item.relative_to(source).as_posix())
+                payload.extend(f"M 100644 inline {name}\ndata {len(data)}\n".encode() + data + b"\n")
+        git("fast-import", "--quiet", cwd=repo, input=payload + b"\ndone\n")
+        git("bundle", "create", output / f"{source.name}.bundle", "HEAD", "refs/heads/main", cwd=repo)
+        git("archive", "--format=tar.gz", f"--prefix={source.name}/",
+            f"--output={output / (source.name + '.tar.gz')}", "HEAD", cwd=repo)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    package(parser.parse_args().output.resolve())

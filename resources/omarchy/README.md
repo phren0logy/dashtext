@@ -30,6 +30,22 @@ To open it with Super+Shift+W, preview and apply this optional change. It replac
 
 Setup remembers your choice on upgrade. Use `dashtext omarchy setup --no-scratchpad` to restore the underlying binding. If you previously added a custom Super+Shift+W override in `~/.config/hypr/bindings.lua`, remove that line first to let setup manage the key.
 
+For a subtle pop-in when the scratchpad shortcut starts a new Dashtext process, use `dashtext omarchy setup --scratchpad --scratchpad-animation`. Hyprland applies the rule to that process. Reusing an existing window or forwarding to an already running process uses normal window behavior. Global animation settings still apply. Use `--no-scratchpad-animation` to turn the effect off.
+
+## Customize global shortcuts
+
+After setup, edit shortcuts in Dashtext Settings or pass a JSON object with just the actions you want to change. Preview a change first.
+
+    dashtext omarchy shortcuts
+    dashtext omarchy shortcuts --set '{"capture":"SUPER + ALT + F8","selection":""}' --dry-run
+    dashtext omarchy shortcuts --set '{"capture":"SUPER + ALT + F8","selection":""}'
+
+Use `capture`, `inbox`, `scratchpad`, `search`, `clipboard` or `selection`. Combine one or more of Super, Ctrl, Alt and Shift with a letter, digit, F1–F24, Space or Return. An empty string disables the shortcut. A single update can swap two keys. Duplicate or occupied assignments stop the whole edit, with the same Omawrite exception for Scratchpad as above. Explicit changes survive future setup runs.
+
+## Omarchy menu and search
+
+Use `dashtext omarchy menu install` to add a Dashtext submenu to the main Omarchy menu. Open it with `omarchy menu summon dashtext` or browse to Dashtext. It includes Quick Capture, Scratchpad, Inbox, Today’s Note, Search and both clipboard and selection capture. The installer preserves other entries and comments in `~/.config/omarchy/extensions/omarchy-menu.jsonc`. Run `dashtext omarchy menu remove` separately to undo it. Local changes to the managed block stop installation or removal.
+
 Clipboard and selection capture use wl-clipboard and libnotify. The selection shortcut reads the Wayland primary selection on demand and leaves the clipboard alone. The launcher shows pinned drafts first, followed by recent drafts. Search excludes Trash. Numbered rows distinguish identical titles. By default Dashtext uses the Omarchy menu when available and falls back to [Walker's dmenu mode](https://github.com/abenz1267/walker). Run either picker directly with the commands below.
 
     dashtext omarchy search
@@ -42,6 +58,8 @@ The native picker displays 100 drafts at a time to fit Omarchy's command length 
 Run `dashtext omarchy widget install` from a running Omarchy shell. This adds Dashtext to the right side of the bar. Repeat after upgrading to refresh the plugin files. Omarchy preserves your placement. The installer stops if it finds local edits.
 
 Click the count for Inbox, right-click for Quick Capture, or middle-click to search. The chevron opens Quick Capture, Scratchpad, Today’s Note, Search and up to three pinned and five recent drafts. Navigate with the arrow keys, J/K or Tab. Press Enter or Space to open an item and Esc to close the menu. The widget requests titles only when the menu opens and clears the list when it closes. Trash stays hidden. Opening Search still passes titles to your local launcher.
+
+Choose **Capture from clipboard history…** to view up to ten text previews from Omarchy’s local clipboard history. Choose one to save it to Inbox without changing the clipboard. Dashtext reads history only on request, excludes images and entries marked sensitive, and clears previews when the menu closes. If the history changes before you choose, reopen it to see the new list. Turning off `showTitles` also hides this feature. Other clips may still contain private information.
 
 A dot marks unfinished capture text. A brief confirmation shows where a capture was saved. The widget checks `dashtext list --widget-state` at startup and when the menu opens. Local save events refresh it immediately, even when the 30-second fallback timer is disabled. These events contain no draft titles or text.
 
@@ -56,6 +74,16 @@ omarchy bar set phren0logy.dashtext confirmSaves false --json
 The chevron and hover marker follow Omarchy’s animation settings and accent color. The timer pauses while the widget is hidden or covered by a fullscreen window. No Dashtext background service is required.
 
 Run `dashtext omarchy widget remove` to remove the widget independently of your shortcuts and theme integration.
+
+### Install with Omarchy’s plugin manager
+
+If you prefer native plugin management, install Dashtext on your PATH and download the matching `phren0logy.dashtext.bundle` release asset. From its directory, run the following command.
+
+    omarchy plugin add "$PWD/phren0logy.dashtext.bundle" --enable
+
+The bundle contains only the widget. Use one installation method at a time because both use the same plugin ID. If switching from the managed widget, run `dashtext omarchy widget remove` first. Each bundle is a standalone Git snapshot. To upgrade a native installation, remove it with `omarchy plugin remove phren0logy.dashtext` and add the new bundle. Keep any personal changes before removing it.
+
+From a checkout, `tools/package-plugin dist` creates both the Git bundle and a tarball for inspection or manual staging. The plugin manager expects a Git source with the manifest at its root.
 
 ## Optional Waybar indicator
 
@@ -86,6 +114,10 @@ Removal deletes only the managed entries and files. It leaves backups, other set
 ## Live themes
 
 Run `dashtext omarchy setup` again after upgrading to refresh the managed template. Dashtext reads the generated palette at `~/.local/state/omarchy/current/theme/dashtext.json`. Omarchy controls the window chrome, sidebar, list selection, buttons, text selection, Markdown highlighting and Quick Capture. The monospace editor and Quick Capture follow the font selected by `omarchy font set`. The editor’s other typefaces remain available in Settings.
+
+Setup adds Dashtext to Omarchy’s Papercraft and Arcade icon sets under `~/.config/omarchy/icons/`. The launcher icon follows theme changes. Existing custom icons and templates stay in place. For older per-user installs, setup moves the stock Dashtext SVG from the hicolor path to `$XDG_DATA_HOME/icons/app.dashtext.Dashtext.svg` (by default `~/.local/share/icons/app.dashtext.Dashtext.svg`). It stays there as a fallback for the Original set and after removal.
+
+Draft and workspace changes use a 100 ms fade. Dashtext skips the fade when Omarchy disables animations or you choose **Reduce motion** in Dashtext Settings.
 
 An invalid palette keeps the last working theme. Removing the palette restores the saved appearance preference. The browser popup uses the browser’s system colors and has no access to desktop configuration files.
 

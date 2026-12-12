@@ -21,9 +21,9 @@ use super::draft_from_row;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct LibraryReport {
-    pub drafts: usize,
-    pub revisions: usize,
-    pub workspaces: usize,
+    drafts: usize,
+    revisions: usize,
+    workspaces: usize,
 }
 
 impl std::fmt::Display for LibraryReport {
@@ -53,6 +53,23 @@ fn copy(source: &Path, destination: &Path) -> Result<Store> {
 }
 
 impl Store {
+    /// Preview only active drafts from a verified copy. Leave the original
+    /// backup and any open live database untouched.
+    pub fn recovery_drafts(source: &Path) -> Result<(LibraryReport, Vec<crate::ImportDraft>)> {
+        let temporary = NamedTempFile::new()?;
+        let store = copy(source, temporary.path())?;
+        let report = store.validate()?;
+        let drafts = store
+            .drafts(crate::Scope::All, crate::Sort::default())?
+            .into_iter()
+            .map(|draft| crate::ImportDraft {
+                draft,
+                plain: false,
+            })
+            .collect();
+        Ok((report, drafts))
+    }
+
     /// Check the source and test migrations without changing the original file.
     pub fn verify_library(source: &Path) -> Result<LibraryReport> {
         let temporary = NamedTempFile::new()?;
@@ -141,6 +158,78 @@ mod tests {
     use super::*;
     use crate::Folder;
     use crate::store::MIGRATIONS;
+
+    #[test]
+    fn recovery_can_copy_a_locally_trashed_draft_without_restoring_or_overwriting_it() {
+        let dir = tempfile::tempdir().expect("directory");
+        let file = dir.path().join("library.db");
+        let store = Store::open(&file).expect("library");
+        let draft = store
+            .create_draft("recover", Folder::Inbox, false)
+            .expect("draft");
+        let (_, drafts) = Store::recovery_drafts(&file).expect("read");
+        store.move_to(draft.id(), Folder::Trash).expect("trash");
+        assert_eq!(
+            store.preview_import(&drafts).expect("preview").conflicts,
+            [draft.id()]
+        );
+        assert_eq!(
+            store
+                .import_with_policy(&drafts, crate::ConflictPolicy::KeepBoth)
+                .expect("recover"),
+            1
+        );
+        assert_eq!(
+            store.existing_draft(draft.id()).expect("original").folder(),
+            Folder::Trash
+        );
+        assert_eq!(store.preview_import(&drafts).expect("repeat").duplicates, 1);
+    }
+
+    #[test]
+    fn recovery_keeps_the_live_version_and_excludes_trash() {
+        let dir = tempfile::tempdir().expect("directory");
+        let file = dir.path().join("library.db");
+        let backup = dir.path().join("backup.db");
+        let store = Store::open(&file).expect("library");
+        let original = store
+            .create_tagged("before", Folder::Inbox, true, "trip")
+            .expect("original");
+        store
+            .create_draft("gone", Folder::Trash, false)
+            .expect("trash");
+        Store::backup_library(&file, &backup).expect("backup");
+        store
+            .update_content(original.id(), "after")
+            .expect("update");
+        let (report, drafts) = Store::recovery_drafts(&backup).expect("preview");
+        assert_eq!(report.drafts, 2);
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(
+            store.preview_import(&drafts).expect("preview").conflicts,
+            [original.id()]
+        );
+        assert_eq!(
+            store
+                .import_with_policy(&drafts, crate::ConflictPolicy::KeepBoth)
+                .expect("recover"),
+            1
+        );
+        assert_eq!(
+            store.existing_draft(original.id()).expect("live").content(),
+            "after"
+        );
+        assert_eq!(store.preview_import(&drafts).expect("again").duplicates, 1);
+        assert_eq!(
+            store
+                .drafts(crate::Scope::Inbox, crate::Sort::default())
+                .expect("list")
+                .iter()
+                .filter(|d| d.has_tag("trip"))
+                .count(),
+            2
+        );
+    }
 
     #[test]
     fn live_backup_preserves_history_and_settings_but_never_reinstates_access() {

@@ -20,7 +20,7 @@ pub enum ConflictPolicy {
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct ImportPreview {
     pub new: usize,
-    pub duplicates: usize,
+    pub(crate) duplicates: usize,
     pub conflicts: Vec<DraftId>,
 }
 
@@ -44,7 +44,8 @@ impl Store {
         Ok(result)
     }
 
-    pub fn import_drafts(&self, drafts: &[ImportDraft]) -> Result<usize> {
+    #[cfg(test)]
+    pub(crate) fn import_drafts(&self, drafts: &[ImportDraft]) -> Result<usize> {
         self.import_with_policy(drafts, ConflictPolicy::Abort)
     }
 
@@ -100,8 +101,10 @@ impl Store {
             } else if let Some(&prior) = ids.get(&draft.id) {
                 Some(prior == text)
             } else {
-                self.draft(draft.id)?
-                    .map(|existing| existing.content() == text)
+                // A matching draft in Trash still needs an active copy to recover.
+                self.draft(draft.id)?.map(|existing| {
+                    existing.folder() != crate::Folder::Trash && existing.content() == text
+                })
             };
             let conflict = known == Some(false);
             if known == Some(true) || ((item.plain || conflict) && seen.contains(text)) {

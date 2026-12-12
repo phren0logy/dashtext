@@ -76,15 +76,18 @@ pub fn init(cx: &mut App) {
     });
     cx.on_action(|_: &commands::QuickCapture, cx| open_capture(cx));
 
-    // Linux and Windows have no application that outlives its windows; on
-    // macOS the app stays running without windows, as Mac apps do.
+    // Decide on each close so changing the preference takes effect immediately.
+    // Explicit Quit still flushes both windows via the handler above.
     #[cfg(not(target_os = "macos"))]
-    cx.on_window_closed(|cx, _| {
-        if cx.windows().is_empty() {
-            cx.quit();
-        }
-    })
-    .detach();
+    {
+        cx.set_quit_mode(gpui_kit::QuitMode::Explicit);
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() && !crate::preferences::Preferences::current(cx).resident {
+                cx.quit();
+            }
+        })
+        .detach();
+    }
 }
 
 /// Clicking the Dock icon with no windows open brings the drafts back.
@@ -166,6 +169,16 @@ fn open_drafts(scope: Option<Scope>, cx: &mut App) {
                 .map(|handle| (handle, view.downgrade()));
         }
         Err(error) => log::error!("could not open the drafts window: {error:#}"),
+    }
+}
+
+/// Received after the source drop window has finished handling the event.
+pub fn append_to_capture(text: &str, cx: &mut App) {
+    open_capture(cx);
+    if let Some((handle, view)) = cx.global::<Windows>().capture.clone() {
+        _ = cx.update_window(handle.into(), |_, window, cx| {
+            _ = view.update(cx, |capture, cx| capture.append(text, window, cx));
+        });
     }
 }
 
@@ -348,6 +361,38 @@ mod tests {
         .expect("still open");
         cx.run_until_parked();
         assert_eq!(test_support::contents(cx, Scope::Inbox), ["pending"]);
+    }
+
+    #[gpui_kit::test]
+    fn file_drop_appends_to_unfinished_capture_and_waits_for_review(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &[]);
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("note.md");
+        std::fs::write(&path, "# café  ").expect("markdown");
+        let window = cx.update(|cx| {
+            cx.set_global(Windows::default());
+            open_capture(cx);
+            cx.global::<Windows>().capture.as_ref().expect("capture").0
+        });
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| {
+            window.input("First", cx);
+            let paths = gpui_kit::ExternalPaths([path].into_iter().collect());
+            crate::capture::drop_files::receive(&paths, window, cx);
+        })
+        .expect("drop");
+        cx.run_until_parked();
+        assert!(test_support::contents(cx, Scope::Inbox).is_empty());
+        assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+        cx.update_window(window.into(), |_, window, cx| {
+            window.press("secondary-enter", cx);
+        })
+        .expect("save");
+        cx.run_until_parked();
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["First\n\n# café  "]
+        );
     }
 
     #[gpui_kit::test]

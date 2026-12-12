@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Run a package upgrade and a forced rollback against a throwaway installation.
+set -euo pipefail
+pkg=$(realpath "${1:?pass an Arch package}")
+tools=$(dirname "$(realpath "$0")")
+sandbox=$(mktemp -d)
+trap 'rm -rf -- "$sandbox"' EXIT
+export HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" XDG_RUNTIME_DIR="$sandbox/run"
+export XDG_DATA_HOME="$sandbox/.local/share" XDG_STATE_HOME="$sandbox/.local/state"
+export PATH="$sandbox/.local/bin:/usr/bin"
+unset HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY DISPLAY DBUS_SESSION_BUS_ADDRESS
+mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/hypr" "$HOME/.local"
+bsdtar -C "$HOME/.local" --strip-components 1 -xf "$pkg" usr/bin usr/share
+echo '-- test' >"$XDG_CONFIG_HOME/hypr/hyprland.lua"
+cat >"$HOME/.local/bin/hyprctl" <<'MOCK'
+#!/bin/sh
+if [ "$1" = -j ]; then echo '[{"modmask":65,"key":"W","description":"Omawrite"}]'; fi
+MOCK
+cat >"$HOME/.local/bin/omarchy" <<'MOCK'
+#!/bin/sh
+if [ "$2" = enable ] && [ -n "$FAIL" ]; then exit 1; fi
+MOCK
+printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/omarchy-shell"
+chmod +x "$HOME"/.local/bin/{omarchy,omarchy-shell,hyprctl}
+dashtext new 'preserve this draft'
+dashtext omarchy setup
+dashtext omarchy widget install
+state=$XDG_STATE_HOME/dashtext
+cp "$state/omarchy.json" "$HOME/before.json"
+echo 'prior helper' >"$HOME/.local/bin/dashtext-share"
+if FAIL=1 "$tools/upgrade-omarchy" "$pkg" --scratchpad >"$HOME/failure" 2>&1; then exit 1; fi
+grep -q 'widget.*install' "$HOME/failure"
+cmp "$state/omarchy.json" "$HOME/before.json"
+grep -qx 'prior helper' "$HOME/.local/bin/dashtext-share"
+"$tools/upgrade-omarchy" "$pkg" --scratchpad
+"$tools/upgrade-omarchy" "$pkg"
+grep -Fq 'local use_scratchpad = true' "$XDG_CONFIG_HOME/hypr/dashtext.lua"
+dashtext list --json | grep -Fq 'preserve this draft'
+echo '# edited' >>"$HOME/.local/bin/dashtext-share"
+if "$tools/upgrade-omarchy" "$pkg" >"$HOME/edited" 2>&1; then exit 1; fi
+grep -q 'Keeping edited file' "$HOME/edited"
+echo 'Package upgrade, rollback, repeat install and local edit protection passed.'

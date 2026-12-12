@@ -41,13 +41,14 @@ function widgetState(text) {
 
 // A single list drives keyboard selection and pointer activation. Section
 // headings belong to the first row of a group so they're never focusable.
-function menu(drafts) {
+function menu(drafts, showHistory = true) {
   const entries = [
     { key: "capture", glyph: "󱞂", args: ["capture"] },
     { key: "scratchpad", glyph: "󰎞", args: ["scratchpad"] },
     { key: "daily", glyph: "󰃶", args: ["daily"] },
     { key: "search", glyph: "󰍉", args: ["omarchy", "search"] }
   ]
+  if (showHistory) entries.push({ key: "history", glyph: "󰅌" })
   for (const pinned of [true, false]) {
     let heading = pinned ? "pinned" : "recent"
     for (const draft of drafts) {
@@ -57,4 +58,38 @@ function menu(drafts) {
     }
   }
   return entries
+}
+
+
+// Clipboard previews never become launch arguments. A token identifies
+// a specific row in one snapshot of the user's on-disk clipboard history.
+function clipboardRows(text) {
+  if (!text || text.length > 16384) return null
+  let items
+  try { items = JSON.parse(text) } catch (error) { return null }
+  if (!Array.isArray(items) || items.length > 10) return null
+  const rows = []
+  for (const item of items) {
+    if (!item || typeof item.token !== "string" || item.token.length !== 64 ||
+        !/^[a-f0-9]+$/.test(item.token) || typeof item.title !== "string") return null
+    rows.push({ token: item.token, title: Array.from(item.title).slice(0, 100).join("")
+      .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, " ") })
+  }
+  return rows
+}
+
+// Only copy literal text and web links. File imports belong in the editor.
+function droppedText(text, urls) {
+  if (urls && urls.length) {
+    if (urls.length > 16) return null
+    const links = []
+    for (let i = 0; i < urls.length; i++) {
+      const link = String(urls[i])
+      if (!/^https?:\/\/[^\s\x00-\x1f]+$/i.test(link)) return null
+      links.push(link)
+    }
+    text = links.join("\n")
+  }
+  if (typeof text !== "string" || text.length > 262144 || !text.trim() || text.includes("\0")) return null
+  return text
 }

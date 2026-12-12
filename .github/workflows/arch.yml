@@ -20,7 +20,7 @@ jobs:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           docker run --rm -e TAG -v "$PWD:/repo:ro" -v "$RUNNER_TEMP:/output" archlinux:base-devel bash -euc '
-            pacman -Syu --noconfirm --needed git rust pkgconf libxcb libxkbcommon libxkbcommon-x11 fontconfig vulkan-icd-loader wayland clang cmake
+            pacman -Syu --noconfirm --needed git python rust pkgconf libxcb libxkbcommon libxkbcommon-x11 fontconfig vulkan-icd-loader wayland clang cmake
             useradd -m builder
             cp -a /repo /home/builder/source
             chown -R builder:builder /home/builder/source
@@ -34,6 +34,7 @@ jobs:
           path: |
             ${{ runner.temp }}/release-arch/*/*.pkg.tar.zst
             ${{ runner.temp }}/release-arch/*/*.tar.gz
+            ${{ runner.temp }}/release-arch/*/*.bundle
             ${{ runner.temp }}/release-arch/*/SHA256SUMS
           if-no-files-found: error
   publish:
@@ -52,4 +53,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes dist/*/*.pkg.tar.zst dist/*/*.tar.gz dist/*/SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes dist/*/*.pkg.tar.zst dist/*/*.tar.gz dist/*/*.bundle dist/*/SHA256SUMS

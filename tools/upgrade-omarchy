@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -53,6 +54,13 @@ def upgrade(package, scratchpad):
         for source in root.rglob("*"):
             relative = source.relative_to(root)
             target = prefix / relative
+            icon = "app.dashtext.Dashtext.svg"
+            if relative == Path("share/icons/hicolor/scalable/apps") / icon:
+                overlay = prefix / "state/omarchy/current/icons" / icon
+                fallback = prefix / "share/icons" / icon
+                if ((target.is_symlink() and target.resolve() == overlay.resolve()) or
+                        (not target.exists() and not target.is_symlink() and fallback.is_file())):
+                    continue
             if source.is_symlink() or target.is_symlink():
                 raise ValueError(f"Keeping symbolic link at {target}")
             if source.is_dir():
@@ -67,9 +75,25 @@ def upgrade(package, scratchpad):
         # the actual prior files, including the previous opt-in preference.
         desktop = [state / "omarchy.json", home / ".config/hypr/dashtext.lua",
                    home / ".config/omarchy/themed/dashtext.json.tpl"] if setup else []
-        for path in desktop:
-            if path.is_file():
-                install_file(path, backup / "desktop" / path.name)
+        if setup:
+            icon = "app.dashtext.Dashtext.svg"
+            icons = Path(os.environ.get("XDG_DATA_HOME") or prefix / "share") / "icons"
+            desktop.extend([home / ".config/hypr/hyprland.lua", icons / icon,
+                            icons / "hicolor/scalable/apps" / icon])
+            desktop.extend(home / ".config/omarchy/icons" / style / (icon + ".tpl")
+                           for style in ("papercraft", "arcade"))
+
+        def fingerprint(path):
+            if path.is_symlink():
+                return ("link", os.readlink(path))
+            return digest(path) if path.is_file() else None
+
+        previous = {path: fingerprint(path) for path in desktop}
+        copies = {path: backup / "desktop" / str(index) / path.name
+                  for index, path in enumerate(desktop)}
+        for path, value in previous.items():
+            if isinstance(value, str):
+                install_file(path, copies[path])
         applied = {}
         print(f"Previous files saved under {backup}", flush=True)
         try:
@@ -83,9 +107,13 @@ def upgrade(package, scratchpad):
                 changed.append(name)
             if setup:
                 subprocess.run([binary, *args], check=True)
-                applied = {path: digest(path) for path in desktop}
+                applied = {path: fingerprint(path) for path in desktop
+                           if fingerprint(path) != previous[path]}
             if widget:
                 subprocess.run([binary, "omarchy", "widget", "install"], check=True)
+            package_name = re.fullmatch(r"dashtext-omarchy-[0-9.]+-([0-9]+)-x86_64\.pkg\.tar\.zst", package.name)
+            if package_name:
+                files["@pkgrel"] = package_name[1]
             record = Path(temp) / "installed-files.json"
             record.write_text(json.dumps(files, indent=2, sort_keys=True) + "\n")
             install_file(record, manifest)
@@ -96,9 +124,12 @@ def upgrade(package, scratchpad):
                 else:
                     (prefix / name).unlink(missing_ok=True)
             for path, checksum in applied.items():
-                if path.is_file() and digest(path) == checksum:
-                    old = backup / "desktop" / path.name
-                    if old.exists():
+                if fingerprint(path) == checksum:
+                    old = copies[path]
+                    if isinstance(previous[path], tuple):
+                        path.unlink(missing_ok=True)
+                        path.symlink_to(previous[path][1])
+                    elif old.exists():
                         install_file(old, path)
                     else:
                         path.unlink()
@@ -106,7 +137,7 @@ def upgrade(package, scratchpad):
                 subprocess.run(["hyprctl", "reload"], check=False)
                 subprocess.run(["omarchy", "theme", "refresh"], check=False)
             raise
-        if not changed and not applied:
+        if not changed and not applied and not desktop:
             backup.rmdir()
     print("Dashtext upgraded. Reopen any running Dashtext windows to use the new build.")
 

@@ -13,6 +13,9 @@ pub struct Preferences {
     pub font: usize,
     pub typeface: usize,
     pub spacing: usize,
+    pub resident: bool,
+    pub writing_width: usize,
+    pub reduce_motion: bool,
     pub disable_backups: bool,
     pub away_minutes: u32,
 }
@@ -37,6 +40,7 @@ impl Preferences {
             .read(cx)
             .set_setting("preferences", &serde_json::to_string(&self)?)?;
         cx.set_global(self);
+        crate::theme::sync_motion(cx);
         cx.refresh_windows();
         Ok(())
     }

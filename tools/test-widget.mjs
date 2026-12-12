@@ -45,11 +45,32 @@ test("widget reads bounded status and only accepts known save destinations", () 
 test("keyboard order matches visible actions, then pins and recent drafts", () => {
   const recent = { ...draft, id: "01900000-0000-7000-8000-000000000002", pinned: false };
   const entries = panel.menu([recent, draft, { ...draft, id: "bad" }]);
-  assert.deepEqual(Array.from(entries, item => item.args.join(" ")), [
-    "capture", "scratchpad", "daily", "omarchy search", "open " + draft.id, "open " + recent.id,
+  assert.deepEqual(Array.from(entries, item => item.args?.join(" ") || item.key), [
+    "capture", "scratchpad", "daily", "omarchy search", "history", "open " + draft.id, "open " + recent.id,
   ]);
-  assert.equal(entries[4].heading, "pinned");
-  assert.equal(entries[5].heading, "recent");
-  assert.equal(entries[4].title, draft.title);
-  assert.equal(panel.menu([]).length, 4);
+  assert.equal(entries[5].heading, "pinned");
+  assert.equal(entries[6].heading, "recent");
+  assert.equal(entries[5].title, draft.title);
+  assert.equal(panel.menu([]).length, 5);
+});
+
+test("history is explicitly requested, bounded and hidden in private mode", () => {
+  assert.equal(panel.menu([], false).some(item => item.key === "history"), false);
+  const row = { token: "a".repeat(64), title: draft.title, args: ["invalid"] };
+  const [entry] = panel.clipboardRows(JSON.stringify([row]));
+  assert.equal(entry.title, row.title);
+  assert.equal(entry.args, undefined);
+  for (const invalid of [null, {}, [null], [{ ...row, token: "--other" }], Array(11).fill(row)]) {
+    assert.equal(panel.clipboardRows(JSON.stringify(invalid)), null);
+  }
+});
+
+test("drops preserve literal text and only copy bounded web URL lists", () => {
+  const text = "  --help $(echo hello) <b>🙂</b>\n";
+  assert.equal(panel.droppedText(text, []), text);
+  assert.equal(panel.droppedText("title", ["https://example.org", "http://a.test/"]), "https://example.org\nhttp://a.test/");
+  for (const bad of ["", " ", "a\0b", "a".repeat(262145)]) assert.equal(panel.droppedText(bad, []), null);
+  for (const bad of [["file:///tmp/local"], ["javascript:alert(1)"], Array(17).fill("https://example.org")]) {
+    assert.equal(panel.droppedText("title", bad), null);
+  }
 });
