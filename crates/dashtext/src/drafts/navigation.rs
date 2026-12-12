@@ -47,14 +47,23 @@ impl DraftsWindow {
                 return;
             };
             match this.library.read(c).toggle_pin(d.id()) {
-                Ok(pinned) => w.push_notification(
-                    Notification::info(if pinned {
-                        "Pinned in Quick Open"
-                    } else {
-                        "Unpinned"
-                    }),
-                    c,
-                ),
+                Ok(pinned) => {
+                    this.update_list(w, c, |list| {
+                        if pinned {
+                            list.pins.insert(d.id());
+                        } else {
+                            list.pins.remove(&d.id());
+                        }
+                    });
+                    w.push_notification(
+                        Notification::info(if pinned {
+                            "Pinned in Quick Open"
+                        } else {
+                            "Unpinned"
+                        }),
+                        c,
+                    );
+                }
                 Err(e) => report(w, c, "Couldn’t change pin.", &e),
             }
         }))

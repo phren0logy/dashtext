@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "phren0logy.dashtext",
+  "name": "Dashtext",
+  "version": "0.5.0",
+  "author": "phren0logy",
+  "description": "Inbox count, Quick Capture and a menu of pinned and recent drafts.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Dashtext",
+    "description": "Capture, search and open drafts",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

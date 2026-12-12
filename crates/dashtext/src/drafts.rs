@@ -124,7 +124,9 @@ impl DraftsWindow {
         }
         let drafts = load_drafts(&library, &workspace, cx);
         let list = cx.new(|cx| {
-            ListState::new(DraftList::new(&workspace, drafts), window, cx).searchable(true)
+            let mut delegate = DraftList::new(&workspace, drafts);
+            delegate.pins = library.read(cx).pins().unwrap_or_default();
+            ListState::new(delegate, window, cx).searchable(true)
         });
         let list_view = cx.new(|_| DraftListView::new(list.clone()));
         let editor = cx.new(|cx| DraftEditor::new(library.clone(), window, cx));
@@ -245,7 +247,11 @@ impl DraftsWindow {
         let workspace = self.workspace.clone();
         self.editor
             .update(cx, |editor, cx| editor.refresh(window, cx));
-        self.update_list(window, cx, |list| list.set_drafts(&workspace, drafts));
+        let pins = self.library.read(cx).pins().unwrap_or_default();
+        self.update_list(window, cx, |list| {
+            list.pins = pins;
+            list.set_drafts(&workspace, drafts);
+        });
     }
 
     /// Patches the list for one saved draft; this runs after every autosave,
@@ -655,16 +661,42 @@ impl DraftsWindow {
             .child(self.workspace_menu(cx))
             .footer(
                 SidebarFooter::new().child(
-                    Button::new("quick-capture")
-                        .ghost()
-                        .small()
+                    v_flex()
                         .w_full()
-                        .icon(IconName::Zap)
-                        .label("Quick Capture…")
-                        .tooltip_with_action("Open quick capture", &commands::QuickCapture, None)
-                        .on_click(|_, window, cx| {
-                            window.dispatch_action(commands::QuickCapture.boxed_clone(), cx);
-                        }),
+                        .gap_1()
+                        .child(
+                            Button::new("daily-note")
+                                .ghost()
+                                .small()
+                                .w_full()
+                                .icon(IconName::CalendarDays)
+                                .label("Today’s Note")
+                                .tooltip_with_action(
+                                    "Open today’s note",
+                                    &commands::DailyNote,
+                                    Some(DRAFTS_CONTEXT),
+                                )
+                                .on_click(|_, w, c| {
+                                    w.dispatch_action(commands::DailyNote.boxed_clone(), c);
+                                }),
+                        )
+                        .child(
+                            Button::new("quick-capture")
+                                .primary()
+                                .small()
+                                .w_full()
+                                .icon(IconName::Zap)
+                                .label("Quick Capture")
+                                .tooltip_with_action(
+                                    "Open quick capture",
+                                    &commands::QuickCapture,
+                                    None,
+                                )
+                                .on_click(|_, window, cx| {
+                                    window
+                                        .dispatch_action(commands::QuickCapture.boxed_clone(), cx);
+                                }),
+                        ),
                 ),
             );
 
@@ -728,6 +760,7 @@ impl DraftsWindow {
             .child(
                 h_flex()
                     .h_12()
+                    .bg(cx.theme().title_bar)
                     .flex_none()
                     .px_4()
                     .gap_2()
@@ -742,8 +775,11 @@ impl DraftsWindow {
                     )
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
+                            .text_xs()
+                            .px_2()
+                            .rounded_full()
+                            .bg(cx.theme().accent)
+                            .text_color(cx.theme().accent_foreground)
                             .child(count.to_string()),
                     )
                     .child(div().flex_1())
@@ -799,6 +835,9 @@ impl DraftsWindow {
         let exists = draft.is_some();
         let flagged = draft.as_ref().is_some_and(Draft::is_flagged);
         let folder = draft.as_ref().map(Draft::folder);
+        let pinned = draft
+            .as_ref()
+            .is_some_and(|d| self.list.read(cx).delegate().pins.contains(&d.id()));
         let in_trash = folder == Some(Folder::Trash);
         // Views spanning folders say where the draft lives; elsewhere the
         // list header already does.
@@ -811,6 +850,7 @@ impl DraftsWindow {
 
         h_flex()
             .h_12()
+            .bg(cx.theme().title_bar)
             .flex_none()
             .px_4()
             .gap_1()
@@ -849,10 +889,26 @@ impl DraftsWindow {
                     .children(location),
             )
             .child(
+                Button::new("pin")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Pin)
+                    .selected(pinned)
+                    .toggled(pinned)
+                    .disabled(!exists || in_trash)
+                    .tooltip_with_action(
+                        if pinned { "Unpin draft" } else { "Pin draft" },
+                        &commands::TogglePin,
+                        Some(DRAFTS_CONTEXT),
+                    )
+                    .on_click(|_, w, c| w.dispatch_action(commands::TogglePin.boxed_clone(), c)),
+            )
+            .child(
                 Button::new("tags")
                     .ghost()
                     .small()
-                    .label("Tags")
+                    .icon(IconName::Tags)
+                    .tooltip_with_action("Edit tags", &commands::EditTags, Some(DRAFTS_CONTEXT))
                     .disabled(!exists || in_trash)
                     .on_click(|_, w, c| w.dispatch_action(commands::EditTags.boxed_clone(), c)),
             )
@@ -860,7 +916,12 @@ impl DraftsWindow {
                 Button::new("preview")
                     .ghost()
                     .small()
-                    .label("Preview")
+                    .icon(IconName::Eye)
+                    .tooltip_with_action(
+                        "Markdown preview",
+                        &commands::Preview,
+                        Some(DRAFTS_CONTEXT),
+                    )
                     .on_click(|_, w, c| w.dispatch_action(commands::Preview.boxed_clone(), c)),
             )
             .map(|this| {
@@ -972,6 +1033,7 @@ impl DraftsWindow {
 
         h_flex()
             .h_8()
+            .bg(cx.theme().status_bar)
             .flex_none()
             .px_4()
             .gap_4()

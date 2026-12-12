@@ -19,6 +19,43 @@ pub enum Batch<'a> {
 }
 
 impl Store {
+    /// Small title-only snapshot for desktop menus. Keep both groups visible
+    /// even in a large library with many pinned drafts.
+    pub fn panel_titles(&self) -> Result<Vec<(DraftId, String, bool)>> {
+        let mut query = self.conn.prepare(
+            "WITH pins AS (SELECT substr(key, 5) AS id FROM settings WHERE key GLOB 'pin.*'),
+            favorites AS (
+                SELECT id, accessed_at FROM pins JOIN drafts USING(id)
+                WHERE folder!='trash' ORDER BY accessed_at DESC, id DESC LIMIT 3
+            ),
+            recent AS (
+                SELECT id, accessed_at FROM drafts
+                WHERE folder!='trash' AND id NOT IN (SELECT id FROM pins)
+                ORDER BY accessed_at DESC, id DESC LIMIT 5
+            ),
+            panel AS (
+                SELECT id, 1 AS pinned FROM favorites
+                UNION ALL SELECT id, 0 FROM recent
+            )
+            SELECT id, substr(content, 1, 512), pinned FROM panel JOIN drafts USING(id)
+            ORDER BY pinned DESC, accessed_at DESC, id DESC",
+        )?;
+        let mut rows = query.query([])?;
+        let mut titles = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let content: String = row.get(1)?;
+            let title = crate::draft::title_of(&content).chars().take(100).collect();
+            titles.push((
+                id.parse()
+                    .map_err(|_error| StoreError::Corrupt("invalid draft id".into()))?,
+                title,
+                row.get(2)?,
+            ));
+        }
+        Ok(titles)
+    }
+
     pub fn pins(&self) -> Result<HashSet<DraftId>> {
         let mut query = self.conn.prepare(
             "SELECT id FROM drafts JOIN settings ON key='pin.'||id WHERE folder!='trash'",
@@ -192,6 +229,28 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn panel_separates_pins_and_recents_and_excludes_trash() {
+        let store = Store::open_in_memory().expect("store");
+        for i in 0..12 {
+            let draft = store
+                .create_draft("# <img> β\nprivate body", Folder::Inbox, false)
+                .expect("draft");
+            if i < 5 {
+                store.toggle_pin(draft.id()).expect("pin");
+            }
+        }
+        store
+            .create_draft("deleted", Folder::Trash, false)
+            .expect("trash");
+        let rows = store.panel_titles().expect("titles");
+        assert_eq!(rows.len(), 8);
+        for (index, (_, title, pinned)) in rows.iter().enumerate() {
+            assert_eq!(*pinned, index < 3);
+            assert_eq!(title, "<img> β");
+        }
+    }
+
     #[test]
     fn batches_rollback_and_merge_without_deleting_originals() {
         let s = Store::open_in_memory().expect("store");

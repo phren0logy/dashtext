@@ -153,6 +153,8 @@ Wayland does not let applications grab global shortcuts themselves, so bind one 
 
 ### Omarchy integration
 
+Run `dashtext omarchy widget install` to add an optional Quickshell Inbox counter. Click to open the Inbox, right-click for Quick Capture, or middle-click to search. The chevron opens Today’s Note, pinned drafts and recent drafts. See [widget settings](resources/omarchy/README.md#quickshell-widget) to hide titles or stop periodic refreshes.
+
 Install the package, then run `dashtext doctor` and `dashtext omarchy setup --dry-run` in a Lua-based Omarchy session. Run `dashtext omarchy setup` to add shortcuts, floating capture and live themes. Occupied bindings are skipped. Use `dashtext omarchy remove` to reverse setup. See the [integration guide](resources/omarchy/README.md) for existing manual installs, optional Waybar support and launcher behavior.
 
 | Shortcut | Action |
@@ -293,7 +295,7 @@ On Omarchy or x86-64 Arch Linux, run these commands from this checkout with Rust
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-omarchy-0.5.0-1-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.5.0-2-x86_64.pkg.tar.zst
 ```
 
 The package includes the desktop entry, icon, examples and optional Omarchy integration. Installing it leaves your keybindings and theme configuration alone.

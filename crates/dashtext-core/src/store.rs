@@ -376,6 +376,15 @@ impl Store {
         rows.map(|row| row?).collect()
     }
 
+    /// Let the bar counter use the covering folder index without reading draft bodies.
+    pub fn inbox_count(&self) -> Result<usize> {
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM drafts WHERE folder = 'inbox'",
+            [],
+            |row| count_at(row, 0),
+        )?)
+    }
+
     pub fn counts(&self) -> Result<ScopeCounts> {
         Ok(self.conn.query_row(
             "SELECT
@@ -849,6 +858,10 @@ mod tests {
         assert_eq!(ids(Scope::Trash), vec![trashed.id()]);
 
         let counts = store.counts().expect("store operation");
+        assert_eq!(
+            store.inbox_count().expect("count"),
+            counts.get(Scope::Inbox)
+        );
         for scope in Scope::ALL {
             assert_eq!(counts.get(scope), ids(scope).len(), "{scope:?}");
         }

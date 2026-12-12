@@ -24,6 +24,23 @@ Clipboard capture uses wl-clipboard and libnotify. The launcher shows pinned dra
 
 The native picker displays 100 drafts at a time to fit Omarchy's command length limit. Use the next and previous rows to change pages. Walker searches the entire list at once. Opening either picker shares titles and tags with the local launcher. Omarchy's menu may expose them in local command arguments.
 
+## Quickshell widget
+
+Run `dashtext omarchy widget install` from a running Omarchy shell. This adds Dashtext to the right side of the bar. Repeat after upgrading to refresh the plugin files. Omarchy preserves your placement. The installer stops if it finds local edits.
+
+Click the count for Inbox, right-click for Quick Capture, or middle-click to search. The chevron opens Quick Capture, Today’s Note, Search and up to three pinned and five recent drafts. The widget requests titles only when the menu opens and clears the list when it closes. Trash stays hidden. Opening Search still passes titles to your local launcher.
+
+For screen sharing, hide the menu’s titles. To refresh the count only when opening the menu, turn off the 30-second timer. Each option accepts `true` to restore the default.
+
+```sh
+omarchy bar set phren0logy.dashtext showTitles false --json
+omarchy bar set phren0logy.dashtext autoRefresh false --json
+```
+
+The chevron and hover marker follow Omarchy’s animation settings and accent color. The timer pauses while the widget is hidden or covered by a fullscreen window. No Dashtext background service is required.
+
+Run `dashtext omarchy widget remove` to remove the widget independently of your shortcuts and theme integration.
+
 ## Optional Waybar indicator
 
 Omarchy's default shell does not need Waybar. For an existing Waybar installation with one JSON or JSONC configuration object and a modules-right array, use the following command and then reload Waybar.

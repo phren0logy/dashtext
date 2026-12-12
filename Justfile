@@ -65,3 +65,9 @@ test-browser:
 [positional-arguments]
 test-themes binary="target/release-fast/dashtext":
     DASHTEXT_TEST_THEMES=1 timeout -k 5s 180s tools/test-wayland "$1"
+
+# Check the desktop installer and Quickshell menu without changing the bar.
+test-omarchy:
+    python3 tools/omarchy-test.py
+    node --test tools/test-widget.mjs
+    omarchy plugin validate resources/omarchy/phren0logy.dashtext

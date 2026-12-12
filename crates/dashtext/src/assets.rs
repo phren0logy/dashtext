@@ -12,8 +12,14 @@ icon_assets!(
     [
         Archive,
         ArchiveRestore,
+        ArrowDownToLine,
+        ArrowUpToLine,
         Flag,
         FlagOff,
+        Pin,
+        Tags,
+        Eye,
+        CalendarDays,
         SquarePen,
         Trash,
         Zap

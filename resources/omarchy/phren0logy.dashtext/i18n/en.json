@@ -1,0 +1,13 @@
+{
+  "tooltip": "Dashtext · Open Inbox\nRight-click to capture · Middle-click to search",
+  "menu": "Drafts and actions",
+  "daily": "Today's note",
+  "capture": "Quick Capture",
+  "search": "Search drafts",
+  "pinned": "Pinned",
+  "recent": "Recent",
+  "empty": "No drafts yet",
+  "untitled": "Untitled",
+  "unavailable": "Could not load drafts",
+  "loading": "Loading drafts…"
+}

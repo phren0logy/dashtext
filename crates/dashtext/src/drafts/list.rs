@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::collections::HashSet;
 
 use dashtext_core::Draft;
 use dashtext_core::DraftId;
@@ -43,6 +44,8 @@ const PREVIEW_CHARS: usize = 160;
 /// which scope is loaded and what happens when a row is chosen.
 pub struct DraftList {
     scope: Scope,
+    pub(super) pins: HashSet<DraftId>,
+    selected: Option<IndexPath>,
     rows: Vec<Row>,
     query: SearchQuery,
     saved: SearchQuery,
@@ -90,6 +93,8 @@ impl DraftList {
     pub fn new(workspace: &Workspace, drafts: Vec<Draft>) -> Self {
         let mut list = Self {
             scope: workspace.scope(),
+            pins: HashSet::new(),
+            selected: None,
             saved: SearchQuery::parse(workspace.filter()),
             hide_previews: workspace.hide_previews(),
             rows: Vec::new(),
@@ -181,9 +186,9 @@ impl DraftList {
             .collect();
     }
 
-    fn render_row(row: &Row, hide_previews: bool, cx: &App) -> impl IntoElement {
+    fn render_row(&self, row: &Row, selected: bool, cx: &App) -> impl IntoElement {
         let theme = cx.theme();
-        let has_preview = !hide_previews && !row.preview.is_empty();
+        let has_preview = !self.hide_previews && !row.preview.is_empty();
 
         // Every row has the same height (the list measures one row). A draft
         // without body text lets its title use the second line instead.
@@ -195,6 +200,14 @@ impl DraftList {
             .items_start()
             .overflow_hidden()
             .child(
+                div()
+                    .w_0p5()
+                    .flex_none()
+                    .h_full()
+                    .rounded_full()
+                    .when(selected, |bar| bar.bg(theme.primary)),
+            )
+            .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
@@ -202,7 +215,7 @@ impl DraftList {
                     .child(
                         div()
                             .w_full()
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .map(|this| {
                                 if has_preview || !row.labels.is_empty() {
                                     this.truncate()
@@ -232,10 +245,10 @@ impl DraftList {
                         el.child(h_flex().w_full().gap_1().overflow_hidden().children(
                             row.labels.iter().map(|tag| {
                                 div()
-                                    .px_1()
+                                    .px_1p5()
                                     .rounded_sm()
                                     .bg(theme.accent)
-                                    .text_color(theme.accent_foreground)
+                                    .text_color(theme.foreground)
                                     .text_xs()
                                     .whitespace_nowrap()
                                     .child(tag.clone())
@@ -250,6 +263,9 @@ impl DraftList {
                     .gap_1()
                     .text_xs()
                     .text_color(theme.muted_foreground)
+                    .when(self.pins.contains(&row.draft.id()), |this| {
+                        this.child(Icon::new(IconName::Pin).xsmall().text_color(theme.primary))
+                    })
                     .when(row.draft.is_flagged(), |this| {
                         this.child(Icon::new(IconName::Flag).xsmall().text_color(theme.warning))
                     })
@@ -306,7 +322,7 @@ impl ListDelegate for DraftList {
         Some(
             ListItem::new(ElementId::Uuid(row.draft.id().as_uuid()))
                 .rounded(cx.theme().radius)
-                .child(Self::render_row(row, self.hide_previews, cx)),
+                .child(self.render_row(row, self.selected == Some(ix), cx)),
         )
     }
 
@@ -372,13 +388,13 @@ impl ListDelegate for DraftList {
             )
     }
 
-    // Selection is owned by the list state and reported to the drafts window
-    // through `ListEvent`, so the delegate keeps no copy of it.
+    // Mirror the list cursor for the active row’s accent stripe.
     fn set_selected_index(
         &mut self,
-        _: Option<IndexPath>,
+        ix: Option<IndexPath>,
         _: &mut Window,
         _: &mut Context<ListState<Self>>,
     ) {
+        self.selected = ix;
     }
 }

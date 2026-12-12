@@ -8,6 +8,7 @@ use gpui_kit::Context;
 use gpui_kit::Entity;
 use gpui_kit::FocusHandle;
 use gpui_kit::Focusable;
+use gpui_kit::FontWeight;
 use gpui_kit::InteractiveElement as _;
 use gpui_kit::IntoElement;
 use gpui_kit::ParentElement as _;
@@ -19,6 +20,7 @@ use gpui_kit::Window;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::Icon;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::WindowExt as _;
@@ -76,7 +78,7 @@ impl CaptureWindow {
         let tags = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(saved_tags)
-                .placeholder("Tags, comma separated")
+                .placeholder("Tags")
         });
         let subscriptions = vec![
             cx.subscribe_in(&tags, window, |this, _, event, window, cx| {
@@ -209,18 +211,40 @@ impl CaptureWindow {
         false
     }
 
-    fn close_controls() -> impl IntoElement {
+    fn header(cx: &gpui_kit::App) -> impl IntoElement {
+        let theme = cx.theme();
         h_flex()
+            .h_10()
+            .flex_none()
+            .px_3()
+            .gap_2()
+            .bg(theme.title_bar)
+            .border_b_1()
+            .border_color(theme.border)
+            .child(Icon::new(IconName::Zap).small().text_color(theme.primary))
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Quick Capture"),
+            )
             .child(
                 div()
                     .id("capture-drag-area")
-                    .w_4()
-                    .h_6()
+                    .flex_1()
+                    .h_full()
                     .window_control_area(gpui_kit::WindowControlArea::Drag)
                     .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
                         window.start_window_move();
                     }),
             )
+            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                if cfg!(target_os = "macos") {
+                    "⌘↵ to save"
+                } else {
+                    "Ctrl+Enter to save"
+                },
+            ))
             .child(
                 Button::new("capture-cancel")
                     .ghost()
@@ -240,7 +264,7 @@ impl CaptureWindow {
                 Button::new("capture-append")
                     .ghost()
                     .small()
-                    .label("Append…")
+                    .icon(IconName::ArrowDownToLine)
                     .disabled(empty)
                     .tooltip_with_action(
                         "Append to draft",
@@ -255,7 +279,7 @@ impl CaptureWindow {
                 Button::new("capture-prepend")
                     .ghost()
                     .small()
-                    .label("Prepend…")
+                    .icon(IconName::ArrowUpToLine)
                     .disabled(empty)
                     .tooltip_with_action(
                         "Prepend to draft",
@@ -336,6 +360,7 @@ impl Render for CaptureWindow {
             .on_action(cx.listener(|this, _: &commands::ToggleFlag, window, cx| {
                 this.toggle_flag(window, cx);
             }))
+            .child(Self::header(cx))
             .child(
                 div().flex_1().min_h_0().child(
                     Textarea::new(&self.input)
@@ -353,6 +378,7 @@ impl Render for CaptureWindow {
                     .px_3()
                     .py_2()
                     .gap_2()
+                    .bg(cx.theme().status_bar)
                     .border_t_1()
                     .border_color(cx.theme().border)
                     .child(
@@ -377,7 +403,6 @@ impl Render for CaptureWindow {
                             .min_w_0()
                             .child(Input::new(&self.tags).small()),
                     )
-                    .child(Self::close_controls())
                     .child(Self::target_buttons(empty))
                     .child(
                         Button::new("capture-save")

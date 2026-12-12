@@ -54,6 +54,9 @@ enum Command {
         json: bool,
         #[arg(long, conflicts_with = "json")]
         inbox_count: bool,
+        /// Print up to three pinned and five recent titles as JSON.
+        #[arg(long, conflicts_with_all = ["json", "inbox_count"])]
+        panel: bool,
     },
     /// Open today's local daily note, creating it once.
     Daily,
@@ -170,7 +173,10 @@ impl Cli {
                 Ok(Invocation::Done)
             }
             Command::Open { id } => Ok(Invocation::Gui(id.map_or(Request::Open, Request::Draft))),
-            Command::List { json, inbox_count } => list(paths, json, inbox_count),
+            Command::List { panel: true, .. } => panel(paths),
+            Command::List {
+                json, inbox_count, ..
+            } => list(paths, json, inbox_count),
             Command::Snapshot { keep } => {
                 crate::snapshots::run(paths, keep)?;
                 Ok(Invocation::Done)
@@ -333,13 +339,25 @@ fn parse_id(value: &str) -> Result<dashtext_core::DraftId, String> {
         .map_err(|e| e.to_string())
 }
 
+fn panel(paths: &Paths) -> anyhow::Result<Invocation> {
+    let rows = Store::open(&paths.library())?.panel_titles()?;
+    let items: Vec<_> = rows
+        .into_iter()
+        .map(|(id, title, pinned)| {
+            serde_json::json!({"id": id.to_string(), "title": title, "pinned": pinned})
+        })
+        .collect();
+    println!("{}", serde_json::to_string(&items)?);
+    Ok(Invocation::Done)
+}
+
 fn list(paths: &Paths, json: bool, inbox_count: bool) -> anyhow::Result<Invocation> {
     use dashtext_core::Scope;
     use dashtext_core::Sort;
     use dashtext_core::SortKey;
     let store = Store::open(&paths.library())?;
     if inbox_count {
-        println!("{}", store.counts()?.get(Scope::Inbox));
+        println!("{}", store.inbox_count()?);
         return Ok(Invocation::Done);
     }
     let pins = store.pins()?;

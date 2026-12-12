@@ -60,6 +60,24 @@ esac
         self.assertEqual(result.returncode, 0 if succeeds else 1, result.stderr)
         return result.stdout + result.stderr
 
+    def test_shell_widget_is_independent_and_preserves_edits(self):
+        self.mock("omarchy-shell", "exit 0")
+        widget = self.root / ".config/omarchy/plugins/phren0logy.dashtext"
+        self.call("widget", "install")
+        self.assertTrue((widget / "i18n/en.json").is_file())
+        self.assertFalse(self.module.exists())
+        self.call("widget", "install")
+        self.mock("omarchy-shell", "exit 1")
+        self.call("widget", "install", succeeds=False)
+        self.assertTrue((widget / "Panel.js").is_file())
+        extra = widget / "personal"
+        extra.write_text("preserve me")
+        self.call("widget", "remove", succeeds=False)
+        self.assertEqual(extra.read_text(), "preserve me")
+        extra.unlink()
+        self.call("widget", "remove")
+        self.assertFalse(widget.exists())
+
     def test_install_conflict_and_remove(self):
         bar = self.bar.read_bytes()
         main = self.main.read_bytes()

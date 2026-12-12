@@ -289,6 +289,60 @@ def doctor():
     return 0 if healthy else 1
 
 
+def widget(action):
+    """Keep the optional shell plugin independent of Hyprland and Waybar."""
+    name = "phren0logy.dashtext"
+    source = ASSETS / name
+    folder = CONFIG / "omarchy/plugins" / name
+    record = STATE.with_name("widget.json")
+    original = read(record)
+    previous = json.loads(original) if original else {}
+    if folder.is_symlink() or (folder.exists() and not previous):
+        raise ValueError(f"Keeping unmanaged plugin at {folder}")
+    existing = {}
+    if folder.exists():
+        for file in folder.rglob("*"):
+            if file.is_symlink() or not (file.is_dir() or file.is_file()):
+                raise ValueError(f"Keeping unexpected file at {file}")
+            if file.is_file():
+                existing[str(file.relative_to(folder))] = read(file)
+        if {key: digest(value) for key, value in existing.items()} != previous:
+            raise ValueError(f"Keeping local edits at {folder}")
+    if action == "remove":
+        if not original:
+            return
+        if folder.exists():
+            run("omarchy", "plugin", "disable", name)
+            shutil.rmtree(folder)
+        record.unlink()
+        return
+    run("omarchy", "plugin", "validate", str(source))
+    files = {str(p.relative_to(source)): read(p) for p in source.rglob("*") if p.is_file()}
+    if not files or "manifest.json" not in files:
+        raise ValueError("Missing Dashtext plugin files")
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder.parent.parent) as temp:
+        new = Path(temp) / "new"
+        old = Path(temp) / "old"
+        shutil.copytree(source, new)
+        if folder.exists():
+            folder.rename(old)
+        try:
+            new.rename(folder)
+            write(record, json.dumps({key: digest(v) for key, v in files.items()}) + "\n")
+            run("omarchy-shell", "shell", "rescanPlugins")
+            run("omarchy", "plugin", "enable", name)
+        except (OSError, subprocess.SubprocessError):
+            if folder.exists():
+                folder.rename(new)
+            if old.exists():
+                old.rename(folder)
+            if original is not None or record.exists():
+                write(record, original)
+            raise
+    print("Dashtext widget enabled")
+
+
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
@@ -297,9 +351,12 @@ def main():
     for command in (install, commands.add_parser("remove")):
         command.add_argument("--dry-run", action="store_true")
     commands.add_parser("search").add_argument("--walker", action="store_true")
+    commands.add_parser("widget").add_argument("action", choices=["install", "remove"])
     commands.add_parser("waybar")
     commands.add_parser("doctor")
     args = parser.parse_args()
+    if args.command == "widget":
+        return widget(args.action)
     if args.command == "doctor":
         return doctor()
     if args.command == "waybar":

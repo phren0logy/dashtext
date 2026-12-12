@@ -237,7 +237,7 @@ impl TextStats {
 /// Returns the display title of `content`: its first non-blank line with any
 /// leading Markdown heading markers removed.
 #[must_use]
-fn title_of(content: &str) -> &str {
+pub(crate) fn title_of(content: &str) -> &str {
     content
         .lines()
         .map(str::trim)
