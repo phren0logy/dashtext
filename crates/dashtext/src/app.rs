@@ -47,7 +47,31 @@ impl Global for Windows {}
 pub fn init(cx: &mut App) {
     cx.set_global(Windows::default());
 
-    cx.on_action(|_: &commands::Quit, cx| cx.quit());
+    cx.on_action(|_: &commands::Quit, cx| {
+        cx.defer(|cx| {
+            let windows = cx.global::<Windows>();
+            let drafts = windows.drafts.clone();
+            let capture = windows.capture.clone();
+            if let Some((handle, view)) = capture
+                && !handle
+                    .update(cx, |_, window, cx| {
+                        view.update(cx, |this, cx| this.can_close(window, cx))
+                            .unwrap_or(true)
+                    })
+                    .unwrap_or(true)
+            {
+                return;
+            }
+            if let Some((_, view)) = drafts
+                && !view
+                    .update(cx, |this, cx| this.can_close(cx))
+                    .unwrap_or(true)
+            {
+                return;
+            }
+            cx.quit();
+        });
+    });
     cx.on_action(|_: &commands::QuickCapture, cx| open_capture(cx));
 
     // Linux and Windows have no application that outlives its windows; on

@@ -1,4 +1,5 @@
 mod backup;
+mod capture;
 mod ingestion;
 
 use std::path::Path;

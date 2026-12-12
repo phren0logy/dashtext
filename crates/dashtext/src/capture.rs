@@ -105,11 +105,9 @@ impl CaptureWindow {
         // Closing from the compositor (rather than Esc or the title bar)
         // must keep the text too.
         let view = cx.weak_entity();
-        window.on_window_should_close(cx, move |_, cx| {
-            if let Err(error) = view.update(cx, Self::stash) {
-                log::debug!("capture view released before closing: {error}");
-            }
-            true
+        window.on_window_should_close(cx, move |window, cx| {
+            view.update(cx, |this, cx| this.can_close(window, cx))
+                .unwrap_or(true)
         });
 
         Self {
@@ -140,16 +138,16 @@ impl CaptureWindow {
         let flagged = self.flagged;
         let tags = self.tags.read(cx).value();
         let result = self.library.update(cx, |library, cx| {
-            library.create_tagged(text.trim_end(), flagged, &tags, cx)
+            library.commit_capture(&text, &tags, flagged, cx)
         });
         match result {
-            Ok(_) => {
+            Ok(()) => {
                 self.flagged = false;
                 self.tags
                     .update(cx, |input, cx| input.set_value("", window, cx));
                 self.input
                     .update(cx, |input, cx| input.set_value("", window, cx));
-                self.stash(cx);
+                self.stash_task = Task::ready(());
                 window.remove_window();
             }
             Err(error) => {
@@ -163,8 +161,26 @@ impl CaptureWindow {
     }
 
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.stash(cx);
-        window.remove_window();
+        if self.can_close(window, cx) {
+            window.remove_window();
+        }
+    }
+
+    pub fn can_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.stash(cx) {
+            return true;
+        }
+        window.push_notification(
+            Notification::error("Couldn’t keep this capture. Copy the text or try again."),
+            cx,
+        );
+        false
+    }
+
+    fn toggle_flag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.flagged = !self.flagged;
+        self.schedule_stash(window, cx);
+        cx.notify();
     }
 
     fn schedule_stash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -176,20 +192,19 @@ impl CaptureWindow {
         });
     }
 
-    fn stash(&mut self, cx: &mut Context<Self>) {
+    fn stash(&mut self, cx: &mut Context<Self>) -> bool {
         self.stash_task = Task::ready(());
         let text = self.text(cx);
-        let library = self.library.read(cx);
         let tags = self.tags.read(cx).value();
-        if let Err(error) = library
-            .set_capture_buffer(&text)
-            .and_then(|()| library.set_setting("capture.tags", &tags))
-            .and_then(|()| {
-                library.set_setting("capture.flag", if self.flagged { "1" } else { "0" })
-            })
+        if let Err(error) = self
+            .library
+            .read(cx)
+            .stash_capture(&text, &tags, self.flagged)
         {
-            log::warn!("could not stash capture text: {error:#}");
+            log::warn!("could not stash capture: {error:#}");
+            return false;
         }
+        true
     }
 }
 
@@ -221,9 +236,8 @@ impl Render for CaptureWindow {
             .on_action(cx.listener(|this, _: &commands::CloseWindow, window, cx| {
                 this.dismiss(window, cx);
             }))
-            .on_action(cx.listener(|this, _: &commands::ToggleFlag, _, cx| {
-                this.flagged = !this.flagged;
-                cx.notify();
+            .on_action(cx.listener(|this, _: &commands::ToggleFlag, window, cx| {
+                this.toggle_flag(window, cx);
             }))
             .child(
                 div().flex_1().min_h_0().child(
@@ -255,9 +269,8 @@ impl Render for CaptureWindow {
                                 &commands::ToggleFlag,
                                 Some(CAPTURE_CONTEXT),
                             )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.flagged = !this.flagged;
-                                cx.notify();
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_flag(window, cx);
                             })),
                     )
                     .child(
@@ -342,6 +355,31 @@ mod tests {
             cx.update(|cx| cx.windows().is_empty()),
             "the window closes after saving"
         );
+    }
+
+    #[gpui_kit::test]
+    fn failed_stash_keeps_capture_open_and_retry_preserves_whitespace(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &[]);
+        let (window, _) = open_capture(cx);
+        let db = rusqlite::Connection::open(dir.path().join("library.db")).expect("db");
+        db.execute_batch(
+            "CREATE TRIGGER fail BEFORE INSERT ON settings BEGIN SELECT RAISE(ABORT,'busy'); END;",
+        )
+        .expect("trigger");
+        cx.update_window(window.into(), |_, window, cx| {
+            window.input("Markdown  ", cx);
+            window.press("enter", cx);
+            window.press("escape", cx);
+        })
+        .expect("open");
+        cx.run_until_parked();
+        db.execute_batch("DROP TRIGGER fail").expect("retry");
+        cx.update_window(window.into(), |_, window, cx| {
+            window.press("secondary-enter", cx);
+        })
+        .expect("still open");
+        cx.run_until_parked();
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["Markdown  \n"]);
     }
 
     #[gpui_kit::test]

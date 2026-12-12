@@ -32,6 +32,7 @@ base64 = "0.22"
 notify.workspace = true
 
 [dev-dependencies]
+rusqlite.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 

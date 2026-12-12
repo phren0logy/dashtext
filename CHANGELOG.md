@@ -18,6 +18,11 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep erased drafts recoverable in Trash and block navigation or closing when saving fails.
+- Save Quick Capture text, tags and flag together and preserve intentional trailing whitespace.
+
 ### Changed
 
 - Rewrote Dashtext as a native Rust application using GPUI and GPUI Component, replacing the Tauri and SvelteKit app. Drafts from 0.3 are not migrated.

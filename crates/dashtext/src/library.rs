@@ -270,13 +270,26 @@ impl Library {
         Ok(self.store.setting(CAPTURE_BUFFER_KEY)?.unwrap_or_default())
     }
 
-    pub fn set_capture_buffer(&self, text: &str) -> anyhow::Result<()> {
-        if text.is_empty() {
-            self.store.remove_setting(CAPTURE_BUFFER_KEY)?;
-        } else {
-            self.store.set_setting(CAPTURE_BUFFER_KEY, text)?;
-        }
+    pub fn stash_capture(&self, text: &str, tags: &str, flagged: bool) -> anyhow::Result<()> {
+        Ok(self.store.stash_capture(text, tags, flagged)?)
+    }
+
+    pub fn commit_capture(
+        &mut self,
+        text: &str,
+        tags: &str,
+        flagged: bool,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let draft = self.store.commit_capture(text, tags, flagged)?;
+        self.changed(LibraryEvent::Saved(draft), cx);
         Ok(())
+    }
+
+    pub fn discard_blank(&mut self, id: DraftId, cx: &mut Context<Self>) -> anyhow::Result<Draft> {
+        let draft = self.store.discard_blank(id)?;
+        self.changed(LibraryEvent::Saved(draft.clone()), cx);
+        Ok(draft)
     }
 
     /// Re-reads the library after another process changed it.

@@ -83,7 +83,9 @@ impl DraftsWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.editor.update(cx, DraftEditor::save);
+        if !self.save_pending(cx) {
+            return;
+        }
         if let Err(error) = self
             .library
             .read(cx)
