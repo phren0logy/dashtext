@@ -15,6 +15,7 @@ mod menus;
 mod paths;
 #[cfg(test)]
 mod test_support;
+mod theme;
 mod time_format;
 
 use std::process::ExitCode;
@@ -22,7 +23,6 @@ use std::process::ExitCode;
 use anyhow::Context as _;
 use clap::Parser as _;
 use dashtext_core::Store;
-use gpui_kit::component::Theme;
 
 use crate::assets::AppAssets;
 use crate::cli::Cli;
@@ -82,7 +82,7 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
     application.run(move |cx| {
         gpui_kit::init(cx);
         cx.set_app_identity(app::APP_ID, "Dashtext");
-        Theme::sync_system_appearance(None, cx);
+        theme::init(cx);
         commands::bind_keys(cx);
         Library::init(store, cx);
         app::init(cx);

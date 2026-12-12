@@ -28,6 +28,7 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 
 ```text
 dashtext                      Open the drafts window
+dashtext inbox                Switch to Inbox, even from another folder
 dashtext capture              Open the quick capture window
 dashtext new "Call Sam"       Add a draft to the inbox
 echo "from a pipe" | dashtext new --flag
@@ -42,7 +43,36 @@ Wayland does not let applications grab global shortcuts themselves, so bind one 
 - **GNOME**: Settings → Keyboard → Keyboard Shortcuts → Custom Shortcuts
 - **KDE Plasma**: System Settings → Shortcuts → Add New → Command
 - **Sway / i3**: `bindsym $mod+Shift+d exec dashtext capture`
-- **Hyprland**: `bind = SUPER SHIFT, D, exec, dashtext capture`
+- **Hyprland** (hyprlang): `bind = SUPER SHIFT, D, exec, dashtext capture`
+- **Omarchy**: see [Omarchy integration](#omarchy-integration) below
+
+### Omarchy integration
+
+With Dashtext on your `PATH`, you can enable either or both integrations from the repository root.
+
+**Keyboard and window rules** (Lua-based Hyprland on Omarchy)
+
+| Shortcut | Behavior |
+| --- | --- |
+| `Super+D` | Bring Quick Capture to the active workspace, centered and ready to type |
+| `Super+Alt+D` | Open or focus the drafts window and switch to Inbox |
+
+Check for conflicts with `omarchy menu keybindings --print`. To change either shortcut, edit the two bindings at the end of the installed Lua file.
+
+```bash
+install -Dm644 resources/omarchy/dashtext.lua ~/.config/hypr/dashtext.lua
+```
+
+Add `require("hypr.dashtext")` once at the end of `~/.config/hypr/hyprland.lua`, then run `hyprctl reload`. Only the capture window (`app.dashtext.Dashtext.capture`) gets the floating rule. Press `Ctrl+Enter` to save or `Esc` to keep the unfinished text for next time.
+
+**Live theme**
+
+```bash
+install -Dm644 resources/omarchy/dashtext.json.tpl ~/.config/omarchy/themed/dashtext.json.tpl
+omarchy theme refresh
+```
+
+Dashtext reads `~/.local/state/omarchy/current/theme/dashtext.json` and updates open windows when Omarchy switches themes. To restore system appearance, remove the template and run `omarchy theme refresh` again. To disable the shortcuts and window rules, remove the `require` line and reload Hyprland.
 
 ### Keyboard shortcuts
 

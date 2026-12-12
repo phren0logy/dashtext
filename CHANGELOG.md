@@ -26,6 +26,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ### Added
 
+- Optional Omarchy shortcuts, floating quick capture and live theme integration
+- `dashtext inbox` opens the inbox even when another folder was selected
 - Quick capture window that keeps unsaved text across closes and restarts
 - Inbox, Flagged, Archive, All and Trash views; the trash is emptied after 30 days
 - Search with required words, `"exact phrases"` and `-exclusions`

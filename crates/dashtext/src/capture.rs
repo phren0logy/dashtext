@@ -23,7 +23,6 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::Theme;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::button::ButtonVariants as _;
@@ -79,7 +78,7 @@ impl CaptureWindow {
                 }
             }),
             cx.observe_window_appearance(window, |_, window, cx| {
-                Theme::sync_system_appearance(Some(window), cx);
+                crate::theme::sync_system_appearance(window, cx);
             }),
             cx.on_app_quit(|this, cx| {
                 this.stash(cx);
@@ -168,8 +167,9 @@ impl CaptureWindow {
 }
 
 impl Focusable for CaptureWindow {
-    fn focus_handle(&self, _: &gpui_kit::App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &gpui_kit::App) -> FocusHandle {
+        // Restoring focus to the panel alone would swallow the first keystrokes.
+        self.input.focus_handle(cx)
     }
 }
 

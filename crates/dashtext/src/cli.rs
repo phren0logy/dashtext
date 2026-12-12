@@ -27,6 +27,8 @@ pub struct Cli {
 enum Command {
     /// Open the drafts window (the default).
     Open,
+    /// Open the drafts window and switch to the inbox.
+    Inbox,
     /// Open the quick capture window.
     ///
     /// Bind this to a global shortcut in your desktop environment for
@@ -53,6 +55,7 @@ impl Cli {
     pub fn run(self, paths: &Paths) -> anyhow::Result<Invocation> {
         match self.command.unwrap_or(Command::Open) {
             Command::Open => Ok(Invocation::Gui(Request::Open)),
+            Command::Inbox => Ok(Invocation::Gui(Request::Inbox)),
             Command::Capture => Ok(Invocation::Gui(Request::Capture)),
             Command::New { text, flag } => {
                 new_draft(paths, &text, flag)?;

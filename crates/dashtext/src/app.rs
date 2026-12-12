@@ -1,5 +1,6 @@
 //! Application-level window management and request handling.
 
+use dashtext_core::Scope;
 use gpui_kit::App;
 use gpui_kit::AppContext as _;
 use gpui_kit::Bounds;
@@ -37,7 +38,7 @@ pub const APP_ID: &str = "app.dashtext.Dashtext";
 /// the existing one forward.
 #[derive(Default)]
 struct Windows {
-    drafts: Option<WindowHandle<Root>>,
+    drafts: Option<(WindowHandle<Root>, WeakEntity<DraftsWindow>)>,
     capture: Option<(WindowHandle<Root>, WeakEntity<CaptureWindow>)>,
 }
 
@@ -64,22 +65,29 @@ pub fn init(cx: &mut App) {
 #[cfg(target_os = "macos")]
 pub fn reopen(cx: &mut App) {
     if cx.windows().is_empty() {
-        open_drafts(cx);
+        open_drafts(None, cx);
     }
 }
 
 pub fn handle(request: Request, cx: &mut App) {
     match request {
-        Request::Open => open_drafts(cx),
+        Request::Open => open_drafts(None, cx),
+        Request::Inbox => open_drafts(Some(Scope::Inbox), cx),
         Request::Capture => open_capture(cx),
         Request::Reload => Library::global(cx).update(cx, Library::reload),
     }
 }
 
-pub fn open_drafts(cx: &mut App) {
-    if let Some(handle) = cx.global::<Windows>().drafts
+fn open_drafts(scope: Option<Scope>, cx: &mut App) {
+    if let Some((handle, view)) = cx.global::<Windows>().drafts.clone()
+        && let Some(view) = view.upgrade()
         && handle
-            .update(cx, |_, window, _| window.activate_window())
+            .update(cx, |_, window, cx| {
+                window.activate_window();
+                if let Some(scope) = scope {
+                    view.update(cx, |drafts, cx| drafts.set_scope(scope, window, cx));
+                }
+            })
             .is_ok()
     {
         return;
@@ -99,15 +107,17 @@ pub fn open_drafts(cx: &mut App) {
     };
     match gpui_kit::open_window(options, cx, |window, cx| {
         window.set_window_title("Dashtext");
-        cx.new(|cx| DraftsWindow::new(window, cx))
+        cx.new(|cx| DraftsWindow::new(scope, window, cx))
     }) {
-        Ok((handle, _)) => {
+        Ok((handle, view)) => {
             if let Err(error) =
                 handle.update(cx, |_, window, cx| warn_if_software_rendering(window, cx))
             {
                 log::debug!("drafts window closed immediately: {error}");
             }
-            cx.global_mut::<Windows>().drafts = handle.downcast::<Root>();
+            cx.global_mut::<Windows>().drafts = handle
+                .downcast::<Root>()
+                .map(|handle| (handle, view.downgrade()));
         }
         Err(error) => log::error!("could not open the drafts window: {error:#}"),
     }
@@ -128,6 +138,9 @@ pub fn open_capture(cx: &mut App) {
 
     let bounds = Bounds::centered(None, size(px(560.), px(320.)), cx);
     let options = WindowOptions {
+        // Let compositors float and center capture without affecting the inbox.
+        #[cfg(target_os = "linux")]
+        app_id: Some(format!("{APP_ID}.capture")),
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(360.), px(200.))),
         kind: capture_window_kind(),
@@ -213,5 +226,83 @@ fn window_options() -> WindowOptions {
         // every compositor, including those without server-side decorations.
         window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
         ..TitleBar::window_options()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dashtext_core::Scope;
+    use gpui_kit::AppContext as _;
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
+
+    use super::Windows;
+    use super::open_capture;
+    use crate::instance::Request;
+    use crate::library::Library;
+    use crate::test_support;
+
+    #[gpui_kit::test]
+    fn inbox_overrides_saved_scope_and_reuses_the_drafts_window(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &["Inbox item"]);
+        cx.update(|cx| {
+            cx.set_global(Windows::default());
+            let library = Library::global(cx);
+            let mut workspace = library.read(cx).default_workspace().expect("workspace");
+            workspace.set_scope(Scope::Archive);
+            library
+                .read(cx)
+                .save_workspace(&workspace)
+                .expect("save workspace");
+            super::handle(Request::Inbox, cx);
+        });
+        cx.run_until_parked();
+        let scope = |cx: &mut gpui_kit::App| {
+            Library::global(cx)
+                .read(cx)
+                .default_workspace()
+                .expect("workspace")
+                .scope()
+        };
+        assert_eq!(cx.update(scope), Scope::Inbox);
+        cx.update(|cx| super::open_drafts(Some(Scope::Trash), cx));
+        cx.run_until_parked();
+        cx.update(|cx| super::handle(Request::Open, cx));
+        assert_eq!(cx.update(scope), Scope::Trash);
+        cx.update(|cx| super::handle(Request::Inbox, cx));
+        cx.run_until_parked();
+        assert_eq!(cx.update(scope), Scope::Inbox);
+        assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    }
+
+    #[gpui_kit::test]
+    fn repeated_capture_refocuses_the_same_text(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &[]);
+        let window = cx.update(|cx| {
+            cx.set_global(Windows::default());
+            open_capture(cx);
+            cx.global::<Windows>().capture.as_ref().expect("capture").0
+        });
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| {
+            window.input("First", cx);
+            window.blur(cx);
+        })
+        .expect("capture window is open");
+        cx.run_until_parked();
+
+        cx.update(open_capture);
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+        cx.update_window(window.into(), |_, window, cx| {
+            window.input(" and second", cx);
+            window.press("secondary-enter", cx);
+        })
+        .expect("original capture window is still open");
+        cx.run_until_parked();
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["First and second"]
+        );
     }
 }

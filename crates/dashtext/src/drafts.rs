@@ -35,7 +35,6 @@ use gpui_kit::component::IconName as ComponentIconName;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::Theme;
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
@@ -85,15 +84,18 @@ pub struct DraftsWindow {
 }
 
 impl DraftsWindow {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(scope: Option<Scope>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let library = Library::global(cx);
-        let workspace = library
+        let mut workspace = library
             .read(cx)
             .default_workspace()
             .unwrap_or_else(|error| {
                 log::error!("could not load the workspace: {error:#}");
                 Workspace::new("Drafts")
             });
+        if let Some(scope) = scope.filter(|scope| *scope != workspace.scope()) {
+            select_scope(&library, &mut workspace, scope, cx);
+        }
         let drafts = load_drafts(&library, &workspace, cx);
         let list = cx.new(|cx| {
             ListState::new(DraftList::new(workspace.scope(), drafts), window, cx).searchable(true)
@@ -112,7 +114,7 @@ impl DraftsWindow {
                 DraftEditorEvent::Created(id) => this.select_in_list(*id, window, cx),
             }),
             cx.observe_window_appearance(window, |_, window, cx| {
-                Theme::sync_system_appearance(Some(window), cx);
+                crate::theme::sync_system_appearance(window, cx);
             }),
         ];
 
@@ -226,15 +228,12 @@ impl DraftsWindow {
         cx.notify();
     }
 
-    fn set_scope(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn set_scope(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
         if scope == self.scope() {
             return;
         }
         self.editor.update(cx, DraftEditor::save);
-        self.workspace.set_scope(scope);
-        if let Err(error) = self.library.read(cx).save_workspace(&self.workspace) {
-            log::warn!("could not remember the selected scope: {error:#}");
-        }
+        select_scope(&self.library, &mut self.workspace, scope, cx);
         self.reload(window, cx);
         self.open_first(window, cx);
     }
@@ -942,6 +941,18 @@ fn title_bar_area(area: Div) -> Div {
     })
 }
 
+fn select_scope(
+    library: &Entity<Library>,
+    workspace: &mut Workspace,
+    scope: Scope,
+    cx: &gpui_kit::App,
+) {
+    workspace.set_scope(scope);
+    if let Err(error) = library.read(cx).save_workspace(workspace) {
+        log::warn!("could not remember the selected scope: {error:#}");
+    }
+}
+
 fn load_drafts(library: &Entity<Library>, workspace: &Workspace, cx: &gpui_kit::App) -> Vec<Draft> {
     library
         .read(cx)
@@ -1008,7 +1019,9 @@ mod tests {
     use crate::test_support;
 
     fn open_drafts(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<DraftsWindow>) {
-        test_support::open(cx, |window, cx| cx.new(|cx| DraftsWindow::new(window, cx)))
+        test_support::open(cx, |window, cx| {
+            cx.new(|cx| DraftsWindow::new(None, window, cx))
+        })
     }
 
     fn open_content(cx: &mut TestAppContext, drafts: &Entity<DraftsWindow>) -> Option<String> {

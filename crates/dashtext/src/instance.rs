@@ -15,6 +15,8 @@ use std::str::FromStr;
 pub enum Request {
     /// Show the drafts window.
     Open,
+    /// Show the inbox even if the drafts window is in another scope.
+    Inbox,
     /// Show the quick capture window.
     Capture,
     /// The library changed on disk; refresh what is shown.
@@ -25,6 +27,7 @@ impl fmt::Display for Request {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Open => "open",
+            Self::Inbox => "inbox",
             Self::Capture => "capture",
             Self::Reload => "reload",
         })
@@ -37,6 +40,7 @@ impl FromStr for Request {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "open" => Ok(Self::Open),
+            "inbox" => Ok(Self::Inbox),
             "capture" => Ok(Self::Capture),
             "reload" => Ok(Self::Reload),
             other => Err(format!("unknown request `{other}`")),
@@ -307,7 +311,12 @@ mod tests {
 
     #[test]
     fn requests_round_trip_through_text() {
-        for request in [Request::Open, Request::Capture, Request::Reload] {
+        for request in [
+            Request::Open,
+            Request::Inbox,
+            Request::Capture,
+            Request::Reload,
+        ] {
             assert_eq!(request.to_string().parse(), Ok(request));
         }
         assert!("launch".parse::<Request>().is_err());
