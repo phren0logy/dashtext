@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Run against a built binary without connecting to the user's desktop or library.
+set -euo pipefail
+umask 077
+bin=$(realpath "${1:?Expected a path to the Dashtext binary}")
+[[ -x "$bin" && -f "$bin" ]] || { echo "Missing executable $bin" >&2; exit 1; }
+for tool in sway swaymsg wtype sqlite3 timeout; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
+done
+
+sandbox=$(mktemp -d /tmp/dashtext-test.XXXXXXXX)
+cleanup() {
+    local status=$?
+    set +e
+    if [[ -n ${app:-} ]]; then kill "$app"; wait "$app"; fi
+    if [[ -n ${compositor:-} ]]; then kill "$compositor"; wait "$compositor"; fi
+    if ((status)); then
+        tail -n 15 "$sandbox"/*.log >&2
+    fi
+    rm -rf -- "$sandbox"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
+export HOME=$sandbox XDG_RUNTIME_DIR=$sandbox/run XDG_DATA_HOME=$sandbox/data
+export XDG_CONFIG_HOME=$sandbox/config XDG_STATE_HOME=$sandbox/state XDG_CACHE_HOME=$sandbox/cache
+export DASHTEXT_ALLOW_EMULATED_GPU=1
+mkdir "$XDG_RUNTIME_DIR"
+db=$XDG_DATA_HOME/dashtext/library.db
+
+cat >"$sandbox/sway.conf" <<'CONF'
+output * resolution 1100x720
+for_window [app_id="^app\.dashtext\.Dashtext\.capture$"] floating enable, move position center
+CONF
+WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c "$sandbox/sway.conf" >"$sandbox/sway.log" 2>&1 &
+compositor=$!
+for ((i=0; i<100; i++)); do
+    kill -0 "$compositor"
+    for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
+        if [[ -S $socket ]]; then export WAYLAND_DISPLAY=${socket##*/}; fi
+    done
+    for socket in "$XDG_RUNTIME_DIR"/sway-ipc.*.sock; do
+        if [[ -S $socket ]]; then export SWAYSOCK=$socket; fi
+    done
+    if [[ -n ${WAYLAND_DISPLAY:-} && -n ${SWAYSOCK:-} ]]; then break; fi
+    sleep .1
+done
+: "${WAYLAND_DISPLAY:?No isolated Wayland display}" "${SWAYSOCK:?No isolated Sway socket}"
+
+sql() { sqlite3 -cmd '.timeout 3000' "$db" "$1"; }
+press() { kill -0 "$app"; timeout 8 wtype -s 150 "$@" -s 500; }
+expect() {
+    local actual
+    actual=$(sql "$1")
+    if [[ $actual != "$2" ]]; then
+        printf 'Expected %q, got %q from %s\n' "$2" "$actual" "$1" >&2
+        exit 1
+    fi
+}
+launch() {
+    "$bin" inbox >>"$sandbox/app.log" 2>&1 &
+    app=$!
+    for ((i=0; i<100; i++)); do
+        kill -0 "$app"
+        if swaymsg -t get_tree -r | grep -F '"app.dashtext.Dashtext"' >/dev/null; then
+            sleep .6
+            return
+        fi
+        sleep .1
+    done
+    echo "Drafts window did not appear" >&2
+    exit 1
+}
+
+"$bin" new --tags garden "Saturday"
+"$bin" new "Sunday"
+launch
+swaymsg output '*' resolution 640x480 >/dev/null
+sleep .5
+press -M ctrl -k f -m ctrl
+press -d 40 'Saturday'
+press -k Return
+sql "CREATE TRIGGER fail BEFORE UPDATE OF content ON drafts BEGIN SELECT RAISE(ABORT,'simulated failure'); END;"
+press -d 35 ' market'
+press -M ctrl -k n -m ctrl
+press -M ctrl -k q -m ctrl
+expect "SELECT count(*) FROM drafts WHERE content='Saturday'" 1
+sql 'DROP TRIGGER fail'
+press -M ctrl -k s -m ctrl
+expect "SELECT count(*) FROM drafts WHERE content='Saturday market'" 1
+press -M ctrl -k a -m ctrl -k BackSpace -M ctrl -k n -m ctrl
+expect "SELECT content FROM drafts WHERE folder='trash'" 'Saturday market'
+
+timeout 8 "$bin" capture
+sleep .8
+press -d 30 'Keep both spaces  '
+press -M ctrl -M shift -k l -m shift -m ctrl
+press -k Escape
+expect "SELECT value FROM settings WHERE key='capture.buffer'" 'Keep both spaces  '
+press -M ctrl -k q -m ctrl
+wait "$app"
+unset app
+launch
+timeout 8 "$bin" capture
+sleep .8
+sql "CREATE TRIGGER fail BEFORE INSERT ON settings BEGIN SELECT RAISE(ABORT,'simulated failure'); END;"
+press -M ctrl -k q -m ctrl
+sql 'DROP TRIGGER fail'
+press -M ctrl -k Return -m ctrl
+expect "SELECT content FROM drafts WHERE flagged=1" 'Keep both spaces  '
+expect "SELECT count(*) FROM settings WHERE key LIKE 'capture.%'" 0
+expect 'PRAGMA integrity_check' ok
+echo "Wayland search, save retry, Trash recovery and capture restart passed."

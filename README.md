@@ -337,6 +337,12 @@ The toolchains and tools come from [devenv](https://devenv.sh/), so you need [Ni
 
 Run `just` to see the development commands (`just test`, `just clippy`, `just fmt`), and `devenv test` to run everything CI checks.
 
+### Headless Wayland test
+
+On Linux, build with `just build --profile release-fast --locked` and run `just test-wayland`. To check a packaged build, pass its extracted binary as the argument to `just test-wayland`. The test needs Sway, wtype, the SQLite CLI and a Vulkan driver. Mesa lavapipe works on machines without a GPU.
+
+The test creates its own headless compositor, home directory, library and runtime sockets. It checks keyboard search in a narrow tile, forces database write failures, retries a save, recovers erased text from Trash and verifies that a flagged capture survives a restart. The temporary directory is removed when the test exits.
+
 ## Acknowledgments
 
 Inspired by [Drafts](https://getdrafts.com/) by Agile Tortoise.

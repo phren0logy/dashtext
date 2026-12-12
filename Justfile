@@ -47,3 +47,8 @@ package-arch:
     mkdir -p target/arch
     cp resources/arch/PKGBUILD target/arch/
     cd target/arch && makepkg --force --clean
+
+# Test an existing Linux build under a disposable headless Sway compositor.
+[positional-arguments]
+test-wayland binary="target/release-fast/dashtext":
+    timeout -k 5s 90s tools/test-wayland "$1"
