@@ -193,9 +193,16 @@ mod tests {
                 .expect("submit")
         };
         assert_eq!(submit(3, 1), Receipt::Unauthorized);
-        let Receipt::Created(id) = submit(1, 1) else {
-            panic!("expected draft")
-        };
+        let receipt = submit(1, 1);
+        let captures = store.recent_captures().expect("capture log");
+        assert_eq!(captures.len(), 1);
+        let id = captures
+            .first()
+            .expect("one capture")
+            .draft_id
+            .parse()
+            .expect("valid draft ID");
+        assert_eq!(receipt, Receipt::Created(id));
         let draft = store.existing_draft(id).expect("load");
         assert!(draft.has_tag("travel") && draft.is_flagged());
         assert_eq!(draft.source(), Some("Browser"));

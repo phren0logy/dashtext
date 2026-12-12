@@ -22,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-devenv
+      - uses: $/.github/actions/setup-devenv
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -44,7 +44,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-devenv
+      - uses: $/.github/actions/setup-devenv
 
       - name: Run rustfmt
         working-directory: tools/rustfmt
@@ -60,7 +60,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-devenv
+      - uses: $/.github/actions/setup-devenv
 
       - name: Run clippy
         shell: devenv shell -- bash -e {0}
@@ -75,7 +75,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-devenv
+      - uses: $/.github/actions/setup-devenv
 
       - name: Run hawk
         working-directory: tools/hawk
@@ -91,7 +91,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-devenv
+      - uses: $/.github/actions/setup-devenv
 
       - name: Run cargo check
         shell: devenv shell -- bash -e {0}
@@ -106,7 +106,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-devenv
+      - uses: $/.github/actions/setup-devenv
 
       - name: Run tests
         shell: devenv shell -- bash -e {0}

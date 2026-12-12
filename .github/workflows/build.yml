@@ -54,7 +54,7 @@ jobs:
 
       # Built outside devenv: a binary built against Nix's libraries looks for them in /nix/store,
       # which users' machines don't have.
-      - uses: ./.github/actions/install-linux-dependencies
+      - uses: $/.github/actions/install-linux-dependencies
 
       - name: Install Rust
         uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v1

@@ -15,7 +15,7 @@ permissions:
 jobs:
   build:
     if: github.repository != 'phren0logy/dashtext'
-    uses: ./.github/workflows/build.yml
+    uses: $/.github/workflows/build.yml
     permissions:
       attestations: write
       contents: read
