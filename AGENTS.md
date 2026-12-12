@@ -6,6 +6,12 @@ This file provides guidance to AI coding assistants when working with code in th
 
 Dashtext is an open-source, cross-platform take on [Drafts](https://getdrafts.com/): a quick-capture window and an inbox of plain-text (Markdown) drafts. It is a native Rust desktop app built with GPUI and GPUI Component (the `gpui-kit` crate from Longbridge). Linux is the primary target; macOS and Windows should keep compiling.
 
+## Interaction conventions
+
+Follow [Drafts](https://docs.getdrafts.com/) for terminology, workflows, and keyboard shortcuts wherever practical. **Omarchy conventions take precedence when the two conflict.** Check existing bindings with `omarchy menu keybindings --print` before choosing a global shortcut. Preserve user bindings and keep desktop-specific behavior in the optional Omarchy integration.
+
+For example, keep `Ctrl+Shift+P` for the action picker on Linux, matching the [Drafts command palette](https://docs.getdrafts.com/docs/drafts/command-palette) with the platform modifier. Keep `Super+D` for [quick capture](https://docs.getdrafts.com/docs/extensions/capture-window) on Omarchy because `Super+Shift+2` moves a window to workspace 2.
+
 ## Development Commands
 
 ```bash
