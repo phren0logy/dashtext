@@ -107,6 +107,7 @@ pub struct SearchQuery {
     include: Vec<String>,
     exclude: Vec<String>,
     tags: Vec<(String, bool)>,
+    sources: Vec<(String, bool)>,
 }
 
 impl SearchQuery {
@@ -146,6 +147,8 @@ impl SearchQuery {
             }
             if let Some(tag) = term.strip_prefix("tag:").filter(|tag| !tag.is_empty()) {
                 query.tags.push((tag.to_owned(), negated));
+            } else if let Some(source) = term.strip_prefix("source:").filter(|s| !s.is_empty()) {
+                query.sources.push((source.into(), negated));
             } else if negated {
                 query.exclude.push(term);
             } else {
@@ -158,7 +161,10 @@ impl SearchQuery {
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.include.is_empty() && self.exclude.is_empty() && self.tags.is_empty()
+        self.include.is_empty()
+            && self.exclude.is_empty()
+            && self.tags.is_empty()
+            && self.sources.is_empty()
     }
 
     #[must_use]
@@ -166,6 +172,9 @@ impl SearchQuery {
         self.tags
             .iter()
             .all(|(tag, negated)| draft.has_tag(tag) != *negated)
+            && self.sources.iter().all(|(label, negated)| {
+                draft.source().is_some_and(|s| s.to_lowercase() == *label) != *negated
+            })
             && self.matches_lowercase(lowercase)
     }
 
@@ -222,6 +231,7 @@ mod tests {
             SearchQuery::parse("\"open ended"),
             SearchQuery {
                 tags: vec![],
+                sources: vec![],
                 include: vec!["open ended".into()],
                 exclude: vec![],
             }

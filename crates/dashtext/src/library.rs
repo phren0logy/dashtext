@@ -160,6 +160,16 @@ impl Library {
         Ok(self.store.clear_action_runs(id)?)
     }
 
+    pub fn capture_clients(&self) -> anyhow::Result<Vec<dashtext_core::CaptureClient>> {
+        Ok(self.store.capture_clients()?)
+    }
+    pub fn create_token(&self, label: &str) -> anyhow::Result<String> {
+        crate::api::create_token(&self.store, label)
+    }
+    pub fn revoke_client(&self, id: i64) -> anyhow::Result<()> {
+        self.store.revoke_client(id)?;
+        Ok(())
+    }
     pub fn setting(&self, key: &str) -> Option<String> {
         self.store.setting(key).unwrap_or_else(|e| {
             log::warn!("Unable to read {key}: {e}");

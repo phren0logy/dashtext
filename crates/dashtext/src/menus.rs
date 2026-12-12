@@ -41,6 +41,7 @@ fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action("Import Markdown Folder…", commands::ImportFolder),
             MenuItem::action("Export Visible Drafts…", commands::ExportView),
             MenuItem::action("Settings…", commands::Settings),
+            MenuItem::action("Capture API…", commands::CaptureClients),
             MenuItem::action("Close Window", commands::CloseWindow),
             MenuItem::action("Quit", commands::Quit),
         ]),

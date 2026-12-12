@@ -2,6 +2,7 @@
 
 #[cfg(unix)]
 mod actions;
+mod clients;
 mod editor;
 mod list;
 mod tools;
@@ -940,6 +941,7 @@ impl DraftsWindow {
             .on_action(cx.listener(|this, _: &commands::DeleteWorkspace, w, c| {
                 this.delete_workspace(w, c);
             }))
+            .on_action(cx.listener(|_, _: &commands::CaptureClients, w, c| clients::manage(w, c)))
             .on_action(cx.listener(|_, _: &commands::Settings, w, c| Self::settings(w, c)))
     }
 }

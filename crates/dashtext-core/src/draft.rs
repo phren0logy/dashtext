@@ -125,6 +125,8 @@ pub struct UnknownFolder(String);
 pub struct Draft {
     pub(crate) id: DraftId,
     pub(crate) content: String,
+    pub(crate) source: Option<String>,
+    pub(crate) source_url: Option<String>,
     pub(crate) folder: Folder,
     pub(crate) flagged: bool,
     pub(crate) tags: Vec<String>,
@@ -143,6 +145,16 @@ impl Draft {
     #[must_use]
     pub fn content(&self) -> &str {
         &self.content
+    }
+
+    #[must_use]
+    pub fn source(&self) -> Option<&str> {
+        self.source.as_deref()
+    }
+
+    #[must_use]
+    pub fn source_url(&self) -> Option<&str> {
+        self.source_url.as_deref()
     }
 
     #[must_use]

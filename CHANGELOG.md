@@ -26,6 +26,7 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ### Added
 
+- Opt-in local capture API with named clients, source filters, duplicate protection and an optional Arch user service
 - Dry-run previews, per-draft action logs and reviewed retries
 - Templated HTTP headers and private request delivery to curl over stdin
 - Portable JSON actions with groups, shortcut slots, templates, script and HTTP results, and optional archiving

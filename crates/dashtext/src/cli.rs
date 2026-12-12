@@ -25,6 +25,9 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Manage the opt-in local capture API.
+    #[command(subcommand)]
+    Api(crate::api::Command),
     /// Manage portable JSON action definitions.
     #[cfg(unix)]
     #[command(subcommand)]
@@ -85,6 +88,10 @@ pub enum Invocation {
 impl Cli {
     pub fn run(self, paths: &Paths) -> anyhow::Result<Invocation> {
         match self.command.unwrap_or(Command::Open) {
+            Command::Api(command) => {
+                command.execute(paths)?;
+                Ok(Invocation::Done)
+            }
             #[cfg(unix)]
             Command::Actions(command) => {
                 command.execute(&Paths::actions()?)?;

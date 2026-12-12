@@ -25,6 +25,7 @@ package() {
     cd "$startdir/../.."
     local id=app.dashtext.Dashtext
     install -Dm755 target/release-fast/dashtext "$pkgdir/usr/bin/dashtext"
+    install -Dm644 resources/linux/dashtext-capture.service "$pkgdir/usr/lib/systemd/user/dashtext-capture.service"
     install -Dm644 "resources/linux/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
     install -Dm644 "resources/linux/$id.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
     install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"

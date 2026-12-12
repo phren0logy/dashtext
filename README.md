@@ -62,6 +62,42 @@ Plain Markdown imports scan subfolders for `.md` and `.markdown` files, skip sym
 
 **Before upgrading**, quit Dashtext and back up the entire data directory. Opening an older GPUI library upgrades its schema automatically. Earlier builds cannot read the upgraded library. Markdown exports omit history, workspaces and preferences.
 
+### Capture from other apps
+
+Dashtext has an optional **write-only local API**. The desktop works independently and starts no listener. Open **File → Capture API…** to create a named token, see activity or revoke access. The secret appears once. Anyone with it can add drafts while the service is running. Keep it out of documents, scripts and action files that you share.
+
+For an Arch installation, use `systemctl --user start dashtext-capture.service` for the current session and `systemctl --user stop dashtext-capture.service` to stop. To opt in at login, run `systemctl --user enable --now dashtext-capture.service`. For a source build, run `dashtext api serve` in a separate terminal. The service binds only to `127.0.0.1`. Use `--port` to change the default port of 38471.
+
+This Bash example creates a token for a client named Reader, saves a draft and lists the client's activity. The request sends the header through standard input to avoid putting the token in curl's arguments.
+
+```bash
+token=$(dashtext api create Reader)
+printf 'Authorization: Bearer %s\\n' "$token" | curl --fail-with-body --header @- \\
+  --header 'Content-Type: application/json' \\
+  --header 'Idempotency-Key: reader-2026-001' \\
+  --data-raw '{"content":"A passage to revisit","tags":["reading"],"source_url":"https://example.org/"}' \\
+  http://127.0.0.1:38471/api/drafts
+dashtext api list
+dashtext api recent
+unset token
+```
+
+`dashtext api list` shows ID, label, number of drafts and last successful capture. `dashtext api recent` reports the latest 25 receipts with timestamps, client labels and draft IDs. Run `dashtext api revoke ID` with the numeric ID to remove a token and its receipts. Existing drafts stay in the library.
+
+**POST /api/drafts** accepts UTF-8 bodies up to 1 MiB with a bearer token.
+
+| Content type | Body |
+| --- | --- |
+| `text/plain` | Draft text including leading and trailing whitespace. |
+| `application/json` | Required `content` string. Optional `source`, `source_url` (HTTP or HTTPS), `created_at` (RFC 3339), `tags` (array of strings) and `flagged` (boolean). |
+| `application/x-www-form-urlencoded` | Same fields. Separate tags with commas or repeat `tags`. Use `true` or `false` for `flagged`. |
+
+The client label supplies the source when omitted. Search for `source:reader` or `"source:reading list"` and use `[[source]]` or `[[source_url]]` in actions. Markdown metadata sidecars preserve both fields.
+
+A successful request returns HTTP 201 and a draft ID. An optional `Idempotency-Key` of 1–128 visible ASCII characters identifies a retry for that token. Reuse the same content type and identical body to receive HTTP 200 with the existing ID. A different payload for that key returns 409. Permanently deleting a draft or revoking the token removes its receipt.
+
+Blank or invalid input returns 400, missing or revoked credentials 401, oversize input 413 and unsupported formats 415. Each token can create up to 60 drafts in a rolling minute. On 429, wait for the interval in `Retry-After` before trying again. On 503, retry later with the same key.
+
 ### Global capture shortcut
 
 Wayland does not let applications grab global shortcuts themselves, so bind one in your desktop environment to run `dashtext capture`:
@@ -268,7 +304,7 @@ The release profile uses thin LTO with a single codegen unit. On small machines,
 Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
 - Global shortcuts via the XDG GlobalShortcuts portal
-- A capture API for external tools
+- Browser capture and sharing integrations
 - Sync and eventually mobile apps
 
 ## Contributing

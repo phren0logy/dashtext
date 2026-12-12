@@ -1,0 +1,15 @@
+[Unit]
+Description=Dashtext local write-only capture API
+
+[Service]
+ExecStart=/usr/bin/dashtext api serve
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=default.target

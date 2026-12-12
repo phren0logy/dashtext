@@ -29,7 +29,7 @@ fn choice(items: Vec<&'static str>, index: usize, window: &mut Window, cx: &mut 
 fn selected(choice: &Choice, cx: &App) -> usize {
     choice.read(cx).selected_index(cx).map_or(0, |ix| ix.row)
 }
-fn field(
+pub(super) fn field(
     value: &str,
     placeholder: &'static str,
     window: &mut Window,
@@ -430,6 +430,11 @@ impl DraftsWindow {
                 .child(Select::new(&font))
                 .child("New draft after minutes away (0 to disable)")
                 .child(Input::new(&minutes))
+                .child(
+                    Button::new("clients")
+                        .label("Capture API…")
+                        .on_click(|_, window, cx| super::clients::manage(window, cx)),
+                )
                 .footer(buttons("Save"))
                 .on_ok(move |_, w, c| {
                     let Ok(away_minutes) = values.2.read(c).value().trim().parse::<u32>() else {

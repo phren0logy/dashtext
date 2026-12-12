@@ -22,6 +22,10 @@ struct Metadata {
     archived: bool,
     flagged: bool,
     tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_url: Option<String>,
 }
 
 fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -48,6 +52,8 @@ pub fn export_markdown(dir: &Path, drafts: &[Draft]) -> io::Result<()> {
             archived: draft.folder == Folder::Archive,
             flagged: draft.flagged,
             tags: draft.tags.clone(),
+            source: draft.source.clone(),
+            source_url: draft.source_url.clone(),
         };
         write(&path, draft.content.as_bytes())?;
         write(
@@ -114,6 +120,8 @@ pub fn read_markdown(path: &Path) -> io::Result<Vec<ImportDraft>> {
             accessed_at: now,
             trashed_at: None,
             tags: Vec::new(),
+            source: None,
+            source_url: None,
         };
         let plain = metadata.is_none();
         if let Some(meta) = metadata {
@@ -124,6 +132,8 @@ pub fn read_markdown(path: &Path) -> io::Result<Vec<ImportDraft>> {
                 draft.folder = Folder::Archive;
             }
             draft.flagged = meta.flagged;
+            draft.source = meta.source;
+            draft.source_url = meta.source_url;
             draft.tags = crate::parse_tags(&meta.tags.join(","));
         }
         drafts.push(ImportDraft { draft, plain });

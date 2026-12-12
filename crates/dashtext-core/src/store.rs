@@ -1,7 +1,13 @@
+mod ingestion;
+
 use std::path::Path;
 use std::time::Duration;
 use std::time::Instant;
 
+pub use ingestion::CaptureClient;
+pub use ingestion::CaptureEvent;
+pub use ingestion::Receipt;
+pub use ingestion::Submission;
 use rusqlite::Connection;
 use rusqlite::ErrorCode;
 use rusqlite::OptionalExtension as _;
@@ -108,6 +114,27 @@ const MIGRATIONS: &[&str] = &[
         );
     END;
     ",
+    // 4: attribution survives revocation. Key receipts belong to a client and a live draft.
+    "
+    ALTER TABLE drafts ADD COLUMN source TEXT;
+    ALTER TABLE drafts ADD COLUMN source_url TEXT;
+    CREATE TABLE capture_clients (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        digest BLOB NOT NULL UNIQUE,
+        label TEXT NOT NULL,
+        last_seen INTEGER,
+        captures INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE TABLE capture_receipts (
+        client INTEGER NOT NULL REFERENCES capture_clients(id) ON DELETE CASCADE,
+        draft_id TEXT PRIMARY KEY REFERENCES drafts(id) ON DELETE CASCADE,
+        received_at INTEGER NOT NULL,
+        key_hash BLOB,
+        fingerprint BLOB,
+        UNIQUE(client, key_hash)
+    ) STRICT;
+    CREATE INDEX receipts_by_client ON capture_receipts(client, received_at);
+    ",
 ];
 
 /// Enough to find the action again without storing draft text, URLs or responses.
@@ -160,8 +187,7 @@ impl Store {
 /// How long to wait for another process's write before failing.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
-const DRAFT_COLUMNS: &str =
-    "id, content, folder, flagged, created_at, modified_at, accessed_at, trashed_at";
+const DRAFT_COLUMNS: &str = "id, content, folder, flagged, created_at, modified_at, accessed_at, trashed_at, source, source_url";
 
 const TAGS: &str =
     "(SELECT json_group_array(tag ORDER BY tag) FROM draft_tags WHERE draft_id = drafts.id)";
@@ -275,6 +301,8 @@ impl Store {
             folder,
             flagged,
             tags: Vec::new(),
+            source: None,
+            source_url: None,
             created_at: now,
             modified_at: now,
             accessed_at: now,
@@ -287,7 +315,7 @@ impl Store {
     fn insert(&self, draft: &Draft) -> Result<()> {
         self.conn.execute(
             &format!(
-                "INSERT INTO drafts ({DRAFT_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"
+                "INSERT INTO drafts ({DRAFT_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
             ),
             params![
                 draft.id.to_string(),
@@ -298,6 +326,8 @@ impl Store {
                 draft.modified_at.as_millis(),
                 draft.accessed_at.as_millis(),
                 draft.trashed_at.map(Timestamp::as_millis),
+                draft.source,
+                draft.source_url,
             ],
         )?;
         Ok(())
@@ -595,7 +625,9 @@ fn draft_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Draft>> {
     let folder: String = row.get(2)?;
     let content = row.get(1)?;
     let flagged = row.get(3)?;
-    let tags: String = row.get(8)?;
+    let tags: String = row.get(10)?;
+    let source = row.get(8)?;
+    let source_url = row.get(9)?;
     let created_at = Timestamp::from_millis(row.get(4)?);
     let modified_at = Timestamp::from_millis(row.get(5)?);
     let accessed_at = Timestamp::from_millis(row.get(6)?);
@@ -616,6 +648,8 @@ fn draft_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Draft>> {
             modified_at,
             accessed_at,
             trashed_at,
+            source,
+            source_url,
         })
     })())
 }

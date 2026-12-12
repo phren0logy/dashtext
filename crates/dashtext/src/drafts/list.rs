@@ -67,9 +67,15 @@ impl Row {
     fn new(draft: Draft) -> Self {
         Self {
             labels: draft
-                .tags()
-                .iter()
-                .map(|name| SharedString::from(format!("#{name}")))
+                .source()
+                .map(|source| SharedString::from(format!("From {source}")))
+                .into_iter()
+                .chain(
+                    draft
+                        .tags()
+                        .iter()
+                        .map(|name| SharedString::from(format!("#{name}"))),
+                )
                 .collect(),
             title: draft.title().to_owned().into(),
             preview: draft.preview(PREVIEW_CHARS).into(),

@@ -27,6 +27,7 @@ gpui_kit::actions!(
         EditWorkspace,
         DeleteWorkspace,
         Settings,
+        CaptureClients,
         /// Close the focused window.
         CloseWindow,
         /// Open the quick capture window.
