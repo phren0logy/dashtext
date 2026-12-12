@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>Dashtext</title>
+  <rect x="4" y="4" width="120" height="120" rx="29" fill="#16263a"/>
+  <path d="M33 25h46l19 19v59H33z" fill="#edf5fa"/>
+  <path d="M79 25v19h19" fill="#8eadc6"/>
+  <path d="M46 54h37M46 67h29M46 80h15" fill="none" stroke="#213751" stroke-width="6" stroke-linecap="round"/>
+  <path d="M76 72h20L83 86h13L65 113l10-21H63z" fill="#f5ae37" stroke="#16263a" stroke-width="4" stroke-linejoin="round"/>
+</svg>

@@ -5,6 +5,7 @@ use dashtext_core::DraftId;
 use dashtext_core::Scope;
 use dashtext_core::SearchQuery;
 use dashtext_core::Sort;
+use dashtext_core::Workspace;
 use gpui_kit::App;
 use gpui_kit::Context;
 use gpui_kit::ElementId;
@@ -44,6 +45,8 @@ pub struct DraftList {
     scope: Scope,
     rows: Vec<Row>,
     query: SearchQuery,
+    saved: SearchQuery,
+    hide_previews: bool,
     /// Indices into `rows` that match `query`, in display order.
     matches: Vec<usize>,
 }
@@ -55,6 +58,7 @@ struct Row {
     title: SharedString,
     preview: SharedString,
     date: SharedString,
+    labels: Vec<SharedString>,
     /// Lowercased content, so search does not fold every draft per keystroke.
     search_text: String,
 }
@@ -62,6 +66,11 @@ struct Row {
 impl Row {
     fn new(draft: Draft) -> Self {
         Self {
+            labels: draft
+                .tags()
+                .iter()
+                .map(|name| SharedString::from(format!("#{name}")))
+                .collect(),
             title: draft.title().to_owned().into(),
             preview: draft.preview(PREVIEW_CHARS).into(),
             date: time_format::short(draft.modified_at()).into(),
@@ -72,20 +81,24 @@ impl Row {
 }
 
 impl DraftList {
-    pub fn new(scope: Scope, drafts: Vec<Draft>) -> Self {
+    pub fn new(workspace: &Workspace, drafts: Vec<Draft>) -> Self {
         let mut list = Self {
-            scope,
+            scope: workspace.scope(),
+            saved: SearchQuery::parse(workspace.filter()),
+            hide_previews: workspace.hide_previews(),
             rows: Vec::new(),
             query: SearchQuery::default(),
             matches: Vec::new(),
         };
-        list.set_drafts(scope, drafts);
+        list.set_drafts(workspace, drafts);
         list
     }
 
     /// Replaces the drafts shown, keeping the search query.
-    pub fn set_drafts(&mut self, scope: Scope, drafts: Vec<Draft>) {
-        self.scope = scope;
+    pub fn set_drafts(&mut self, workspace: &Workspace, drafts: Vec<Draft>) {
+        self.scope = workspace.scope();
+        self.saved = SearchQuery::parse(workspace.filter());
+        self.hide_previews = workspace.hide_previews();
         self.rows = drafts.into_iter().map(Row::new).collect();
         self.rematch();
     }
@@ -130,17 +143,23 @@ impl DraftList {
     }
 
     /// The number of drafts shown (matching the search).
-    #[cfg(test)]
+    pub fn visible_drafts(&self) -> Vec<Draft> {
+        self.matches
+            .iter()
+            .filter_map(|&ix| self.rows.get(ix).map(|r| r.draft.clone()))
+            .collect()
+    }
+
     pub fn len(&self) -> usize {
         self.matches.len()
     }
 
     pub fn has_query(&self) -> bool {
-        !self.query.is_empty()
+        !self.query.is_empty() || !self.saved.is_empty()
     }
 
     fn rematch(&mut self) {
-        if self.query.is_empty() {
+        if !self.has_query() {
             self.matches = (0..self.rows.len()).collect();
             return;
         }
@@ -148,20 +167,23 @@ impl DraftList {
             .rows
             .iter()
             .enumerate()
-            .filter(|(_, row)| self.query.matches_lowercase(&row.search_text))
+            .filter(|(_, row)| {
+                self.query.matches_draft(&row.draft, &row.search_text)
+                    && self.saved.matches_draft(&row.draft, &row.search_text)
+            })
             .map(|(ix, _)| ix)
             .collect();
     }
 
-    fn render_row(row: &Row, cx: &App) -> impl IntoElement {
+    fn render_row(row: &Row, hide_previews: bool, cx: &App) -> impl IntoElement {
         let theme = cx.theme();
-        let has_preview = !row.preview.is_empty();
+        let has_preview = !hide_previews && !row.preview.is_empty();
 
         // Every row has the same height (the list measures one row). A draft
         // without body text lets its title use the second line instead.
         h_flex()
             .w_full()
-            .h_12()
+            .h_16()
             .my_1()
             .gap_2()
             .items_start()
@@ -199,6 +221,20 @@ impl DraftList {
                                 .text_color(theme.muted_foreground)
                                 .child(row.preview.clone()),
                         )
+                    })
+                    .when(!row.labels.is_empty(), |el| {
+                        el.child(h_flex().w_full().gap_1().overflow_hidden().children(
+                            row.labels.iter().map(|tag| {
+                                div()
+                                    .px_1()
+                                    .rounded_sm()
+                                    .bg(theme.accent)
+                                    .text_color(theme.accent_foreground)
+                                    .text_xs()
+                                    .whitespace_nowrap()
+                                    .child(tag.clone())
+                            }),
+                        ))
                     }),
             )
             .child(
@@ -264,7 +300,7 @@ impl ListDelegate for DraftList {
         Some(
             ListItem::new(ElementId::Uuid(row.draft.id().as_uuid()))
                 .rounded(cx.theme().radius)
-                .child(Self::render_row(row, cx)),
+                .child(Self::render_row(row, self.hide_previews, cx)),
         )
     }
 

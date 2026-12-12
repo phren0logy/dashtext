@@ -116,13 +116,69 @@ impl Library {
         Ok(self.store.save_workspace(workspace)?)
     }
 
+    pub fn import(
+        &mut self,
+        drafts: &[dashtext_core::ImportDraft],
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<usize> {
+        let count = self.store.import_drafts(drafts)?;
+        if count > 0 {
+            self.reload(cx);
+        }
+        Ok(count)
+    }
+
+    pub fn workspaces(&self) -> anyhow::Result<Vec<Workspace>> {
+        Ok(self.store.workspaces()?)
+    }
+    pub fn delete_workspace(&self, workspace: &Workspace) -> anyhow::Result<()> {
+        Ok(self.store.delete_workspace(workspace.id())?)
+    }
+    pub fn tags(&self) -> anyhow::Result<Vec<String>> {
+        Ok(self.store.tags()?)
+    }
+    pub fn history(&self, id: DraftId) -> anyhow::Result<Vec<(i64, Timestamp, String)>> {
+        Ok(self.store.history(id)?)
+    }
+    pub fn setting(&self, key: &str) -> Option<String> {
+        self.store.setting(key).unwrap_or_else(|e| {
+            log::warn!("Unable to read {key}: {e}");
+            None
+        })
+    }
+    pub fn set_setting(&self, key: &str, value: &str) -> anyhow::Result<()> {
+        Ok(self.store.set_setting(key, value)?)
+    }
+    pub fn set_tags(
+        &mut self,
+        id: DraftId,
+        tags: &str,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<Draft> {
+        let draft = self.store.set_tags(id, tags)?;
+        self.changed(LibraryEvent::Saved(draft.clone()), cx);
+        Ok(draft)
+    }
+
     pub fn create(
         &mut self,
         content: &str,
         flagged: bool,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<Draft> {
-        let draft = self.store.create_draft(content, Folder::Inbox, flagged)?;
+        self.create_tagged(content, flagged, "", cx)
+    }
+
+    pub fn create_tagged(
+        &mut self,
+        content: &str,
+        flagged: bool,
+        tags: &str,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<Draft> {
+        let draft = self
+            .store
+            .create_tagged(content, Folder::Inbox, flagged, tags)?;
         self.changed(LibraryEvent::Saved(draft.clone()), cx);
         Ok(draft)
     }

@@ -38,6 +38,9 @@ fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action("New Draft", commands::NewDraft),
             MenuItem::action("Quick Capture…", commands::QuickCapture),
             MenuItem::separator(),
+            MenuItem::action("Import Markdown Folder…", commands::ImportFolder),
+            MenuItem::action("Export Visible Drafts…", commands::ExportView),
+            MenuItem::action("Settings…", commands::Settings),
             MenuItem::action("Close Window", commands::CloseWindow),
             MenuItem::action("Quit", commands::Quit),
         ]),
@@ -52,6 +55,9 @@ fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action("Select All", input::SelectAll),
         ]),
         Menu::new("Draft").items([
+            MenuItem::action("Tags…", commands::EditTags).disabled(no_draft || in_trash),
+            MenuItem::action("Markdown Preview", commands::Preview),
+            MenuItem::action("Version History…", commands::History).disabled(no_draft || in_trash),
             #[cfg(unix)]
             MenuItem::action("Run Action…", commands::RunAction).disabled(in_trash),
             MenuItem::action(
@@ -76,6 +82,11 @@ fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::action("Delete…", commands::DeleteDraft).disabled(!in_trash),
             MenuItem::action("Empty Trash…", commands::EmptyTrash).disabled(state.trash_is_empty),
+        ]),
+        Menu::new("Workspace").items([
+            MenuItem::action("New Workspace…", commands::NewWorkspace),
+            MenuItem::action("Edit Workspace…", commands::EditWorkspace),
+            MenuItem::action("Delete Workspace…", commands::DeleteWorkspace),
         ]),
         Menu::new("View").items([
             MenuItem::action("Inbox", commands::ShowInbox),

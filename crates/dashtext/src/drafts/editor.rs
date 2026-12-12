@@ -18,9 +18,9 @@ use gpui_kit::Styled as _;
 use gpui_kit::Subscription;
 use gpui_kit::Task;
 use gpui_kit::Window;
+use gpui_kit::component::input::Editor;
+use gpui_kit::component::input::EditorState;
 use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::input::Textarea;
-use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::v_flex;
 
 use crate::commands::EDITOR_CONTEXT;
@@ -37,7 +37,7 @@ const SAVE_DELAY: Duration = Duration::from_millis(400);
 /// editor moves on, so empty drafts never pile up.
 pub struct DraftEditor {
     library: Entity<Library>,
-    input: Entity<TextareaState>,
+    input: Entity<EditorState>,
     /// The library's copy of the open draft; `None` for a new, unsaved draft.
     draft: Option<Draft>,
     /// Whether the text has changes not yet written to the library.
@@ -62,7 +62,12 @@ impl EventEmitter<DraftEditorEvent> for DraftEditor {}
 impl DraftEditor {
     pub fn new(library: Entity<Library>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
-            TextareaState::new(window, cx)
+            EditorState::new(window, cx)
+                .language("markdown")
+                .searchable(false)
+                .auto_close(false)
+                .folding(false)
+                .line_number(false)
                 .soft_wrap(true)
                 .placeholder("Start typing…")
         });
@@ -88,7 +93,6 @@ impl DraftEditor {
     }
 
     /// Include edits still waiting for the autosave timer.
-    #[cfg(unix)]
     pub fn action_text(&self, cx: &gpui_kit::App) -> String {
         self.input.read(cx).value().to_string()
     }
@@ -234,7 +238,7 @@ impl DraftEditor {
 
     fn on_input_event(
         &mut self,
-        _: &Entity<TextareaState>,
+        _: &Entity<EditorState>,
         event: &InputEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -266,6 +270,14 @@ impl DraftEditor {
         });
     }
 
+    pub fn restore(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.stats = TextStats::of(&text);
+        self.input
+            .update(cx, |input, cx| input.set_value(text, window, cx));
+        self.dirty = true;
+        self.save(cx);
+    }
+
     pub fn stats(&self) -> TextStats {
         self.stats
     }
@@ -282,7 +294,7 @@ impl Focusable for DraftEditor {
 }
 
 impl Render for DraftEditor {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Drafts in the trash are kept for reference; restore one to edit it.
         let readonly = self
             .draft
@@ -290,13 +302,20 @@ impl Render for DraftEditor {
             .is_some_and(|draft| draft.folder() == Folder::Trash);
 
         v_flex().key_context(EDITOR_CONTEXT).size_full().child(
-            Textarea::new(&self.input)
+            Editor::new(&self.input)
                 .appearance(false)
                 .readonly(readonly)
                 .h_full()
                 .px_6()
                 .py_4()
-                .text_base(),
+                .text_size(gpui_kit::rems(
+                    match crate::preferences::Preferences::current(cx).font {
+                        1 => 0.875,
+                        2 => 1.125,
+                        3 => 1.25,
+                        _ => 1.0,
+                    },
+                )),
         )
     }
 }

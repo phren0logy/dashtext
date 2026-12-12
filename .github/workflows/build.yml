@@ -69,6 +69,8 @@ jobs:
           mkdir -p "dist/${dist}"
           cp target/release/dashtext README.md LICENSE "dist/${dist}/"
           cp resources/linux/app.dashtext.Dashtext.desktop "dist/${dist}/"
+          cp resources/linux/app.dashtext.Dashtext.svg "dist/${dist}/"
+          cp -R resources "dist/${dist}/"
           tar -C dist -czf "dist/${dist}.tar.gz" "${dist}"
 
       - name: Install minisign

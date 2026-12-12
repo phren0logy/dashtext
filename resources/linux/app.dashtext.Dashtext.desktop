@@ -2,6 +2,7 @@
 Type=Application
 Name=Dashtext
 GenericName=Text Capture
+Icon=app.dashtext.Dashtext
 Comment=Capture text now, decide what to do with it later
 Exec=dashtext
 Terminal=false

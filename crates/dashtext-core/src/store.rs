@@ -27,6 +27,8 @@ pub enum StoreError {
     Sqlite(#[from] rusqlite::Error),
     #[error("draft {0} does not exist")]
     DraftNotFound(DraftId),
+    #[error("draft {0} has different content in the library. No files were imported.")]
+    ImportConflict(DraftId),
     #[error(
         "the library was created by a newer version of Dashtext (schema {found}, supported {supported})"
     )]
@@ -67,6 +69,29 @@ const MIGRATIONS: &[&str] = &[
         value TEXT NOT NULL
     ) STRICT;
     ",
+    // 2: tags and recoverable text revisions. Deleting a draft purges both.
+    "
+    CREATE TABLE draft_tags (
+        draft_id TEXT NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+        tag TEXT NOT NULL,
+        PRIMARY KEY(draft_id, tag)
+    ) STRICT;
+    CREATE INDEX drafts_by_tag ON draft_tags(tag, draft_id);
+    CREATE TABLE revisions (
+        revision INTEGER PRIMARY KEY,
+        draft_id TEXT NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+        modified_at INTEGER NOT NULL,
+        content TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX revisions_by_draft ON revisions(draft_id, revision);
+    CREATE TRIGGER save_revision BEFORE UPDATE OF content ON drafts
+    WHEN OLD.content != NEW.content BEGIN
+        INSERT INTO revisions(draft_id, modified_at, content) VALUES (OLD.id, OLD.modified_at, OLD.content);
+        DELETE FROM revisions WHERE draft_id = OLD.id AND revision <= (
+            SELECT revision FROM revisions WHERE draft_id = OLD.id ORDER BY revision DESC LIMIT 1 OFFSET 100
+        );
+    END;
+    ",
 ];
 
 /// How long to wait for another process's write before failing.
@@ -74,6 +99,31 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 const DRAFT_COLUMNS: &str =
     "id, content, folder, flagged, created_at, modified_at, accessed_at, trashed_at";
+
+const TAGS: &str =
+    "(SELECT json_group_array(tag ORDER BY tag) FROM draft_tags WHERE draft_id = drafts.id)";
+
+/// Normalize a comma-separated tag field, including nested paths.
+#[must_use]
+pub fn parse_tags(input: &str) -> Vec<String> {
+    let mut tags: Vec<_> = input
+        .split(',')
+        .map(|s| {
+            s.trim()
+                .trim_start_matches('#')
+                .split('/')
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join("/")
+                .to_lowercase()
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+    tags.sort();
+    tags.dedup();
+    tags
+}
 
 /// Draft counts for each [`Scope`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -161,11 +211,17 @@ impl Store {
             content: content.to_owned(),
             folder,
             flagged,
+            tags: Vec::new(),
             created_at: now,
             modified_at: now,
             accessed_at: now,
             trashed_at: (folder == Folder::Trash).then_some(now),
         };
+        self.insert(&draft)?;
+        Ok(draft)
+    }
+
+    fn insert(&self, draft: &Draft) -> Result<()> {
         self.conn.execute(
             &format!(
                 "INSERT INTO drafts ({DRAFT_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"
@@ -181,13 +237,42 @@ impl Store {
                 draft.trashed_at.map(Timestamp::as_millis),
             ],
         )?;
-        Ok(draft)
+        Ok(())
+    }
+
+    /// Import as a batch. An edited file with a known ID is a conflict, never an overwrite.
+    pub fn import_drafts(&self, drafts: &[crate::ImportDraft]) -> Result<usize> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut count = 0;
+        for item in drafts {
+            let draft = &item.draft;
+            if let Some(existing) = self.draft(draft.id)? {
+                if existing.content != draft.content {
+                    return Err(StoreError::ImportConflict(draft.id));
+                }
+                continue;
+            }
+            if item.plain
+                && self.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM drafts WHERE content=?1 AND folder!='trash')",
+                    [&draft.content],
+                    |r| r.get::<_, bool>(0),
+                )?
+            {
+                continue;
+            }
+            self.insert(draft)?;
+            self.replace_tags(draft.id, &draft.tags.join(","))?;
+            count += 1;
+        }
+        tx.commit()?;
+        Ok(count)
     }
 
     pub fn draft(&self, id: DraftId) -> Result<Option<Draft>> {
         self.conn
             .query_row(
-                &format!("SELECT {DRAFT_COLUMNS} FROM drafts WHERE id = ?1"),
+                &format!("SELECT {DRAFT_COLUMNS}, {TAGS} FROM drafts WHERE id = ?1"),
                 [id.to_string()],
                 draft_from_row,
             )
@@ -209,7 +294,7 @@ impl Store {
             Scope::Trash => "folder = 'trash'",
         };
         let mut statement = self.conn.prepare(&format!(
-            "SELECT {DRAFT_COLUMNS} FROM drafts WHERE {filter} ORDER BY {}",
+            "SELECT {DRAFT_COLUMNS}, {TAGS} FROM drafts WHERE {filter} ORDER BY {}",
             sort.order_by()
         ))?;
         let rows = statement.query_map([], draft_from_row)?;
@@ -247,6 +332,81 @@ impl Store {
             params![id.to_string(), content, now.as_millis()],
         )?;
         self.existing_draft(id)
+    }
+
+    pub fn set_tags(&self, id: DraftId, input: &str) -> Result<Draft> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.replace_tags(id, input)?;
+        let draft = self.existing_draft(id)?;
+        tx.commit()?;
+        Ok(draft)
+    }
+
+    fn replace_tags(&self, id: DraftId, input: &str) -> Result<()> {
+        let key = id.to_string();
+        self.conn
+            .execute("DELETE FROM draft_tags WHERE draft_id=?1", [&key])?;
+        for tag in parse_tags(input) {
+            self.conn.execute(
+                "INSERT INTO draft_tags(draft_id,tag) VALUES(?1,?2)",
+                params![key, tag],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn create_tagged(
+        &self,
+        content: &str,
+        folder: Folder,
+        flagged: bool,
+        tags: &str,
+    ) -> Result<Draft> {
+        if tags.trim().is_empty() {
+            return self.create_draft(content, folder, flagged);
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let draft = self.create_draft(content, folder, flagged)?;
+        self.replace_tags(draft.id(), tags)?;
+        let result = self.existing_draft(draft.id())?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    pub fn tags(&self) -> Result<Vec<String>> {
+        let mut query = self.conn.prepare("SELECT DISTINCT tag FROM draft_tags JOIN drafts ON id=draft_id WHERE folder != 'trash' ORDER BY tag")?;
+        Ok(query
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn history(&self, id: DraftId) -> Result<Vec<(i64, Timestamp, String)>> {
+        let mut query = self.conn.prepare(
+            "SELECT revision,modified_at, content FROM revisions WHERE draft_id=?1 ORDER BY revision DESC",
+        )?;
+        Ok(query
+            .query_map([id.to_string()], |r| {
+                Ok((r.get(0)?, Timestamp::from_millis(r.get(1)?), r.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn workspaces(&self) -> Result<Vec<Workspace>> {
+        let mut query = self
+            .conn
+            .prepare("SELECT id, name, view FROM workspaces ORDER BY position, created_at")?;
+        query
+            .query_map([], workspace_from_row)?
+            .map(|r| r?)
+            .collect()
+    }
+
+    pub fn delete_workspace(&self, id: WorkspaceId) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM workspaces WHERE id=?1 AND position > 0",
+            [id.to_string()],
+        )?;
+        Ok(())
     }
 
     pub fn set_flagged(&self, id: DraftId, flagged: bool) -> Result<Draft> {
@@ -372,6 +532,7 @@ fn draft_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Draft>> {
     let folder: String = row.get(2)?;
     let content = row.get(1)?;
     let flagged = row.get(3)?;
+    let tags: String = row.get(8)?;
     let created_at = Timestamp::from_millis(row.get(4)?);
     let modified_at = Timestamp::from_millis(row.get(5)?);
     let accessed_at = Timestamp::from_millis(row.get(6)?);
@@ -387,6 +548,7 @@ fn draft_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Draft>> {
                 .parse()
                 .map_err(|error| StoreError::Corrupt(format!("{error}")))?,
             flagged,
+            tags: serde_json::from_str(&tags).map_err(|e| StoreError::Corrupt(e.to_string()))?,
             created_at,
             modified_at,
             accessed_at,
@@ -436,6 +598,85 @@ mod tests {
 
     fn store() -> Store {
         Store::open_in_memory().expect("open in-memory store")
+    }
+
+    #[test]
+    fn upgrades_a_v1_library_without_changing_drafts() {
+        let conn = Connection::open_in_memory().expect("sqlite");
+        conn.execute_batch(MIGRATIONS.first().expect("v1"))
+            .expect("schema");
+        conn.pragma_update(None, "user_version", 1)
+            .expect("version");
+        let id = DraftId::new();
+        conn.execute("INSERT INTO drafts(id,content,created_at,modified_at,accessed_at) VALUES(?1,'legacy',1,2,3)",[id.to_string()]).expect("seed");
+        let store = Store::init(conn).expect("migrate");
+        let draft = store.existing_draft(id).expect("read");
+        assert_eq!(draft.content(), "legacy");
+        assert!(draft.tags().is_empty());
+        assert!(store.history(id).expect("history").is_empty());
+        let tagged = store
+            .set_tags(id, "Work / Billing, #work/billing, HOME, ,/")
+            .expect("tags");
+        assert_eq!(tagged.tags(), ["home", "work/billing"]);
+        assert_eq!(tagged.modified_at(), draft.modified_at());
+        let matches = |filter| crate::SearchQuery::parse(filter).matches_draft(&tagged, "legacy");
+        assert!(matches("tag:WORK legacy -tag:personal"));
+        assert!(!matches("tag:wor"));
+        assert!(!matches("-tag:work"));
+        assert!(store.set_tags(id, "").expect("clear").tags().is_empty());
+    }
+
+    #[test]
+    fn history_is_bounded_reversible_and_purged_with_draft() {
+        let store = store();
+        let id = store
+            .create_tagged("0", Folder::Inbox, false, "a")
+            .expect("create")
+            .id();
+        for n in 0..=102 {
+            store.update_content(id, &n.to_string()).expect("edit");
+        }
+        let history = store.history(id).expect("history");
+        assert_eq!(history.len(), 100);
+        assert_eq!(history.first().expect("newest").2, "101");
+        assert_eq!(history.last().expect("oldest").2, "2");
+        store.update_content(id, "101").expect("restore");
+        assert_eq!(
+            store
+                .history(id)
+                .expect("history")
+                .first()
+                .expect("prior")
+                .2,
+            "102"
+        );
+        store.delete(id).expect("purge");
+        assert!(store.history(id).expect("gone").is_empty());
+        assert!(store.tags().expect("gone").is_empty());
+    }
+
+    #[test]
+    fn saved_filters_are_independent_of_the_default_workspace() {
+        let store = store();
+        let default = store.default_workspace().expect("default");
+        let mut work = Workspace::new("Work");
+        work.set_filter("tag:work -milk");
+        work.set_scope(Scope::All);
+        work.set_sort(Sort {
+            key: SortKey::Created,
+            direction: SortDirection::Ascending,
+        });
+        work.set_hide_previews(true);
+        store.save_workspace(&work).expect("save");
+        work.rename("Clients");
+        store.save_workspace(&work).expect("rename");
+        store.delete_workspace(default.id()).expect("protected");
+        assert_eq!(
+            store.workspaces().expect("read"),
+            [default.clone(), work.clone()]
+        );
+        store.delete_workspace(work.id()).expect("delete");
+        assert_eq!(store.workspaces().expect("read"), [default]);
     }
 
     #[test]

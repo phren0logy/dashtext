@@ -85,7 +85,7 @@ fn open_drafts(scope: Option<Scope>, cx: &mut App) {
             .update(cx, |_, window, cx| {
                 window.activate_window();
                 if let Some(scope) = scope {
-                    view.update(cx, |drafts, cx| drafts.set_scope(scope, window, cx));
+                    view.update(cx, |drafts, cx| drafts.show_scope(scope, window, cx));
                 }
             })
             .is_ok()

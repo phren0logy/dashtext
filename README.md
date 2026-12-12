@@ -19,7 +19,10 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 - **Inbox, Flagged, Archive, All and Trash** — drafts live in one folder at a time; flags work across folders. The trash empties itself after 30 days.
 - **An editor that stays out of the way** — every draft is plain Markdown text. It saves as you type, the first line becomes the title, and empty drafts are discarded instead of piling up.
 - **Search** — words must all match, `"quoted phrases"` match exactly, `-word` excludes.
-- **Keyboard first** — every command has a shortcut, and the shortcuts are listed in the menus.
+- **Tags and workspaces** — tag drafts during capture or later. Save a filter, sort order and list preview preference as a workspace.
+- **Markdown** — write with syntax highlighting and press `Ctrl+P` for a rendered preview.
+- **Version history** — restore any of the last 100 saved text changes. Restoring keeps the newer text in history. Permanently deleting a draft clears its history.
+- **Settings** — choose the editor font size, appearance and how many minutes of inactivity should start a new draft. Set the interval to zero to disable it. An active Omarchy theme takes precedence over the appearance setting.
 - **Command line** — `dashtext capture` opens the capture window in the running app; `dashtext new` adds a draft without opening anything.
 
 ![The quick capture window over the drafts window](assets/quick-capture.png)
@@ -33,12 +36,31 @@ dashtext capture              Open the quick capture window
 dashtext clipboard            Save Wayland clipboard text to Inbox (Linux)
 dashtext clipboard --primary  Save the current Wayland selection instead
 dashtext new "Call Sam"       Add a draft to the inbox
+dashtext new --tags "work/notes, calls" "Call Sam"
+dashtext import ~/Notes
+dashtext export ~/Inbox-export --scope inbox
 echo "from a pipe" | dashtext new --flag
 ```
 
 On Linux, `dashtext clipboard` uses `wl-paste` from `wl-clipboard`. It reads text only when invoked, keeps whitespace and line breaks, and rejects empty or non-text clipboards. Add `--flag` to flag the draft. Like `dashtext new`, it prints the draft ID without opening a window.
 
 A second `dashtext` hands its request to the running instance, so `dashtext capture` opens instantly once the app is running.
+
+### Organize drafts
+
+Separate tags with commas. Search for `tag:work -tag:later` to include `work` and its subtags such as `work/notes`, excluding drafts tagged `later`. Quote the full token for spaces, as in `"tag:next week"`. Use `--tags` with either `new` or `clipboard`.
+
+Press `Ctrl+Alt+N` to save a workspace. Choose a filter and sort by creation, modification or last access. Switch workspaces in the sidebar and edit or delete them from the Workspace menu. The last workspace reopens on launch. Use `dashtext inbox` to return to the unfiltered Inbox.
+
+### Import and export
+
+From the File menu, import a Markdown folder or export the visible drafts into a new timestamped folder. The CLI accepts a single file or a directory for import. For export, supply a new directory and optionally `--scope inbox`, `--scope archive`, `--scope flagged` or `--id UUID`. By default the CLI exports all drafts outside Trash.
+
+Each exported `.md` file contains the original text. Keep the matching `.dashtext.json` file to preserve the draft ID, timestamps, tags, flag and archive status. Identical imports are skipped. A conflicting draft with the same ID stops the entire import. To import an edited copy as a separate draft, copy its Markdown file alone into a new folder and import that folder.
+
+Plain Markdown imports scan subfolders for `.md` and `.markdown` files, skip symlinks, blanks and exact duplicates outside Trash, and use the file modification time. They go to Inbox.
+
+**Before upgrading**, quit Dashtext and back up the entire data directory. Opening an older GPUI library upgrades its schema automatically. Earlier builds cannot read the upgraded library. Markdown exports omit history, workspaces and preferences.
 
 ### Global capture shortcut
 
@@ -53,6 +75,8 @@ Wayland does not let applications grab global shortcuts themselves, so bind one 
 ### Omarchy integration
 
 With Dashtext on your `PATH`, you can enable either or both integrations from the repository root.
+
+After installing the Arch package, replace `resources` with `/usr/share/dashtext` in the Omarchy and shell action examples.
 
 **Keyboard and window rules** (Lua-based Hyprland on Omarchy)
 
@@ -104,6 +128,12 @@ To add an action, put an executable script with a shebang in that directory. On 
 | --- | --- |
 | New draft | `Ctrl+N` |
 | Quick capture | `Ctrl+Shift+N` |
+| Edit tags | `Ctrl+Shift+T` |
+| New workspace | `Ctrl+Alt+N` |
+| Markdown preview | `Ctrl+P` |
+| Version history | `Ctrl+Shift+H` |
+| Import folder / export visible drafts | `Ctrl+Shift+I` / `Ctrl+Shift+E` |
+| Settings | `Ctrl+,` |
 | Search drafts | `Ctrl+F` |
 | Back to the list from the editor | `Esc` |
 | Run action (Linux and macOS) | `Ctrl+Shift+P` |
@@ -129,6 +159,17 @@ macOS uses `~/Library/Application Support/app.dashtext.Dashtext/` and Windows us
 
 ## Installation
 
+On Omarchy or x86-64 Arch Linux, run these commands from this checkout with Rust, Git, `base-devel` and `just` installed.
+
+```bash
+just package-arch
+sudo pacman -U target/arch/dashtext-0.4.0-1-x86_64.pkg.tar.zst
+```
+
+The package includes the desktop entry, icon, examples and optional Omarchy integration. Installing it leaves your keybindings and theme configuration alone.
+
+### Other Linux distributions
+
 Binaries are not published yet. To build from source you need [Rust](https://rustup.rs/) and the native libraries GPUI uses. On Debian or Ubuntu:
 
 ```bash
@@ -140,12 +181,12 @@ sudo apt install build-essential clang cmake pkg-config \
 Then:
 
 ```bash
-git clone https://github.com/joshuadavidthomas/dashtext.git
-cd dashtext
+# From this checkout
 cargo build --release
 install -Dm755 target/release/dashtext ~/.local/bin/dashtext
 install -Dm644 resources/linux/app.dashtext.Dashtext.desktop \
   ~/.local/share/applications/app.dashtext.Dashtext.desktop
+install -Dm644 resources/linux/app.dashtext.Dashtext.svg ~/.local/share/icons/hicolor/scalable/apps/app.dashtext.Dashtext.svg
 ```
 
 The desktop entry includes a *Quick Capture* action, so launchers and docks can open the capture window directly.
@@ -168,13 +209,10 @@ The release profile uses thin LTO with a single codegen unit. On small machines,
 
 Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
-- Tags, and workspaces built on them (saved filters with their own sort)
-- Actions: scriptable steps that send a draft somewhere (the scripting runtime is still undecided — WASM, Lua or JavaScript)
-- Version history for drafts
-- Markdown syntax highlighting and preview
-- Global shortcut via the XDG GlobalShortcuts portal
-- Import and export of Markdown files
-- Sync, and eventually mobile apps
+- Multi-step actions and templates alongside the existing shell actions
+- Global shortcuts via the XDG GlobalShortcuts portal
+- A capture API for external tools
+- Sync and eventually mobile apps
 
 ## Contributing
 

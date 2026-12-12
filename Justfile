@@ -41,3 +41,9 @@ lint *ARGS:
 
 test *ARGS:
     cargo test --workspace --locked --all-features {{ ARGS }}
+
+# Build a local Arch package without installing it or changing desktop settings.
+package-arch:
+    mkdir -p target/arch
+    cp resources/arch/PKGBUILD target/arch/
+    cd target/arch && makepkg --force --clean

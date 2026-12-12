@@ -27,7 +27,9 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::h_flex;
+use gpui_kit::component::input::Input;
 use gpui_kit::component::input::InputEvent;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::notification::Notification;
@@ -48,6 +50,7 @@ const STASH_DELAY: Duration = Duration::from_millis(500);
 pub struct CaptureWindow {
     library: Entity<Library>,
     input: Entity<TextareaState>,
+    tags: Entity<InputState>,
     flagged: bool,
     stash_task: Task<()>,
     focus_handle: FocusHandle,
@@ -70,7 +73,19 @@ impl CaptureWindow {
             input.set_selected_range(end..end, cx);
             input
         });
+        let saved_tags = library.read(cx).setting("capture.tags").unwrap_or_default();
+        let flagged = library.read(cx).setting("capture.flag").as_deref() == Some("1");
+        let tags = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(saved_tags)
+                .placeholder("Tags, comma separated")
+        });
         let subscriptions = vec![
+            cx.subscribe_in(&tags, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.schedule_stash(window, cx);
+                }
+            }),
             cx.subscribe_in(&input, window, |this, _, event, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.schedule_stash(window, cx);
@@ -100,7 +115,8 @@ impl CaptureWindow {
         Self {
             library,
             input,
-            flagged: false,
+            tags,
+            flagged,
             stash_task: Task::ready(()),
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -122,12 +138,15 @@ impl CaptureWindow {
             return;
         }
         let flagged = self.flagged;
+        let tags = self.tags.read(cx).value();
         let result = self.library.update(cx, |library, cx| {
-            library.create(text.trim_end(), flagged, cx)
+            library.create_tagged(text.trim_end(), flagged, &tags, cx)
         });
         match result {
             Ok(_) => {
                 self.flagged = false;
+                self.tags
+                    .update(cx, |input, cx| input.set_value("", window, cx));
                 self.input
                     .update(cx, |input, cx| input.set_value("", window, cx));
                 self.stash(cx);
@@ -160,7 +179,15 @@ impl CaptureWindow {
     fn stash(&mut self, cx: &mut Context<Self>) {
         self.stash_task = Task::ready(());
         let text = self.text(cx);
-        if let Err(error) = self.library.read(cx).set_capture_buffer(&text) {
+        let library = self.library.read(cx);
+        let tags = self.tags.read(cx).value();
+        if let Err(error) = library
+            .set_capture_buffer(&text)
+            .and_then(|()| library.set_setting("capture.tags", &tags))
+            .and_then(|()| {
+                library.set_setting("capture.flag", if self.flagged { "1" } else { "0" })
+            })
+        {
             log::warn!("could not stash capture text: {error:#}");
         }
     }
@@ -233,11 +260,17 @@ impl Render for CaptureWindow {
                                 cx.notify();
                             })),
                     )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&self.tags).small()),
+                    )
                     // No title bar: the empty stretch of the footer moves the window.
                     .child(
                         div()
                             .id("capture-drag-area")
-                            .flex_1()
+                            .w_6()
                             .h_full()
                             .window_control_area(WindowControlArea::Drag)
                             .on_mouse_down(MouseButton::Left, |_, window, _| {
@@ -333,6 +366,43 @@ mod tests {
             "Half a thought",
             "the text is restored"
         );
+    }
+
+    #[gpui_kit::test]
+    fn tags_and_flag_survive_dismissal_and_clear_on_save(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &[]);
+        let (window, view) = open_capture(cx);
+        cx.update_window(window.into(), |_, window, cx| {
+            window.input("Idea", cx);
+            window.press("secondary-shift-l", cx);
+            view.read(cx)
+                .tags
+                .clone()
+                .update(cx, |input, cx| input.set_value("Work/Calls", window, cx));
+            window.press("escape", cx);
+        })
+        .expect("capture");
+        cx.run_until_parked();
+        let (window, view) = open_capture(cx);
+        cx.update_window(window.into(), |_, window, cx| {
+            assert!(view.read(cx).flagged);
+            assert_eq!(view.read(cx).tags.read(cx).value().as_ref(), "Work/Calls");
+            window.press("secondary-enter", cx);
+        })
+        .expect("reopen");
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let drafts = crate::library::Library::global(cx)
+                .read(cx)
+                .drafts(Scope::Flagged, dashtext_core::Sort::default())
+                .expect("drafts");
+            assert_eq!(drafts.first().expect("saved").tags(), ["work/calls"]);
+        });
+        let (_, view) = open_capture(cx);
+        cx.update(|cx| {
+            assert!(!view.read(cx).flagged);
+            assert!(view.read(cx).tags.read(cx).value().is_empty());
+        });
     }
 
     #[gpui_kit::test]

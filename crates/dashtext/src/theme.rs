@@ -5,7 +5,7 @@ use gpui_kit::Window;
 use gpui_kit::component::Theme;
 
 pub fn init(cx: &mut App) {
-    Theme::sync_system_appearance(None, cx);
+    apply_preference(None, cx);
     #[cfg(target_os = "linux")]
     omarchy::init(cx);
 }
@@ -15,7 +15,16 @@ pub fn sync_system_appearance(window: &mut Window, cx: &mut App) {
     if cx.has_global::<omarchy::SystemThemes>() {
         return;
     }
-    Theme::sync_system_appearance(Some(window), cx);
+    apply_preference(Some(window), cx);
+}
+
+fn apply_preference(window: Option<&mut Window>, cx: &mut App) {
+    use gpui_kit::component::ThemeMode;
+    match crate::preferences::Preferences::current(cx).appearance {
+        1 => Theme::change(ThemeMode::Light, window, cx),
+        2 => Theme::change(ThemeMode::Dark, window, cx),
+        _ => Theme::sync_system_appearance(window, cx),
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -110,7 +119,7 @@ mod omarchy {
                     let theme = Theme::global_mut(cx);
                     theme.light_theme = defaults.light;
                     theme.dark_theme = defaults.dark;
-                    Theme::sync_system_appearance(None, cx);
+                    super::apply_preference(None, cx);
                 }
             }
             Err(error) => log::warn!("could not read {}: {error}", path.display()),

@@ -59,6 +59,8 @@ pub struct Workspace {
 pub(crate) struct WorkspaceView {
     scope: Scope,
     sort: Sort,
+    filter: String,
+    hide_previews: bool,
 }
 
 impl Workspace {
@@ -76,7 +78,7 @@ impl Workspace {
     }
 
     #[must_use]
-    pub(crate) fn id(&self) -> WorkspaceId {
+    pub fn id(&self) -> WorkspaceId {
         self.id
     }
 
@@ -97,6 +99,27 @@ impl Workspace {
 
     pub(crate) fn view(&self) -> &WorkspaceView {
         &self.view
+    }
+
+    pub fn set_sort(&mut self, sort: Sort) {
+        self.view.sort = sort;
+    }
+    pub fn rename(&mut self, name: &str) {
+        name.trim().clone_into(&mut self.name);
+    }
+    pub fn set_filter(&mut self, filter: &str) {
+        filter.trim().clone_into(&mut self.view.filter);
+    }
+    #[must_use]
+    pub fn filter(&self) -> &str {
+        &self.view.filter
+    }
+    pub fn set_hide_previews(&mut self, hide: bool) {
+        self.view.hide_previews = hide;
+    }
+    #[must_use]
+    pub fn hide_previews(&self) -> bool {
+        self.view.hide_previews
     }
 
     pub fn set_scope(&mut self, scope: Scope) {

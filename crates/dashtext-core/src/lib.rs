@@ -6,8 +6,8 @@
 mod draft;
 mod query;
 mod store;
+mod transfer;
 mod workspace;
-
 pub use draft::Draft;
 pub use draft::DraftId;
 pub use draft::Folder;
@@ -22,5 +22,9 @@ pub use store::Result;
 pub use store::ScopeCounts;
 pub use store::Store;
 pub use store::StoreError;
+pub use store::parse_tags;
+pub use transfer::ImportDraft;
+pub use transfer::export_markdown;
+pub use transfer::read_markdown;
 pub use workspace::Workspace;
 pub use workspace::WorkspaceId;

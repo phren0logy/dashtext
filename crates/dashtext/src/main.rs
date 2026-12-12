@@ -13,6 +13,7 @@ mod instance;
 mod library;
 mod menus;
 mod paths;
+mod preferences;
 #[cfg(test)]
 mod test_support;
 mod theme;
@@ -82,9 +83,11 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
     application.run(move |cx| {
         gpui_kit::init(cx);
         cx.set_app_identity(app::APP_ID, "Dashtext");
-        theme::init(cx);
+
         commands::bind_keys(cx);
         Library::init(store, cx);
+        preferences::Preferences::load(cx);
+        theme::init(cx);
         app::init(cx);
 
         // Remove the socket on the way out so the next launch starts cleanly.

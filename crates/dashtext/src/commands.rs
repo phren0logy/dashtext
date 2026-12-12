@@ -18,6 +18,15 @@ gpui_kit::actions!(
     [
         /// Quit the application.
         Quit,
+        ImportFolder,
+        ExportView,
+        EditTags,
+        Preview,
+        History,
+        NewWorkspace,
+        EditWorkspace,
+        DeleteWorkspace,
+        Settings,
         /// Close the focused window.
         CloseWindow,
         /// Open the quick capture window.
@@ -70,6 +79,13 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-n", NewDraft, drafts),
         #[cfg(unix)]
         KeyBinding::new("secondary-shift-p", RunAction, drafts),
+        KeyBinding::new("secondary-alt-n", NewWorkspace, drafts),
+        KeyBinding::new("secondary-shift-i", ImportFolder, drafts),
+        KeyBinding::new("secondary-shift-e", ExportView, drafts),
+        KeyBinding::new("secondary-shift-t", EditTags, drafts),
+        KeyBinding::new("secondary-p", Preview, drafts),
+        KeyBinding::new("secondary-shift-h", History, drafts),
+        KeyBinding::new("secondary-,", Settings, drafts),
         KeyBinding::new("secondary-f", FocusSearch, drafts),
         KeyBinding::new("secondary-shift-l", ToggleFlag, drafts),
         KeyBinding::new("secondary-shift-a", ToggleArchive, drafts),

@@ -1,0 +1,31 @@
+# Local checkout build. Run via "just package-arch" from the project root.
+pkgname=dashtext
+pkgver=0.4.0
+pkgrel=1
+pkgdesc='Quick capture and a Markdown inbox for the desktop'
+arch=('x86_64')
+url='https://github.com/joshuadavidthomas/dashtext'
+license=('Apache-2.0')
+depends=('glibc' 'gcc-libs' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'fontconfig' 'vulkan-icd-loader' 'wayland')
+makedepends=('cargo' 'git' 'pkgconf')
+optdepends=('wl-clipboard: Wayland clipboard capture and copy action'
+            'libnotify: clipboard notifications on Omarchy'
+            'xdg-desktop-portal: native folder selection')
+options=('!debug' '!lto' '!buildflags')
+
+build() {
+    cd "$startdir/../.."
+    cargo build --profile release-fast --locked --target-dir target
+}
+
+package() {
+    cd "$startdir/../.."
+    local id=app.dashtext.Dashtext
+    install -Dm755 target/release-fast/dashtext "$pkgdir/usr/bin/dashtext"
+    install -Dm644 "resources/linux/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
+    install -Dm644 "resources/linux/$id.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 -t "$pkgdir/usr/share/$pkgname/omarchy" resources/omarchy/*
+    install -Dm755 -t "$pkgdir/usr/share/$pkgname/actions" resources/actions/*
+}

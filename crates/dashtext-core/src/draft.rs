@@ -127,6 +127,7 @@ pub struct Draft {
     pub(crate) content: String,
     pub(crate) folder: Folder,
     pub(crate) flagged: bool,
+    pub(crate) tags: Vec<String>,
     pub(crate) created_at: Timestamp,
     pub(crate) modified_at: Timestamp,
     pub(crate) accessed_at: Timestamp,
@@ -142,6 +143,20 @@ impl Draft {
     #[must_use]
     pub fn content(&self) -> &str {
         &self.content
+    }
+
+    #[must_use]
+    pub fn tags(&self) -> &[String] {
+        &self.tags
+    }
+
+    #[must_use]
+    pub fn has_tag(&self, tag: &str) -> bool {
+        self.tags.iter().any(|t| {
+            t == tag
+                || t.strip_prefix(tag)
+                    .is_some_and(|suffix| suffix.starts_with('/'))
+        })
     }
 
     #[must_use]

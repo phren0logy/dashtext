@@ -26,6 +26,13 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ### Added
 
+- Tags in Quick Capture, the editor and CLI, with nested tag search and saved workspaces
+- Per-workspace sorting and list previews, Markdown highlighting and rendered preview
+- Draft version history with restore and a 100-revision limit per draft
+- Appearance, font size and inactivity settings
+- Markdown import and export from the File menu and CLI, with metadata sidecars
+- Desktop icon and a local Arch package via `just package-arch`
+
 - Wayland clipboard and primary selection capture with `dashtext clipboard` and an optional Omarchy shortcut
 - Searchable shell actions on Linux and macOS, with daily note and Wayland clipboard examples
 - Optional Omarchy shortcuts, floating quick capture and live theme integration

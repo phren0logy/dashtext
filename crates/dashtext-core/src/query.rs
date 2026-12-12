@@ -63,8 +63,8 @@ pub enum SortDirection {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Sort {
-    pub(crate) key: SortKey,
-    pub(crate) direction: SortDirection,
+    pub key: SortKey,
+    pub direction: SortDirection,
 }
 
 impl Sort {
@@ -106,6 +106,7 @@ impl Sort {
 pub struct SearchQuery {
     include: Vec<String>,
     exclude: Vec<String>,
+    tags: Vec<(String, bool)>,
 }
 
 impl SearchQuery {
@@ -143,7 +144,9 @@ impl SearchQuery {
             if term.is_empty() {
                 continue;
             }
-            if negated {
+            if let Some(tag) = term.strip_prefix("tag:").filter(|tag| !tag.is_empty()) {
+                query.tags.push((tag.to_owned(), negated));
+            } else if negated {
                 query.exclude.push(term);
             } else {
                 query.include.push(term);
@@ -155,7 +158,15 @@ impl SearchQuery {
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.include.is_empty() && self.exclude.is_empty()
+        self.include.is_empty() && self.exclude.is_empty() && self.tags.is_empty()
+    }
+
+    #[must_use]
+    pub fn matches_draft(&self, draft: &Draft, lowercase: &str) -> bool {
+        self.tags
+            .iter()
+            .all(|(tag, negated)| draft.has_tag(tag) != *negated)
+            && self.matches_lowercase(lowercase)
     }
 
     #[cfg(test)]
@@ -210,6 +221,7 @@ mod tests {
         assert_eq!(
             SearchQuery::parse("\"open ended"),
             SearchQuery {
+                tags: vec![],
                 include: vec!["open ended".into()],
                 exclude: vec![],
             }

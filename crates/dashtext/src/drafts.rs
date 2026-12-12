@@ -4,6 +4,8 @@
 mod actions;
 mod editor;
 mod list;
+mod tools;
+mod transfer;
 
 use std::time::Duration;
 
@@ -76,6 +78,8 @@ const STATUS_CLOCK_INTERVAL: Duration = Duration::from_mins(1);
 pub struct DraftsWindow {
     library: Entity<Library>,
     workspace: Workspace,
+    workspaces: Vec<Workspace>,
+    inactive_since: Option<std::time::Instant>,
     list: Entity<ListState<DraftList>>,
     list_view: Entity<DraftListView>,
     editor: Entity<DraftEditor>,
@@ -98,9 +102,25 @@ impl DraftsWindow {
         if let Some(scope) = scope.filter(|scope| *scope != workspace.scope()) {
             select_scope(&library, &mut workspace, scope, cx);
         }
+        let workspaces = library
+            .read(cx)
+            .workspaces()
+            .unwrap_or_else(|_| vec![workspace.clone()]);
+        if scope.is_none()
+            && let Some(active) = library.read(cx).setting("workspace")
+            && let Some(view) = workspaces.iter().find(|v| v.id().to_string() == active)
+        {
+            workspace = view.clone();
+        } else if scope.is_some()
+            && let Err(error) = library
+                .read(cx)
+                .set_setting("workspace", &workspace.id().to_string())
+        {
+            log::warn!("Couldn’t remember workspace: {error}");
+        }
         let drafts = load_drafts(&library, &workspace, cx);
         let list = cx.new(|cx| {
-            ListState::new(DraftList::new(workspace.scope(), drafts), window, cx).searchable(true)
+            ListState::new(DraftList::new(&workspace, drafts), window, cx).searchable(true)
         });
         let list_view = cx.new(|_| DraftListView::new(list.clone()));
         let editor = cx.new(|cx| DraftEditor::new(library.clone(), window, cx));
@@ -114,6 +134,19 @@ impl DraftsWindow {
             cx.subscribe_in(&list, window, Self::on_list_event),
             cx.subscribe_in(&editor, window, |this, _, event, window, cx| match event {
                 DraftEditorEvent::Created(id) => this.select_in_list(*id, window, cx),
+            }),
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.inactive_since = Some(std::time::Instant::now());
+                } else if let Some(start) = this.inactive_since.take() {
+                    let minutes = crate::preferences::Preferences::current(cx).away_minutes;
+                    if minutes > 0
+                        && start.elapsed() >= Duration::from_secs(u64::from(minutes) * 60)
+                        && !window.has_active_dialog(cx)
+                    {
+                        this.start_new_draft(window, cx);
+                    }
+                }
             }),
             cx.observe_window_appearance(window, |_, window, cx| {
                 crate::theme::sync_system_appearance(window, cx);
@@ -141,6 +174,8 @@ impl DraftsWindow {
         let mut this = Self {
             library,
             workspace,
+            workspaces,
+            inactive_since: None,
             list,
             list_view,
             editor,
@@ -188,10 +223,10 @@ impl DraftsWindow {
     /// Re-reads the whole scope. Used when many drafts may have changed.
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let drafts = load_drafts(&self.library, &self.workspace, cx);
-        let scope = self.scope();
+        let workspace = self.workspace.clone();
         self.editor
             .update(cx, |editor, cx| editor.refresh(window, cx));
-        self.update_list(window, cx, |list| list.set_drafts(scope, drafts));
+        self.update_list(window, cx, |list| list.set_drafts(&workspace, drafts));
     }
 
     /// Patches the list for one saved draft; this runs after every autosave,
@@ -230,12 +265,28 @@ impl DraftsWindow {
         cx.notify();
     }
 
-    pub(crate) fn set_scope(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn show_scope(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(default) = self.workspaces.first().cloned()
+            && (self.workspace.id() != default.id() || self.list.read(cx).delegate().has_query())
+        {
+            self.switch_workspace(default, window, cx);
+        }
+        self.set_scope(scope, window, cx);
+    }
+
+    fn set_scope(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
         if scope == self.scope() {
             return;
         }
         self.editor.update(cx, DraftEditor::save);
         select_scope(&self.library, &mut self.workspace, scope, cx);
+        if let Some(view) = self
+            .workspaces
+            .iter_mut()
+            .find(|v| v.id() == self.workspace.id())
+        {
+            view.set_scope(scope);
+        }
         self.reload(window, cx);
         self.open_first(window, cx);
     }
@@ -277,8 +328,8 @@ impl DraftsWindow {
     /// The New Draft command: new drafts land in the inbox, so show it when
     /// the current view could not list the draft, then put the cursor in it.
     fn start_new_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.scope(), Scope::Archive | Scope::Trash) {
-            self.set_scope(Scope::Inbox, window, cx);
+        if self.list.read(cx).delegate().has_query() || self.scope() != Scope::Inbox {
+            self.show_scope(Scope::Inbox, window, cx);
         }
         self.new_draft(window, cx);
         self.editor.focus_handle(cx).focus(window, cx);
@@ -564,10 +615,8 @@ impl DraftsWindow {
             .w_56()
             // Room for the traffic lights, level with the pane headers.
             .when(cfg!(target_os = "macos"), |this| this.header(div().h_9()))
-            .child(
-                SidebarGroup::new(self.workspace.name().to_owned())
-                    .child(SidebarMenu::new().children(items)),
-            )
+            .child(SidebarGroup::new("Library").child(SidebarMenu::new().children(items)))
+            .child(self.workspace_menu(cx))
             .footer(
                 SidebarFooter::new().child(
                     Button::new("quick-capture")
@@ -602,7 +651,7 @@ impl DraftsWindow {
 
     fn render_list_pane(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let scope = self.scope();
-        let count = self.library.read(cx).counts().get(scope);
+        let count = self.list.read(cx).delegate().len();
 
         v_flex()
             .size_full()
@@ -693,6 +742,21 @@ impl DraftsWindow {
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
                     .children(location),
+            )
+            .child(
+                Button::new("tags")
+                    .ghost()
+                    .small()
+                    .label("Tags")
+                    .disabled(!exists || in_trash)
+                    .on_click(|_, w, c| w.dispatch_action(commands::EditTags.boxed_clone(), c)),
+            )
+            .child(
+                Button::new("preview")
+                    .ghost()
+                    .small()
+                    .label("Preview")
+                    .on_click(|_, w, c| w.dispatch_action(commands::Preview.boxed_clone(), c)),
             )
             .map(|this| {
                 if in_trash {
@@ -825,10 +889,8 @@ impl Focusable for DraftsWindow {
     }
 }
 
-impl Render for DraftsWindow {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let list_width = window.rem_size() * 22.;
-
+impl DraftsWindow {
+    fn command_root(&self, cx: &mut Context<Self>) -> Div {
         let root = v_flex().key_context(DRAFTS_CONTEXT);
         #[cfg(unix)]
         let root = root.on_action(cx.listener(|this, _: &commands::RunAction, window, cx| {
@@ -844,6 +906,31 @@ impl Render for DraftsWindow {
         root.track_focus(&self.focus_handle)
             .size_full()
             .text_color(cx.theme().foreground)
+            .on_action(
+                cx.listener(|this, _: &commands::ImportFolder, w, c| this.import_folder(w, c)),
+            )
+            .on_action(cx.listener(|this, _: &commands::ExportView, w, c| this.export_view(w, c)))
+            .on_action(cx.listener(|this, _: &commands::EditTags, w, c| this.edit_tags(w, c)))
+            .on_action(cx.listener(|this, _: &commands::Preview, w, c| this.preview(w, c)))
+            .on_action(cx.listener(|this, _: &commands::History, w, c| this.history(w, c)))
+            .on_action(cx.listener(|this, _: &commands::NewWorkspace, w, c| {
+                this.edit_workspace(true, w, c);
+            }))
+            .on_action(cx.listener(|this, _: &commands::EditWorkspace, w, c| {
+                this.edit_workspace(false, w, c);
+            }))
+            .on_action(cx.listener(|this, _: &commands::DeleteWorkspace, w, c| {
+                this.delete_workspace(w, c);
+            }))
+            .on_action(cx.listener(|_, _: &commands::Settings, w, c| Self::settings(w, c)))
+    }
+}
+
+impl Render for DraftsWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let list_width = window.rem_size() * 22.;
+
+        self.command_root(cx)
             .on_action(cx.listener(|this, _: &commands::NewDraft, window, cx| {
                 this.start_new_draft(window, cx);
             }))
@@ -1155,6 +1242,41 @@ mod tests {
         type_keys(cx, window, &["secondary-shift-backspace"]);
 
         assert_eq!(test_support::contents(cx, Scope::Trash), [""]);
+    }
+
+    #[gpui_kit::test]
+    fn saved_filter_tracks_changes_and_the_inbox_command_clears_it(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &["First", "Second"]);
+        let (window, drafts) = open_drafts(cx);
+        cx.update_window(window.into(), |_, window, cx| {
+            drafts.update(cx, |this, cx| {
+                let mut view = dashtext_core::Workspace::new("Work");
+                view.set_filter("tag:work");
+                this.library.read(cx).save_workspace(&view).expect("save");
+                this.workspaces.push(view.clone());
+                this.switch_workspace(view, window, cx);
+                this.library
+                    .update(cx, |lib, cx| {
+                        lib.create_tagged("Third", false, "Work/Notes", cx)
+                    })
+                    .expect("create");
+            });
+        })
+        .expect("window");
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|cx| drafts.read(cx).list.read(cx).delegate().len()),
+            1
+        );
+        cx.update_window(window.into(), |_, window, cx| {
+            drafts.update(cx, |this, cx| this.show_scope(Scope::Inbox, window, cx));
+        })
+        .expect("window");
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|cx| drafts.read(cx).list.read(cx).delegate().len()),
+            3
+        );
     }
 
     #[gpui_kit::test]
