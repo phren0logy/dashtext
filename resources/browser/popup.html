@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Dashtext Capture</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header><strong>Dashtext</strong><span>Quick Capture</span></header>
+  <details id="settings">
+    <summary id="connection">Connect to Dashtext</summary>
+    <p>Start the capture service. Create a browser token in File → Capture API and paste it here.</p>
+    <form id="connect">
+      <label for="token">Local API token</label>
+      <input type="password" id="token" autocomplete="off" spellcheck="false" placeholder="dt_…" required>
+      <div class="row">
+        <button type="button" id="forget" hidden>Forget</button>
+        <button type="submit" class="primary">Save token</button>
+      </div>
+    </form>
+  </details>
+  <form id="capture">
+    <fieldset id="fields" disabled>
+      <label for="content">Draft</label>
+      <textarea id="content" rows="7" placeholder="Start typing…"></textarea>
+      <label for="source">Source URL <span>· optional</span></label>
+      <input type="url" id="source" spellcheck="false" placeholder="https://…">
+      <div class="row">
+        <input type="text" id="tags" placeholder="Tags, comma separated" aria-label="Tags">
+        <label><input type="checkbox" id="flag"> Flag</label>
+      </div>
+      <div class="row">
+        <button type="button" id="reset" hidden>Discard retry</button>
+        <button type="submit" class="primary" id="save">Save to Inbox</button>
+      </div>
+    </fieldset>
+  </form>
+  <div id="status" role="status" aria-live="polite">Reading the active tab…</div>
+</body>
+</html>

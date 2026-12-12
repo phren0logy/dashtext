@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Send to Dashtext
+Comment=Save each selected text file as a new draft
+Icon=app.dashtext.Dashtext
+TryExec=dashtext-share
+Exec=dashtext-share --notify -- %F
+MimeType=text/plain;text/markdown;
+NoDisplay=true
+Terminal=false
+Categories=Utility;
+StartupNotify=false

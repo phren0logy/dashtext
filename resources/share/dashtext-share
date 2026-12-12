@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# The desktop entry always passes -- before paths. Never parse a name as a flag.
+set -euo pipefail
+umask 077
+
+usage() {
+    cat <<'HELP'
+Usage: dashtext-share [--flag] [--tags LIST] [--tee] [--notify] [--] [FILE ...]
+
+Send UTF-8 text to the Dashtext inbox, one draft per file.
+With no files, read standard input. Print the saved IDs, one per line.
+  --tee      Also pass stdin through unchanged instead of printing an ID
+  --notify   Use desktop notifications instead of printing IDs
+  --flag     Flag each new draft
+  --tags     Apply comma-separated tags to every draft
+HELP
+}
+
+notify=false
+passthrough=false
+options=(new --verbatim)
+while (($#)); do
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        --notify) notify=true ;;
+        --tee) passthrough=true ;;
+        --flag) options+=(--flag) ;;
+        --tags)
+            if (($# < 2)); then usage >&2; exit 2; fi
+            options+=("--tags=$2")
+            shift ;;
+        --) shift; break ;;
+        -*) usage >&2; exit 2 ;;
+        *) break ;;
+    esac
+    shift
+done
+
+message() {
+    if "$notify" && command -v notify-send >/dev/null; then
+        notify-send --app-name=Dashtext --icon=app.dashtext.Dashtext Dashtext "$1" || :
+    fi
+    printf '%s\n' "$1" >&2
+}
+
+fail() { message "$1"; exit 1; }
+
+if "$passthrough" && (($#)); then fail '--tee expects standard input only.'; fi
+if ((!$#)) && [[ -t 0 ]]; then usage >&2; exit 2; fi
+command -v dashtext >/dev/null || fail 'Dashtext is missing from PATH.'
+for path in "$@"; do
+    if [[ ! -f $path || ! -r $path ]]; then fail 'Select readable, regular text files.'; fi
+done
+
+saved=0
+capture() {
+    local id
+    if ! id=$(dashtext "${options[@]}"); then
+        fail "Capture failed. Already saved $saved drafts. Check for empty or invalid UTF-8 text."
+    fi
+    ((saved+=1))
+    if ! "$notify" && ! "$passthrough"; then printf '%s\n' "$id"; fi
+}
+
+if (($#)); then
+    for path in "$@"; do capture <"$path"; done
+elif "$passthrough"; then
+    # Wait for both consumers, preserve the exact bytes, and propagate failure.
+    spool=$(mktemp "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/dashtext-share.XXXXXXXX")
+    trap 'rm -f -- "$spool"' EXIT
+    trap 'exit 130' INT TERM HUP
+    tee -- "$spool"
+    capture <"$spool"
+else
+    capture
+fi
+
+if "$notify"; then
+    if ((saved == 1)); then message 'Saved to Inbox.'; else message "Saved $saved drafts to Inbox."; fi
+fi

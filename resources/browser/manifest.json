@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Dashtext Capture",
+  "version": "0.5.0",
+  "description": "Capture a page or selected text to your local Dashtext inbox.",
+  "action": {
+    "default_title": "Capture to Dashtext",
+    "default_popup": "popup.html"
+  },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; object-src 'none'; connect-src http://127.0.0.1:38471"
+  },
+  "incognito": "not_allowed",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "capture@dashtext.app",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {"required": ["none"]}
+    }
+  }
+}
