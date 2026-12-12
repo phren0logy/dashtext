@@ -14,9 +14,14 @@ use gpui_kit::component::text::TextView;
 
 use super::*;
 
-type Choice = Entity<SelectState<SearchableVec<&'static str>>>;
+pub(super) type Choice = Entity<SelectState<SearchableVec<&'static str>>>;
 
-fn choice(items: Vec<&'static str>, index: usize, window: &mut Window, cx: &mut App) -> Choice {
+pub(super) fn choice(
+    items: Vec<&'static str>,
+    index: usize,
+    window: &mut Window,
+    cx: &mut App,
+) -> Choice {
     cx.new(|cx| {
         SelectState::new(
             SearchableVec::new(items),
@@ -26,7 +31,7 @@ fn choice(items: Vec<&'static str>, index: usize, window: &mut Window, cx: &mut 
         )
     })
 }
-fn selected(choice: &Choice, cx: &App) -> usize {
+pub(super) fn selected(choice: &Choice, cx: &App) -> usize {
     choice.read(cx).selected_index(cx).map_or(0, |ix| ix.row)
 }
 pub(super) fn field(

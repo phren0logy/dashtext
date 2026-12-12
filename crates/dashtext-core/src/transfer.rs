@@ -28,7 +28,7 @@ struct Metadata {
     source_url: Option<String>,
 }
 
-fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn write(path: &Path, bytes: &[u8], created: &mut Vec<std::path::PathBuf>) -> io::Result<()> {
     let mut opts = fs::OpenOptions::new();
     #[cfg(unix)]
     {
@@ -36,13 +36,37 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         opts.mode(0o600);
     }
     let mut file = opts.create_new(true).write(true).open(path)?;
+    created.push(path.to_owned());
     file.write_all(bytes)?;
     file.sync_all()
 }
 
 /// Create a new export directory. Refuse to overwrite any previous export.
 pub fn export_markdown(dir: &Path, drafts: &[Draft]) -> io::Result<()> {
-    fs::create_dir(dir)?;
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder.create(dir)?;
+    let mut created = Vec::new();
+    let result = write_export(dir, drafts, &mut created);
+    if result.is_err() {
+        for file in created {
+            _ = fs::remove_file(file);
+        }
+        // Never recursively remove files we didn't create.
+        _ = fs::remove_dir(dir);
+    }
+    result
+}
+
+fn write_export(
+    dir: &Path,
+    drafts: &[Draft],
+    created: &mut Vec<std::path::PathBuf>,
+) -> io::Result<()> {
     for draft in drafts {
         let path = dir.join(format!("{}.md", draft.id));
         let metadata = Metadata {
@@ -55,10 +79,11 @@ pub fn export_markdown(dir: &Path, drafts: &[Draft]) -> io::Result<()> {
             source: draft.source.clone(),
             source_url: draft.source_url.clone(),
         };
-        write(&path, draft.content.as_bytes())?;
+        write(&path, draft.content.as_bytes(), created)?;
         write(
             &path.with_extension("dashtext.json"),
             &serde_json::to_vec_pretty(&metadata)?,
+            created,
         )?;
     }
     Ok(())
@@ -180,5 +205,68 @@ mod tests {
                 .is_err()
         );
         assert_eq!(other.counts().expect("counts").get(Scope::All), 2);
+    }
+
+    #[test]
+    fn preview_and_keep_both_are_repeatable_and_leave_local_versions_alone() {
+        use crate::ConflictPolicy;
+        let dir = tempfile::tempdir().expect("temp");
+        let path = dir.path().join("export");
+        let store = Store::open(&dir.path().join("library.db")).expect("store");
+        let original = store
+            .create_tagged("Original", Folder::Archive, true, "work")
+            .expect("original");
+        export_markdown(&path, std::slice::from_ref(&original)).expect("export");
+        fs::write(path.join(format!("{}.md", original.id())), "Edited").expect("edit");
+        fs::write(path.join("new.md"), "New").expect("new");
+        fs::write(path.join("same.md"), "New").expect("duplicate");
+        let files = read_markdown(&path).expect("read");
+        let preview = store.preview_import(&files).expect("preview");
+        assert_eq!(preview.conflicts, [original.id()]);
+        assert_eq!((preview.new, preview.duplicates), (1, 1));
+        assert_eq!(store.counts().expect("counts").get(Scope::All), 1);
+        assert_eq!(
+            store
+                .import_with_policy(&files, ConflictPolicy::Skip)
+                .expect("skip"),
+            1
+        );
+        assert_eq!(
+            store
+                .import_with_policy(&files, ConflictPolicy::KeepBoth)
+                .expect("keep"),
+            1
+        );
+        assert_eq!(
+            store
+                .import_with_policy(&files, ConflictPolicy::KeepBoth)
+                .expect("retry"),
+            0
+        );
+        assert_eq!(store.draft(original.id()).expect("read"), Some(original));
+        let all = store.drafts(Scope::Archive, Sort::default()).expect("read");
+        assert!(
+            all.iter()
+                .any(|d| d.content() == "Edited" && d.has_tag("work") && d.is_flagged())
+        );
+    }
+
+    #[test]
+    fn export_failure_removes_only_its_new_files() {
+        let dir = tempfile::tempdir().expect("temp");
+        let path = dir.path().join("export");
+        let store = Store::open(&dir.path().join("library.db")).expect("store");
+        let draft = store
+            .create_draft("test", Folder::Inbox, false)
+            .expect("draft");
+        assert!(export_markdown(&path, &[draft.clone(), draft]).is_err());
+        assert!(!path.exists());
+        fs::create_dir(&path).expect("folder");
+        fs::write(path.join("user.md"), "existing").expect("file");
+        assert!(export_markdown(&path, &[]).is_err());
+        assert_eq!(
+            fs::read_to_string(path.join("user.md")).expect("read"),
+            "existing"
+        );
     }
 }

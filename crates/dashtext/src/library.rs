@@ -116,12 +116,20 @@ impl Library {
         Ok(self.store.save_workspace(workspace)?)
     }
 
+    pub fn preview_import(
+        &self,
+        drafts: &[dashtext_core::ImportDraft],
+    ) -> anyhow::Result<dashtext_core::ImportPreview> {
+        Ok(self.store.preview_import(drafts)?)
+    }
+
     pub fn import(
         &mut self,
         drafts: &[dashtext_core::ImportDraft],
+        policy: dashtext_core::ConflictPolicy,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<usize> {
-        let count = self.store.import_drafts(drafts)?;
+        let count = self.store.import_with_policy(drafts, policy)?;
         if count > 0 {
             self.reload(cx);
         }

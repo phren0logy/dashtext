@@ -31,6 +31,7 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ### Added
 
+- Markdown import preview and batch conflict handling in the desktop and CLI
 - Verified online SQLite backups and recovery to new files, with automatic migrations on a copy
 - Opt-in local capture API with named clients, source filters, duplicate protection and an optional Arch user service
 - Dry-run previews, per-draft action logs and reviewed retries

@@ -56,7 +56,9 @@ Press `Ctrl+Alt+N` to save a workspace. Choose a filter and sort by creation, mo
 
 From the File menu, import a Markdown folder or export the visible drafts into a new timestamped folder. The CLI accepts a single file or a directory for import. For export, supply a new directory and optionally `--scope inbox`, `--scope archive`, `--scope flagged` or `--id UUID`. By default the CLI exports all drafts outside Trash.
 
-Each exported `.md` file contains the original text. Keep the matching `.dashtext.json` file to preserve the draft ID, timestamps, tags, flag and archive status. Identical imports are skipped. A conflicting draft with the same ID stops the entire import. To import an edited copy as a separate draft, copy its Markdown file alone into a new folder and import that folder.
+Each exported `.md` file contains the original text. Keep the matching `.dashtext.json` file to preserve the draft ID, timestamps, tags, flag and archive status. The desktop previews the batch before writing. When an imported file has a known ID with different text, you can skip conflicts or keep both copies. Keeping both assigns the incoming copy a fresh ID and preserves its tags, timestamps, flag and archive status. Existing drafts stay unchanged. Repeating the import skips copies whose text is already present outside Trash.
+
+The CLI stops the entire batch on an unresolved conflict by default. Use `dashtext import <folder> --preview` for counts and conflicting IDs, then `--conflicts skip` or `--conflicts keep-both` to resolve the batch.
 
 Plain Markdown imports scan subfolders for `.md` and `.markdown` files, skip symlinks, blanks and exact duplicates outside Trash, and use the file modification time. They go to Inbox.
 

@@ -1,12 +1,14 @@
 mod backup;
 mod capture;
+mod import;
 mod ingestion;
-
 use std::path::Path;
 use std::time::Duration;
 use std::time::Instant;
 
 pub use backup::LibraryReport;
+pub use import::ConflictPolicy;
+pub use import::ImportPreview;
 pub use ingestion::CaptureClient;
 pub use ingestion::CaptureEvent;
 pub use ingestion::Receipt;
@@ -336,35 +338,6 @@ impl Store {
             ],
         )?;
         Ok(())
-    }
-
-    /// Import as a batch. An edited file with a known ID is a conflict, never an overwrite.
-    pub fn import_drafts(&self, drafts: &[crate::ImportDraft]) -> Result<usize> {
-        let tx = self.conn.unchecked_transaction()?;
-        let mut count = 0;
-        for item in drafts {
-            let draft = &item.draft;
-            if let Some(existing) = self.draft(draft.id)? {
-                if existing.content != draft.content {
-                    return Err(StoreError::ImportConflict(draft.id));
-                }
-                continue;
-            }
-            if item.plain
-                && self.conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM drafts WHERE content=?1 AND folder!='trash')",
-                    [&draft.content],
-                    |r| r.get::<_, bool>(0),
-                )?
-            {
-                continue;
-            }
-            self.insert(draft)?;
-            self.replace_tags(draft.id, &draft.tags.join(","))?;
-            count += 1;
-        }
-        tx.commit()?;
-        Ok(count)
     }
 
     pub fn draft(&self, id: DraftId) -> Result<Option<Draft>> {

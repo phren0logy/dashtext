@@ -66,7 +66,15 @@ enum Command {
         tags: String,
     },
     /// Import a Markdown file or folder, recursively.
-    Import { path: std::path::PathBuf },
+    Import {
+        path: std::path::PathBuf,
+        /// Show counts and conflicting IDs without saving drafts.
+        #[arg(long)]
+        preview: bool,
+        /// How to handle an edited copy of a known draft.
+        #[arg(long,default_value="abort",value_parser=["abort","skip","keep-both"])]
+        conflicts: String,
+    },
     /// Export non-trashed drafts to a new Markdown directory.
     Export {
         path: std::path::PathBuf,
@@ -138,10 +146,29 @@ impl Cli {
                 save_draft(paths, &content, flag, &tags)?;
                 Ok(Invocation::Done)
             }
-            Command::Import { path } => {
+            Command::Import {
+                path,
+                preview,
+                conflicts,
+            } => {
+                use dashtext_core::ConflictPolicy;
                 let drafts = dashtext_core::read_markdown(&path)
                     .with_context(|| format!("could not read {}", path.display()))?;
-                let count = Store::open(&paths.library())?.import_drafts(&drafts)?;
+                let store = Store::open(&paths.library())?;
+                if preview {
+                    let summary = store.preview_import(&drafts)?;
+                    println!("{summary}");
+                    for id in summary.conflicts {
+                        println!("Conflict {id}");
+                    }
+                    return Ok(Invocation::Done);
+                }
+                let policy = match conflicts.as_str() {
+                    "skip" => ConflictPolicy::Skip,
+                    "keep-both" => ConflictPolicy::KeepBoth,
+                    _ => ConflictPolicy::Abort,
+                };
+                let count = store.import_with_policy(&drafts, policy)?;
                 if count > 0 {
                     instance::notify(paths, Request::Reload);
                 }
