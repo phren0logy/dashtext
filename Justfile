@@ -60,3 +60,8 @@ release-arch:
 # Exercise unpacked extensions in disposable Chromium and Firefox profiles.
 test-browser:
     uv run --with python-xlib==0.33 python tools/test-browser.py
+
+# Render installed Omarchy themes in both windows on isolated Wayland.
+[positional-arguments]
+test-themes binary="target/release-fast/dashtext":
+    DASHTEXT_TEST_THEMES=1 timeout -k 5s 180s tools/test-wayland "$1"

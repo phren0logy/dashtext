@@ -339,6 +339,7 @@ impl Render for CaptureWindow {
             .child(
                 div().flex_1().min_h_0().child(
                     Textarea::new(&self.input)
+                        .font_family(cx.theme().mono_font_family.clone())
                         .appearance(false)
                         .h_full()
                         .px_4()

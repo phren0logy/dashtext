@@ -32,16 +32,20 @@ mod omarchy {
     use std::fs;
     use std::io::ErrorKind;
     use std::path::Path;
+    use std::process::Command;
     use std::rc::Rc;
+    use std::time::Duration;
 
     use anyhow::Context as _;
     use anyhow::ensure;
     use directories::BaseDirs;
     use gpui_kit::App;
     use gpui_kit::Global;
+    use gpui_kit::SharedString;
     use gpui_kit::component::Theme;
     use gpui_kit::component::ThemeConfig;
     use gpui_kit::component::highlighter::HighlightTheme;
+    use gpui_kit::component::try_parse_color;
     use notify::Event;
     use notify::RecursiveMode;
     use notify::Watcher as _;
@@ -51,6 +55,7 @@ mod omarchy {
     pub(super) struct SystemThemes {
         light: Rc<ThemeConfig>,
         dark: Rc<ThemeConfig>,
+        mono: SharedString,
     }
 
     impl Global for SystemThemes {}
@@ -63,35 +68,60 @@ mod omarchy {
             return;
         }
         let path = current.join("theme/dashtext.json");
-        if let Err(error) = watch(&current, &path, cx) {
+        if let Err(error) = watch(
+            &current,
+            &path,
+            &dirs.home_dir().join(".config/fontconfig"),
+            cx,
+        ) {
             log::warn!("could not watch Omarchy theme: {error}");
         }
         reload(&path, cx);
     }
 
-    fn watch(current: &Path, path: &Path, cx: &mut App) -> notify::Result<()> {
+    fn watch(current: &Path, path: &Path, fonts: &Path, cx: &mut App) -> notify::Result<()> {
         // Omarchy builds next-theme/ and moves it to theme/. A watch on
         // theme/ itself would disappear on the very first switch.
-        let theme = current.join("theme");
+        let targets = [
+            current.join("theme"),
+            current.join("theme.generation"),
+            path.to_owned(),
+            fonts.join("fonts.conf"),
+        ];
         let (sender, changes) = async_channel::bounded(1);
-        let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
-            match event {
-                Ok(event)
-                    if (event.kind.is_create() || event.kind.is_modify())
-                        && event.paths.first() == Some(&theme) =>
-                {
-                    // A pending notification already reads the latest palette.
-                    _ = sender.try_send(());
+        let mut watcher = notify::RecommendedWatcher::new(
+            move |event: notify::Result<Event>| {
+                match event {
+                    Ok(event)
+                        if (event.kind.is_create()
+                            || event.kind.is_modify()
+                            || event.kind.is_remove())
+                            && event.paths.iter().any(|p| targets.contains(p)) =>
+                    {
+                        // A pending notification already reads the latest palette.
+                        _ = sender.try_send(());
+                    }
+                    Ok(_) => {}
+                    Err(error) => log::warn!("Omarchy theme watcher: {error}"),
                 }
-                Ok(_) => {}
-                Err(error) => log::warn!("Omarchy theme watcher: {error}"),
-            }
-        })?;
-        watcher.watch(current, RecursiveMode::NonRecursive)?;
+            },
+            notify::Config::default().with_follow_symlinks(false),
+        )?;
+        watcher.watch(current, RecursiveMode::Recursive)?;
+        if fonts.is_dir()
+            && let Err(error) = watcher.watch(fonts, RecursiveMode::NonRecursive)
+        {
+            log::warn!("could not watch Omarchy fonts: {error}");
+        }
         let path = path.to_owned();
         cx.spawn(async move |cx| {
             let _watcher = watcher;
             while changes.recv().await.is_ok() {
+                // Collapse the remove, rename and generation marker into one refresh.
+                cx.background_executor()
+                    .timer(Duration::from_millis(80))
+                    .await;
+                _ = changes.try_recv();
                 cx.update(|cx| reload(&path, cx));
             }
         })
@@ -99,17 +129,35 @@ mod omarchy {
         Ok(())
     }
 
+    // Omarchy's font command resolves the first fontconfig monospace alias.
+    // GPUI requires an installed family, even when fallbacks are configured.
+    fn monospace(cx: &App) -> Option<SharedString> {
+        let output = Command::new("fc-match")
+            .args(["monospace", "-f", "%{family}"])
+            .output()
+            .ok()?;
+        let names = String::from_utf8(output.stdout).ok()?;
+        let installed = cx.text_system().all_font_names();
+        names
+            .split(',')
+            .map(str::trim)
+            .find(|name| installed.iter().any(|item| item == name))
+            .map(SharedString::from)
+    }
+
     fn reload(path: &Path, cx: &mut App) {
         match fs::read(path) {
             Ok(bytes) => match parse(&bytes) {
-                Ok(config) => {
+                Ok(mut config) => {
                     if !cx.has_global::<SystemThemes>() {
                         let theme = Theme::global(cx);
                         cx.set_global(SystemThemes {
                             light: Rc::clone(&theme.light_theme),
                             dark: Rc::clone(&theme.dark_theme),
+                            mono: theme.mono_font_family.clone(),
                         });
                     }
+                    config.mono_font_family = monospace(cx);
                     Theme::update(cx, |theme| theme.apply_config(&Rc::new(config)));
                 }
                 Err(error) => log::warn!("invalid {}: {error}", path.display()),
@@ -120,6 +168,7 @@ mod omarchy {
                     let theme = Theme::global_mut(cx);
                     theme.light_theme = defaults.light;
                     theme.dark_theme = defaults.dark;
+                    theme.mono_font_family = defaults.mono;
                     super::apply_preference(None, cx);
                 }
             }
@@ -154,7 +203,47 @@ mod omarchy {
             HighlightTheme::default_light()
         };
         let mut highlight = base.style.clone();
-        highlight.syntax.title = Some(serde_json::from_value(serde_json::json!({
+        let color = |key: &str| {
+            colors
+                .get(key)
+                .and_then(|v| v.as_str())
+                .and_then(|v| try_parse_color(v).ok())
+        };
+        highlight.editor_background = color("background");
+        highlight.editor_foreground = color("foreground");
+        highlight.editor_gutter_background = color("background");
+        highlight.editor_active_line = color("muted.background");
+        highlight.editor_line_number = color("muted.foreground");
+        highlight.editor_active_line_number = color("primary.background");
+        highlight.editor_invisible = color("input.border");
+        let syntax = &mut highlight.syntax;
+        macro_rules! tint {
+            ($key:literal, $($field:ident),+) => {
+                if let Some(value) = colors.get($key) {
+                    $(syntax.$field = Some(serde_json::from_value(serde_json::json!({"color": value}))?);)+
+                }
+            };
+        }
+        tint!(
+            "primary.background",
+            link_text,
+            punctuation_list_marker,
+            function
+        );
+        tint!("base.cyan", link_uri, type_, constructor);
+        tint!("base.green", text_code_span, text_literal, string);
+        tint!("base.magenta", keyword, tag, boolean);
+        tint!("base.yellow", number, constant, attribute);
+        tint!(
+            "muted.foreground",
+            comment,
+            comment_doc,
+            punctuation,
+            punctuation_bracket,
+            punctuation_delimiter
+        );
+        tint!("foreground", variable, property, operator);
+        syntax.title = Some(serde_json::from_value(serde_json::json!({
             "color": colors["primary.background"], "font_weight": 700
         }))?);
         Ok(ThemeConfig {
@@ -189,6 +278,34 @@ mod omarchy {
             assert!(parse(palette("unknown").as_bytes()).is_err());
             let invalid = palette("light").replacen("#123456", "{{ background }}", 1);
             assert!(parse(invalid.as_bytes()).is_err());
+        }
+
+        #[test]
+        fn uses_the_palette_in_the_editor_and_window_chrome() {
+            let rendered = include_str!("../../../resources/omarchy/dashtext.json.tpl")
+                .replace("{{ selection }}", "#283950")
+                .replace("{{ green }}", "#88ce88")
+                .replace("{{ accent }}", "#5088ee")
+                .replace("{{ mode }}", "dark");
+            let mut json: serde_json::Value = serde_json::from_str(&rendered).expect("template");
+            for color in json["colors"].as_object_mut().expect("colors").values_mut() {
+                if color.as_str().is_some_and(|s| s.starts_with("{{")) {
+                    *color = "#122333".into();
+                }
+            }
+            let theme = parse(json.to_string().as_bytes()).expect("palette");
+            let style = theme.highlight.expect("syntax");
+            assert_eq!(style.editor_background, try_parse_color("#122333").ok());
+            for (name, hex) in [("link_text", "#5088ee"), ("text.code.span", "#88ce88")] {
+                assert_eq!(
+                    style.syntax.style(name).and_then(|s| s.color),
+                    try_parse_color(hex).ok()
+                );
+            }
+            assert_eq!(theme.colors.selection.as_deref(), Some("#283950"));
+            assert_eq!(theme.colors.sidebar_accent, theme.colors.selection);
+            assert_eq!(theme.colors.list_active, theme.colors.selection);
+            assert_eq!(theme.colors.title_bar, theme.colors.status_bar);
         }
 
         #[gpui_kit::test]

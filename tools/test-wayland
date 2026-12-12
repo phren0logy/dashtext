@@ -74,6 +74,14 @@ launch() {
 
 "$bin" new --tags garden "Saturday"
 "$bin" new "Sunday"
+if [[ ${DASHTEXT_TEST_THEMES:-} == 1 ]]; then
+    mkdir -p "$HOME/.local/state/omarchy/current"
+    launch
+    timeout 8 "$bin" capture
+    sleep .8
+    DASHTEXT_TEST_HOME="$sandbox" python3 tools/test-theme.py
+    exit
+fi
 launch
 swaymsg output '*' resolution 640x480 >/dev/null
 sleep .5

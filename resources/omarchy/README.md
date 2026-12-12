@@ -49,3 +49,11 @@ Click the Inbox count to open the Inbox, right-click to capture, or middle-click
 Setup adds a marked require line to ~/.config/hypr/hyprland.lua, creates ~/.config/hypr/dashtext.lua and ~/.config/omarchy/themed/dashtext.json.tpl, and stores checksums under ~/.local/state/dashtext/omarchy.json. It backs up edited desktop configurations beside the originals with a .dashtext-….bak suffix, reloads Hyprland, checks for errors and refreshes the theme. If validation fails, it rolls back its changes.
 
 Removal deletes only the managed entries and files. It leaves backups, other settings, drafts and action files alone. Keep edits to personal bindings in a separate Lua file. If a managed file is edited, setup and removal stop so you can save your edits first. A manual installation can stay manual. To switch to managed setup, move your manual Lua and template files outside the configuration tree and remove the matching require line first.
+
+## Live themes
+
+Run `dashtext omarchy setup` again after upgrading to refresh the managed template. Dashtext reads the generated palette at `~/.local/state/omarchy/current/theme/dashtext.json`. Omarchy controls the window chrome, sidebar, list selection, buttons, text selection, Markdown highlighting and Quick Capture. The monospace editor and Quick Capture follow the font selected by `omarchy font set`. The editor’s other typefaces remain available in Settings.
+
+An invalid palette keeps the last working theme. Removing the palette restores the saved appearance preference. The browser popup uses the browser’s system colors and has no access to desktop configuration files.
+
+To test locally, run `just build --profile release-fast --locked` and `just test-themes`. This uses the headless Wayland test dependencies plus grim, Python 3 and Omarchy’s installed theme renderer. It renders each stock theme in a temporary home, switches themes with both windows open and checks the background pixels in each window.
