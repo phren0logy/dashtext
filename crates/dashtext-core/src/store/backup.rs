@@ -1,0 +1,223 @@
+//! Use SQLite's online backup API to include committed WAL changes. Migrate,
+//! sanitize and verify the copy before publishing a single self-contained file.
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+
+use rusqlite::Connection;
+use rusqlite::OpenFlags;
+use rusqlite::backup::Backup;
+use tempfile::NamedTempFile;
+
+use super::BUSY_TIMEOUT;
+use super::DRAFT_COLUMNS;
+use super::Result;
+use super::Store;
+use super::StoreError;
+use super::TAGS;
+use super::count_at;
+use super::draft_from_row;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct LibraryReport {
+    pub drafts: usize,
+    pub revisions: usize,
+    pub workspaces: usize,
+}
+
+impl std::fmt::Display for LibraryReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} drafts including Trash, {} revisions, {} workspaces",
+            self.drafts, self.revisions, self.workspaces
+        )
+    }
+}
+
+fn copy(source: &Path, destination: &Path) -> Result<Store> {
+    let input = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    input.busy_timeout(BUSY_TIMEOUT)?;
+    let version: i64 = input.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version < 1 {
+        return Err(StoreError::Corrupt(
+            "not a versioned Dashtext library".into(),
+        ));
+    }
+    let mut output = Connection::open(destination)?;
+    output.pragma_update(None, "trusted_schema", "OFF")?;
+    Backup::new(&input, &mut output)?.run_to_completion(256, Duration::from_millis(1), None)?;
+    output.pragma_update(None, "journal_mode", "DELETE")?;
+    Store::init(output)
+}
+
+impl Store {
+    /// Check the source and test migrations without changing the original file.
+    pub fn verify_library(source: &Path) -> Result<LibraryReport> {
+        let temporary = NamedTempFile::new()?;
+        let store = copy(source, temporary.path())?;
+        store.validate()
+    }
+
+    /// Copy into a new file, never replacing another library or an existing backup.
+    /// Restoring uses this same path to avoid ever reactivating revoked clients.
+    pub fn backup_library(source: &Path, destination: &Path) -> Result<LibraryReport> {
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let mut name = destination.as_os_str().to_owned();
+            name.push(suffix);
+            if fs::symlink_metadata(&name).is_ok() {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "choose a new path without existing database files",
+                )
+                .into());
+            }
+        }
+        let parent = destination
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let temp = NamedTempFile::new_in(parent)?;
+        let store = copy(source, temp.path())?;
+        let report = store.validate()?;
+        store.conn.pragma_update(None, "secure_delete", "ON")?;
+        store.conn.execute("DELETE FROM capture_clients", [])?;
+        store.conn.execute_batch("VACUUM")?;
+        if store.validate()? != report {
+            return Err(StoreError::Corrupt(
+                "unexpected change while preparing backup".into(),
+            ));
+        }
+        drop(store);
+        temp.as_file().sync_all()?;
+        temp.persist_noclobber(destination)
+            .map_err(io::Error::from)?;
+        #[cfg(unix)]
+        fs::File::open(parent)?.sync_all()?;
+        Ok(report)
+    }
+
+    fn validate(&self) -> Result<LibraryReport> {
+        let status: String = self
+            .conn
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        if status != "ok" {
+            return Err(StoreError::Corrupt(status));
+        }
+        if self.conn.prepare("PRAGMA foreign_key_check")?.exists([])? {
+            return Err(StoreError::Corrupt("broken library references".into()));
+        }
+        let mut drafts = 0;
+        let mut query = self
+            .conn
+            .prepare(&format!("SELECT {DRAFT_COLUMNS}, {TAGS} FROM drafts"))?;
+        for row in query.query_map([], draft_from_row)? {
+            row??;
+            drafts += 1;
+        }
+        let revisions = self
+            .conn
+            .query_row("SELECT count(*) FROM revisions", [], |r| count_at(r, 0))?;
+        let workspaces = self.workspaces()?.len();
+        if self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspaces WHERE NOT json_valid(view))",
+            [],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Err(StoreError::Corrupt("invalid workspace JSON".into()));
+        }
+        Ok(LibraryReport {
+            drafts,
+            revisions,
+            workspaces,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Folder;
+    use crate::store::MIGRATIONS;
+
+    #[test]
+    fn live_backup_preserves_history_and_settings_but_never_reinstates_access() {
+        let dir = tempfile::tempdir().expect("dir");
+        let src = dir.path().join("live.db");
+        let dst = dir.path().join("backup.db");
+        let store = Store::open(&src).expect("open");
+        let draft = store
+            .create_tagged("first", Folder::Archive, true, "work")
+            .expect("draft");
+        store.update_content(draft.id(), "edited").expect("edit");
+        store.add_client("client", &[9; 32]).expect("client");
+        store.default_workspace().expect("workspace");
+        store
+            .set_setting("capture.buffer", "unsaved")
+            .expect("stash");
+        let report = Store::backup_library(&src, &dst).expect("backup");
+        assert_eq!(
+            report,
+            LibraryReport {
+                drafts: 1,
+                revisions: 1,
+                workspaces: 1
+            }
+        );
+        assert_eq!(Store::verify_library(&dst).expect("verify"), report);
+        assert!(Store::backup_library(&src, &dst).is_err());
+        assert!(store.recognizes_client(&[9; 32]).expect("source client"));
+        store.delete(draft.id()).expect("delete");
+        let restored = Store::open(&dst).expect("restore");
+        let copy = restored.existing_draft(draft.id()).expect("draft");
+        assert_eq!(copy.content(), "edited");
+        assert!(copy.has_tag("work") && copy.is_flagged());
+        assert_eq!(restored.history(copy.id()).expect("history").len(), 1);
+        assert_eq!(
+            restored
+                .setting("capture.buffer")
+                .expect("stash")
+                .as_deref(),
+            Some("unsaved")
+        );
+        assert!(restored.capture_clients().expect("clients").is_empty());
+    }
+
+    #[test]
+    fn invalid_or_missing_input_never_creates_a_backup() {
+        let dir = tempfile::tempdir().expect("dir");
+        let src = dir.path().join("missing.db");
+        let dst = dir.path().join("backup.db");
+        assert!(Store::backup_library(&src, &dst).is_err());
+        assert!(!src.exists());
+        fs::write(&src, b"not a database").expect("fixture");
+        assert!(Store::backup_library(&src, &dst).is_err());
+        assert!(!dst.exists());
+        assert_eq!(fs::read(&src).expect("read"), b"not a database");
+    }
+
+    #[test]
+    fn upgrading_a_legacy_backup_does_not_upgrade_the_source() {
+        let dir = tempfile::tempdir().expect("dir");
+        let src = dir.path().join("v1.db");
+        let dst = dir.path().join("upgraded.db");
+        let db = Connection::open(&src).expect("open");
+        db.execute_batch(MIGRATIONS.first().expect("first"))
+            .expect("schema");
+        db.pragma_update(None, "user_version", 1).expect("version");
+        Store::backup_library(&src, &dst).expect("backup");
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+                .expect("unchanged"),
+            1
+        );
+        assert!(
+            Store::open(&dst)
+                .expect("new")
+                .capture_clients()
+                .expect("migrated")
+                .is_empty()
+        );
+    }
+}

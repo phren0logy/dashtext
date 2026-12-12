@@ -62,6 +62,20 @@ Plain Markdown imports scan subfolders for `.md` and `.markdown` files, skip sym
 
 **Before upgrading**, quit Dashtext and back up the entire data directory. Opening an older GPUI library upgrades its schema automatically. Earlier builds cannot read the upgraded library. Markdown exports omit history, workspaces and preferences.
 
+### Back up and recover a library
+
+**File → Back Up Library…** saves a verified SQLite snapshot to a new timestamped file. You can keep working while it runs. The snapshot includes committed edits, Trash, versions, tags, settings, workspaces, action logs and stashed Quick Capture text. Keep the file private. Scripts and action definitions live separately in your configuration folder. Backups omit API clients and request receipts to prevent an old restore from granting access again.
+
+```bash
+dashtext backup ~/Documents/notes-backup.db
+dashtext verify ~/Documents/notes-backup.db
+dashtext restore ~/Documents/notes-backup.db --to ~/Documents/recovered.db
+```
+
+Without a filename, `dashtext verify` checks a temporary copy of the current library. It tests schema upgrades and checks database integrity, relationships and saved views. Use only trusted Dashtext libraries. Older GPUI files are upgraded on the copy.
+
+For full recovery, quit Dashtext and stop the capture service if it is running. Preserve the existing data directory by moving it aside. Run `dashtext restore ~/Documents/notes-backup.db` without `--to` to recover into the standard location. Restore refuses to overwrite existing library files. Recreate API clients as needed.
+
 ### Capture from other apps
 
 Dashtext has an optional **write-only local API**. The desktop works independently and starts no listener. Open **File → Capture API…** to create a named token, see activity or revoke access. The secret appears once. Anyone with it can add drafts while the service is running. Keep it out of documents, scripts and action files that you share.

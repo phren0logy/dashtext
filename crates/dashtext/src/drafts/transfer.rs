@@ -3,6 +3,45 @@ use gpui_kit::PathPromptOptions;
 use super::*;
 
 impl DraftsWindow {
+    pub(super) fn backup(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, DraftEditor::save);
+        if self.editor.read(cx).error().is_some() {
+            window.push_notification(
+                Notification::error("Save your draft before backing up."),
+                cx,
+            );
+            return;
+        }
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Save a library backup here".into()),
+        });
+        window
+            .spawn(cx, async move |cx| {
+                let result: anyhow::Result<_> = async {
+                    let Some(dir) = paths.await??.and_then(|mut paths| paths.pop()) else {
+                        return Ok(None);
+                    };
+                    let name = chrono::Local::now()
+                        .format("Dashtext-%Y%m%d-%H%M%S.db")
+                        .to_string();
+                    let target = dir.join(&name);
+                    let source = crate::paths::Paths::resolve()?.library();
+                    let report = cx
+                        .background_spawn(async move {
+                            dashtext_core::Store::backup_library(&source, &target)
+                        })
+                        .await?;
+                    Ok(Some(format!("Saved {name} with {report}")))
+                }
+                .await;
+                _ = cx.update(|window, cx| finish(result, window, cx));
+            })
+            .detach();
+    }
+
     pub(super) fn import_folder(&self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: false,
@@ -77,7 +116,7 @@ fn finish(result: anyhow::Result<Option<String>>, window: &mut Window, cx: &mut 
         Ok(Some(message)) => window.push_notification(Notification::success(message), cx),
         Ok(None) => {}
         Err(error) => window.push_notification(
-            Notification::error(format!("Markdown transfer failed ({error})")),
+            Notification::error(format!("File operation failed ({error})")),
             cx,
         ),
     }

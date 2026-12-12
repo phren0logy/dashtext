@@ -928,6 +928,7 @@ impl DraftsWindow {
             .on_action(
                 cx.listener(|this, _: &commands::ImportFolder, w, c| this.import_folder(w, c)),
             )
+            .on_action(cx.listener(|this, _: &commands::BackupLibrary, w, c| this.backup(w, c)))
             .on_action(cx.listener(|this, _: &commands::ExportView, w, c| this.export_view(w, c)))
             .on_action(cx.listener(|this, _: &commands::EditTags, w, c| this.edit_tags(w, c)))
             .on_action(cx.listener(|this, _: &commands::Preview, w, c| this.preview(w, c)))

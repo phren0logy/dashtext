@@ -21,6 +21,7 @@ pub use query::SortKey;
 pub use store::ActionRun;
 pub use store::CaptureClient;
 pub use store::CaptureEvent;
+pub use store::LibraryReport;
 pub use store::Receipt;
 pub use store::Result;
 pub use store::ScopeCounts;

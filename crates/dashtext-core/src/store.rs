@@ -1,9 +1,11 @@
+mod backup;
 mod ingestion;
 
 use std::path::Path;
 use std::time::Duration;
 use std::time::Instant;
 
+pub use backup::LibraryReport;
 pub use ingestion::CaptureClient;
 pub use ingestion::CaptureEvent;
 pub use ingestion::Receipt;
@@ -29,6 +31,8 @@ pub type Result<T, E = StoreError> = std::result::Result<T, E>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
     #[error("draft {0} does not exist")]

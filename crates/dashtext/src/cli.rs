@@ -25,6 +25,17 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Save a verified SQLite snapshot, including history, Trash and settings.
+    Backup { file: std::path::PathBuf },
+    /// Check a snapshot or the current library on an isolated copy.
+    Verify { file: Option<std::path::PathBuf> },
+    /// Recover a trusted snapshot to a new library file. Never overwrite.
+    Restore {
+        file: std::path::PathBuf,
+        /// Defaults to the active library location if it does not exist.
+        #[arg(long)]
+        to: Option<std::path::PathBuf>,
+    },
     /// Manage the opt-in local capture API.
     #[command(subcommand)]
     Api(crate::api::Command),
@@ -88,6 +99,23 @@ pub enum Invocation {
 impl Cli {
     pub fn run(self, paths: &Paths) -> anyhow::Result<Invocation> {
         match self.command.unwrap_or(Command::Open) {
+            Command::Backup { file } => {
+                let report = Store::backup_library(&paths.library(), &file)?;
+                println!("Saved {report} to {}", file.display());
+                Ok(Invocation::Done)
+            }
+            Command::Verify { file } => {
+                let source = file.unwrap_or_else(|| paths.library());
+                let report = Store::verify_library(&source)?;
+                println!("Verified {report} in {}", source.display());
+                Ok(Invocation::Done)
+            }
+            Command::Restore { file, to } => {
+                let destination = to.unwrap_or_else(|| paths.library());
+                let report = Store::backup_library(&file, &destination)?;
+                println!("Restored {report} to {}", destination.display());
+                Ok(Invocation::Done)
+            }
             Command::Api(command) => {
                 command.execute(paths)?;
                 Ok(Invocation::Done)

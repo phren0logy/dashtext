@@ -18,6 +18,7 @@ gpui_kit::actions!(
     [
         /// Quit the application.
         Quit,
+        BackupLibrary,
         ImportFolder,
         ExportView,
         EditTags,
