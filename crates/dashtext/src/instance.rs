@@ -15,6 +15,7 @@ use std::str::FromStr;
 pub enum Request {
     /// Show the drafts window.
     Open,
+    Draft(dashtext_core::DraftId),
     /// Show the inbox even if the drafts window is in another scope.
     Inbox,
     /// Show the quick capture window.
@@ -26,6 +27,7 @@ pub enum Request {
 impl fmt::Display for Request {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::Draft(id) => return write!(f, "draft {id}"),
             Self::Open => "open",
             Self::Inbox => "inbox",
             Self::Capture => "capture",
@@ -43,6 +45,11 @@ impl FromStr for Request {
             "inbox" => Ok(Self::Inbox),
             "capture" => Ok(Self::Capture),
             "reload" => Ok(Self::Reload),
+            line if line.starts_with("draft ") => line
+                .trim_start_matches("draft ")
+                .parse()
+                .map(Self::Draft)
+                .map_err(|_error| "invalid draft ID".to_owned()),
             other => Err(format!("unknown request `{other}`")),
         }
     }
@@ -316,6 +323,7 @@ mod tests {
             Request::Inbox,
             Request::Capture,
             Request::Reload,
+            Request::Draft(dashtext_core::DraftId::default()),
         ] {
             assert_eq!(request.to_string().parse(), Ok(request));
         }

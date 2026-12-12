@@ -2,6 +2,7 @@ mod backup;
 mod capture;
 mod import;
 mod ingestion;
+mod organize;
 use std::path::Path;
 use std::time::Duration;
 use std::time::Instant;
@@ -13,6 +14,7 @@ pub use ingestion::CaptureClient;
 pub use ingestion::CaptureEvent;
 pub use ingestion::Receipt;
 pub use ingestion::Submission;
+pub use organize::Batch;
 use rusqlite::Connection;
 use rusqlite::ErrorCode;
 use rusqlite::OptionalExtension as _;
@@ -34,6 +36,8 @@ pub type Result<T, E = StoreError> = std::result::Result<T, E>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    #[error("{0}")]
+    InvalidOperation(&'static str),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]

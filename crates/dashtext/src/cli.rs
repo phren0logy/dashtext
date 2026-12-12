@@ -44,7 +44,40 @@ enum Command {
     #[command(subcommand)]
     Actions(crate::automation::Management),
     /// Open the drafts window (the default).
-    Open,
+    Open {
+        #[arg(value_parser=parse_id)]
+        id: Option<dashtext_core::DraftId>,
+    },
+    /// List non-trashed drafts, most recently accessed first.
+    List {
+        #[arg(long)]
+        json: bool,
+        #[arg(long, conflicts_with = "json")]
+        inbox_count: bool,
+    },
+    /// Open today's local daily note, creating it once.
+    Daily,
+    /// Add text before or after an existing draft.
+    Append {
+        id: dashtext_core::DraftId,
+        #[arg(long)]
+        prepend: bool,
+        text: Vec<String>,
+    },
+    /// Run a verified backup and prune older automatic snapshots.
+    Snapshot {
+        #[arg(long,default_value="14",value_parser=clap::value_parser!(u16).range(1..=365))]
+        keep: u16,
+    },
+    #[cfg(target_os = "linux")]
+    /// Configure or run optional desktop integration.
+    Omarchy {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        args: Vec<String>,
+    },
+    #[cfg(target_os = "linux")]
+    /// Check Omarchy desktop integration.
+    Doctor,
     /// Open the drafts window and switch to the inbox.
     Inbox,
     /// Open the quick capture window.
@@ -86,6 +119,9 @@ enum Command {
     },
     /// Add a draft to the inbox without opening a window.
     New {
+        /// Preserve all trailing whitespace from stdin.
+        #[arg(long)]
+        verbatim: bool,
         /// The draft's text. Read from standard input when omitted.
         text: Vec<String>,
         /// Flag the new draft.
@@ -106,7 +142,7 @@ pub enum Invocation {
 
 impl Cli {
     pub fn run(self, paths: &Paths) -> anyhow::Result<Invocation> {
-        match self.command.unwrap_or(Command::Open) {
+        match self.command.unwrap_or(Command::Open { id: None }) {
             Command::Backup { file } => {
                 let report = Store::backup_library(&paths.library(), &file)?;
                 println!("Saved {report} to {}", file.display());
@@ -133,7 +169,28 @@ impl Cli {
                 command.execute(&Paths::actions()?)?;
                 Ok(Invocation::Done)
             }
-            Command::Open => Ok(Invocation::Gui(Request::Open)),
+            Command::Open { id } => Ok(Invocation::Gui(id.map_or(Request::Open, Request::Draft))),
+            Command::List { json, inbox_count } => list(paths, json, inbox_count),
+            Command::Snapshot { keep } => {
+                crate::snapshots::run(paths, keep)?;
+                Ok(Invocation::Done)
+            }
+            Command::Daily => {
+                let draft = Store::open(&paths.library())?
+                    .daily(&chrono::Local::now().format("%Y-%m-%d").to_string())?;
+                Ok(Invocation::Gui(Request::Draft(draft.id())))
+            }
+            Command::Append { id, prepend, text } => {
+                let content = read_input(&text, true)?;
+                Store::open(&paths.library())?.extend_draft(id, &content, prepend)?;
+                instance::notify(paths, Request::Reload);
+                println!("{id}");
+                Ok(Invocation::Done)
+            }
+            #[cfg(target_os = "linux")]
+            Command::Omarchy { args } => integration(&args),
+            #[cfg(target_os = "linux")]
+            Command::Doctor => integration(&[String::from("doctor")]),
             Command::Inbox => Ok(Invocation::Gui(Request::Inbox)),
             Command::Capture => Ok(Invocation::Gui(Request::Capture)),
             #[cfg(target_os = "linux")]
@@ -150,31 +207,7 @@ impl Cli {
                 path,
                 preview,
                 conflicts,
-            } => {
-                use dashtext_core::ConflictPolicy;
-                let drafts = dashtext_core::read_markdown(&path)
-                    .with_context(|| format!("could not read {}", path.display()))?;
-                let store = Store::open(&paths.library())?;
-                if preview {
-                    let summary = store.preview_import(&drafts)?;
-                    println!("{summary}");
-                    for id in summary.conflicts {
-                        println!("Conflict {id}");
-                    }
-                    return Ok(Invocation::Done);
-                }
-                let policy = match conflicts.as_str() {
-                    "skip" => ConflictPolicy::Skip,
-                    "keep-both" => ConflictPolicy::KeepBoth,
-                    _ => ConflictPolicy::Abort,
-                };
-                let count = store.import_with_policy(&drafts, policy)?;
-                if count > 0 {
-                    instance::notify(paths, Request::Reload);
-                }
-                println!("Imported {count} of {} drafts", drafts.len());
-                Ok(Invocation::Done)
-            }
+            } => import(paths, &path, preview, &conflicts),
             Command::Export { path, scope, id } => {
                 use dashtext_core::Scope;
                 let scope = match scope.as_str() {
@@ -196,15 +229,51 @@ impl Cli {
                 println!("Exported {} drafts", drafts.len());
                 Ok(Invocation::Done)
             }
-            Command::New { text, flag, tags } => {
-                new_draft(paths, &text, flag, &tags)?;
+            Command::New {
+                text,
+                flag,
+                tags,
+                verbatim,
+            } => {
+                save_draft(paths, &read_input(&text, verbatim)?, flag, &tags)?;
                 Ok(Invocation::Done)
             }
         }
     }
 }
 
-fn new_draft(paths: &Paths, text: &[String], flag: bool, tags: &str) -> anyhow::Result<()> {
+fn import(
+    paths: &Paths,
+    path: &std::path::Path,
+    preview: bool,
+    conflicts: &str,
+) -> anyhow::Result<Invocation> {
+    use dashtext_core::ConflictPolicy;
+    let drafts = dashtext_core::read_markdown(path)
+        .with_context(|| format!("could not read {}", path.display()))?;
+    let store = Store::open(&paths.library())?;
+    if preview {
+        let summary = store.preview_import(&drafts)?;
+        println!("{summary}");
+        for id in summary.conflicts {
+            println!("Conflict {id}");
+        }
+        return Ok(Invocation::Done);
+    }
+    let policy = match conflicts {
+        "skip" => ConflictPolicy::Skip,
+        "keep-both" => ConflictPolicy::KeepBoth,
+        _ => ConflictPolicy::Abort,
+    };
+    let count = store.import_with_policy(&drafts, policy)?;
+    if count > 0 {
+        instance::notify(paths, Request::Reload);
+    }
+    println!("Imported {count} of {} drafts", drafts.len());
+    Ok(Invocation::Done)
+}
+
+fn read_input(text: &[String], verbatim: bool) -> anyhow::Result<String> {
     let content = if text.is_empty() {
         let mut stdin = std::io::stdin();
         if stdin.is_terminal() {
@@ -214,12 +283,16 @@ fn new_draft(paths: &Paths, text: &[String], flag: bool, tags: &str) -> anyhow::
         stdin
             .read_to_string(&mut content)
             .context("could not read standard input")?;
-        content.trim_end().to_owned()
+        if verbatim {
+            content
+        } else {
+            content.trim_end().to_owned()
+        }
     } else {
         text.join(" ")
     };
 
-    save_draft(paths, &content, flag, tags)
+    Ok(content)
 }
 
 #[cfg(target_os = "linux")]
@@ -250,6 +323,85 @@ fn save_draft(paths: &Paths, content: &str, flag: bool, tags: &str) -> anyhow::R
     // Let a running instance show the new draft; nothing to do otherwise.
     instance::notify(paths, Request::Reload);
     Ok(())
+}
+
+fn parse_id(value: &str) -> Result<dashtext_core::DraftId, String> {
+    value
+        .strip_prefix("dashtext://open/")
+        .unwrap_or(value)
+        .parse::<dashtext_core::DraftId>()
+        .map_err(|e| e.to_string())
+}
+
+fn list(paths: &Paths, json: bool, inbox_count: bool) -> anyhow::Result<Invocation> {
+    use dashtext_core::Scope;
+    use dashtext_core::Sort;
+    use dashtext_core::SortKey;
+    let store = Store::open(&paths.library())?;
+    if inbox_count {
+        println!("{}", store.counts()?.get(Scope::Inbox));
+        return Ok(Invocation::Done);
+    }
+    let pins = store.pins()?;
+    let mut rows = store.drafts(
+        Scope::All,
+        Sort {
+            key: SortKey::Accessed,
+            ..Sort::default()
+        },
+    )?;
+    rows.sort_by_key(|d| !pins.contains(&d.id()));
+    if json {
+        let output: Vec<_> = rows
+            .iter()
+            .map(|d| {
+                serde_json::json!({
+                    "id": d.id().to_string(),
+                    "title": d.title(),
+                    "folder": if d.folder() == Folder::Inbox { "inbox" } else { "archive" },
+                    "tags": d.tags(),
+                    "flagged": d.is_flagged(),
+                    "modified_at": d.modified_at().as_millis(),
+                    "pinned": pins.contains(&d.id())
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string(&output)?);
+    } else {
+        for draft in rows {
+            println!(
+                "{}\t{}",
+                draft.id(),
+                draft.title().replace(char::is_control, " ")
+            );
+        }
+    }
+    Ok(Invocation::Done)
+}
+
+#[cfg(target_os = "linux")]
+fn integration(args: &[String]) -> anyhow::Result<Invocation> {
+    let exe = std::env::current_exe()?;
+    let installed = exe
+        .parent()
+        .and_then(std::path::Path::parent)
+        .context("missing prefix")?
+        .join("share/dashtext/omarchy/integration.py");
+    let path = if installed.is_file() {
+        installed
+    } else {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../resources/omarchy/integration.py")
+    };
+    let status = std::process::Command::new("python3")
+        .arg("-I")
+        .arg(path)
+        .args(args)
+        .env("DASHTEXT_BIN", exe)
+        .status()
+        .context("Omarchy tools need Python 3")?;
+    anyhow::ensure!(status.success(), "desktop integration exited with {status}");
+    Ok(Invocation::Done)
 }
 
 #[cfg(test)]

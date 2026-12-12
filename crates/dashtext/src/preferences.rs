@@ -11,6 +11,8 @@ use crate::library::Library;
 pub struct Preferences {
     pub appearance: usize,
     pub font: usize,
+    pub typeface: usize,
+    pub spacing: usize,
     pub away_minutes: u32,
 }
 

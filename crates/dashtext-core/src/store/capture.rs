@@ -27,13 +27,18 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         let draft = self.create_draft(content, Folder::Inbox, flagged)?;
         self.replace_tags(draft.id, tags)?;
-        tx.execute(
-            "DELETE FROM settings WHERE key IN ('capture.buffer','capture.tags','capture.flag')",
-            [],
-        )?;
+        self.clear_capture()?;
         let saved = self.existing_draft(draft.id)?;
         tx.commit()?;
         Ok(saved)
+    }
+
+    pub(super) fn clear_capture(&self) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM settings WHERE key IN ('capture.buffer','capture.tags','capture.flag')",
+            [],
+        )?;
+        Ok(())
     }
 
     /// An erased note leaves the inbox, but its last nonblank version stays

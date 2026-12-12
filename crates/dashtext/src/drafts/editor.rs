@@ -1,3 +1,6 @@
+#[path = "writing.rs"]
+mod writing;
+
 use std::time::Duration;
 
 use dashtext_core::Draft;
@@ -10,7 +13,6 @@ use gpui_kit::Entity;
 use gpui_kit::EventEmitter;
 use gpui_kit::FocusHandle;
 use gpui_kit::Focusable;
-use gpui_kit::InteractiveElement as _;
 use gpui_kit::IntoElement;
 use gpui_kit::ParentElement as _;
 use gpui_kit::Render;
@@ -19,12 +21,15 @@ use gpui_kit::Styled as _;
 use gpui_kit::Subscription;
 use gpui_kit::Task;
 use gpui_kit::Window;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::h_flex;
 use gpui_kit::component::input::Editor;
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::text::TextView;
+use gpui_kit::div;
+use gpui_kit::prelude::FluentBuilder as _;
 
-use crate::commands::EDITOR_CONTEXT;
 use crate::library::Library;
 
 /// How long typing must pause before the draft is written to the library.
@@ -46,6 +51,8 @@ pub struct DraftEditor {
     saved_text: SharedString,
     /// Ignores the change event produced by loading text programmatically.
     loading: bool,
+    focused_writing: bool,
+    preview: bool,
     save_task: Task<()>,
     /// Counts for the status bar, updated on edit rather than each frame.
     stats: TextStats,
@@ -57,6 +64,7 @@ pub struct DraftEditor {
 pub enum DraftEditorEvent {
     /// A new draft was added to the library.
     Created(DraftId),
+    Conflict(DraftId),
 }
 
 impl EventEmitter<DraftEditorEvent> for DraftEditor {}
@@ -87,6 +95,8 @@ impl DraftEditor {
             draft: None,
             saved_text: SharedString::default(),
             loading: false,
+            focused_writing: false,
+            preview: false,
             save_task: Task::ready(()),
             stats: TextStats::default(),
             error: None,
@@ -149,8 +159,12 @@ impl DraftEditor {
         };
         match self.library.read(cx).draft(id) {
             Ok(Some(latest)) => {
-                if let Some(draft) = &mut self.draft {
-                    *draft = latest;
+                if latest.content() != self.saved_text.as_ref()
+                    && self.input.read(cx).value() == self.saved_text
+                {
+                    self.load(Some(latest), window, cx);
+                } else {
+                    self.draft = Some(latest);
                 }
             }
             // Deleted on purpose elsewhere (another window, a script). Honor
@@ -175,9 +189,9 @@ impl DraftEditor {
             return;
         }
         let result = match self.draft_id() {
-            Some(id) => self
-                .library
-                .update(cx, |library, cx| library.update_content(id, &text, cx)),
+            Some(id) => self.library.update(cx, |library, cx| {
+                library.update_content(id, &self.saved_text, &text, cx)
+            }),
             None if text.trim().is_empty() => {
                 self.saved_text = text;
                 self.error = None;
@@ -197,6 +211,9 @@ impl DraftEditor {
 
         match result {
             Ok(draft) => {
+                if self.draft_id().is_some_and(|id| id != draft.id()) {
+                    cx.emit(DraftEditorEvent::Conflict(draft.id()));
+                }
                 self.draft = Some(draft);
                 self.saved_text = text;
                 self.error = None;
@@ -253,6 +270,7 @@ impl DraftEditor {
         self.stats = TextStats::of(&text);
         self.loading = true;
         self.input.update(cx, |input, cx| {
+            input.close_search(cx);
             input.set_value(text, window, cx);
             // Continue where the text ends, the usual next step for a draft.
             input.set_selected_range(end..end, cx);
@@ -327,21 +345,57 @@ impl Render for DraftEditor {
             .as_ref()
             .is_some_and(|draft| draft.folder() == Folder::Trash);
 
-        v_flex().key_context(EDITOR_CONTEXT).size_full().child(
-            Editor::new(&self.input)
-                .appearance(false)
-                .readonly(readonly)
-                .h_full()
-                .px_6()
-                .py_4()
-                .text_size(gpui_kit::rems(
-                    match crate::preferences::Preferences::current(cx).font {
-                        1 => 0.875,
-                        2 => 1.125,
-                        3 => 1.25,
-                        _ => 1.0,
-                    },
-                )),
-        )
+        let prefs = crate::preferences::Preferences::current(cx);
+        let font_family = match prefs.typeface {
+            1 => cx.theme().font_family.clone(),
+            2 => "serif".into(),
+            _ => cx.theme().mono_font_family.clone(),
+        };
+        let editor = Editor::new(&self.input)
+            .appearance(false)
+            .readonly(readonly)
+            .h_full()
+            .px_6()
+            .py_4()
+            .font_family(font_family)
+            .line_height(gpui_kit::relative(match prefs.spacing {
+                1 => 1.25,
+                2 => 1.75,
+                3 => 2.0,
+                _ => 1.5,
+            }))
+            .text_size(gpui_kit::rems(match prefs.font {
+                1 => 0.875,
+                2 => 1.125,
+                3 => 1.25,
+                _ => 1.0,
+            }));
+        let source = Self::writing_commands(cx)
+            .h_full()
+            .flex_1()
+            .min_w_0()
+            .when(self.focus_mode(), |el| el.max_w(gpui_kit::rems(48.)))
+            .child(editor);
+        h_flex()
+            .size_full()
+            .justify_center()
+            .child(source)
+            .when(self.split_preview(), |el| {
+                el.child(
+                    div()
+                        .h_full()
+                        .flex_1()
+                        .min_w_0()
+                        .border_l_1()
+                        .border_color(cx.theme().border)
+                        .px_6()
+                        .py_4()
+                        .child(
+                            TextView::markdown("live-preview", self.input.read(cx).value())
+                                .selectable(true)
+                                .scrollable(true),
+                        ),
+                )
+            })
     }
 }

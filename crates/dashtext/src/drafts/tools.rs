@@ -426,15 +426,41 @@ impl DraftsWindow {
             window,
             cx,
         );
+        let typeface = choice(
+            vec!["Monospace", "System", "Serif"],
+            prefs.typeface,
+            window,
+            cx,
+        );
+        let spacing = choice(
+            vec![
+                "Default (1.5)",
+                "Compact (1.25)",
+                "Relaxed (1.75)",
+                "Double (2)",
+            ],
+            prefs.spacing,
+            window,
+            cx,
+        );
         let minutes = field(&prefs.away_minutes.to_string(), "Minutes", window, cx);
         window.open_dialog(cx, move |dialog, _, _| {
             let values = (appearance.clone(), font.clone(), minutes.clone());
+            let family = typeface.clone();
+            let leading = spacing.clone();
             dialog
                 .title("Settings")
                 .child("Appearance (Omarchy theme takes priority)")
                 .child(Select::new(&appearance))
-                .child("Editor text size")
-                .child(Select::new(&font))
+                .child("Editor typeface and text size")
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(div().min_w_0().flex_1().child(Select::new(&typeface)))
+                        .child(div().min_w_0().flex_1().child(Select::new(&font))),
+                )
+                .child("Line spacing")
+                .child(Select::new(&spacing))
                 .child("New draft after minutes away (0 to disable)")
                 .child(Input::new(&minutes))
                 .child(
@@ -454,6 +480,8 @@ impl DraftsWindow {
                     let prefs = Preferences {
                         appearance: selected(&values.0, c),
                         font: selected(&values.1, c),
+                        typeface: selected(&family, c),
+                        spacing: selected(&leading, c),
                         away_minutes,
                     };
                     if let Err(e) = prefs.save(c) {

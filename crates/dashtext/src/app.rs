@@ -98,6 +98,14 @@ pub fn reopen(cx: &mut App) {
 pub fn handle(request: Request, cx: &mut App) {
     match request {
         Request::Open => open_drafts(None, cx),
+        Request::Draft(id) => {
+            open_drafts(None, cx);
+            if let Some((handle, view)) = cx.global::<Windows>().drafts.clone() {
+                _ = cx.update_window(handle.into(), |_, window, cx| {
+                    _ = view.update(cx, |this, cx| this.open_id(id, window, cx));
+                });
+            }
+        }
         Request::Inbox => open_drafts(Some(Scope::Inbox), cx),
         Request::Capture => open_capture(cx),
         Request::Reload => Library::global(cx).update(cx, Library::reload),

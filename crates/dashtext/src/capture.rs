@@ -10,14 +10,12 @@ use gpui_kit::FocusHandle;
 use gpui_kit::Focusable;
 use gpui_kit::InteractiveElement as _;
 use gpui_kit::IntoElement;
-use gpui_kit::MouseButton;
 use gpui_kit::ParentElement as _;
 use gpui_kit::Render;
 use gpui_kit::Styled as _;
 use gpui_kit::Subscription;
 use gpui_kit::Task;
 use gpui_kit::Window;
-use gpui_kit::WindowControlArea;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
@@ -130,15 +128,49 @@ impl CaptureWindow {
         self.input.read(cx).value().to_string()
     }
 
-    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn choose_target(&self, prepend: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.text(cx).trim().is_empty() {
+            return;
+        }
+        let Ok((notes, pins)) = crate::picker::recent(self.library.read(cx)) else {
+            window.push_notification(Notification::error("Couldn’t load drafts."), cx);
+            return;
+        };
+        let entries = notes
+            .iter()
+            .map(|d| crate::picker::Entry::new(d, if pins.contains(&d.id()) { "★  " } else { "" }))
+            .collect();
+        let owner = cx.weak_entity();
+        crate::picker::choose(
+            if prepend {
+                "Prepend to…"
+            } else {
+                "Append to…"
+            },
+            entries,
+            window,
+            cx,
+            move |id, w, c| {
+                _ = owner.update(c, |this, c| this.save(Some((id, prepend)), w, c));
+            },
+        );
+    }
+
+    fn save(
+        &mut self,
+        target: Option<(dashtext_core::DraftId, bool)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let text = self.text(cx);
         if text.trim().is_empty() {
             return;
         }
         let flagged = self.flagged;
         let tags = self.tags.read(cx).value();
-        let result = self.library.update(cx, |library, cx| {
-            library.commit_capture(&text, &tags, flagged, cx)
+        let result = self.library.update(cx, |library, cx| match target {
+            Some(dest) => library.extend_capture(dest, &text, &tags, flagged, cx),
+            None => library.commit_capture(&text, &tags, flagged, cx),
         });
         match result {
             Ok(()) => {
@@ -153,7 +185,7 @@ impl CaptureWindow {
             Err(error) => {
                 log::error!("could not save capture: {error:#}");
                 window.push_notification(
-                    Notification::error("Couldn’t save to the inbox. Your text is kept here."),
+                    Notification::error("Couldn’t save capture. Your text is kept here."),
                     cx,
                 );
             }
@@ -175,6 +207,65 @@ impl CaptureWindow {
             cx,
         );
         false
+    }
+
+    fn close_controls() -> impl IntoElement {
+        h_flex()
+            .child(
+                div()
+                    .id("capture-drag-area")
+                    .w_4()
+                    .h_6()
+                    .window_control_area(gpui_kit::WindowControlArea::Drag)
+                    .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
+                        window.start_window_move();
+                    }),
+            )
+            .child(
+                Button::new("capture-cancel")
+                    .ghost()
+                    .small()
+                    .icon(gpui_kit::component::IconName::Close)
+                    .tooltip("Close and keep the text for later")
+                    .on_click(|_, w, c| {
+                        w.dispatch_action(commands::DismissCapture.boxed_clone(), c);
+                    }),
+            )
+    }
+
+    fn target_buttons(empty: bool) -> impl IntoElement {
+        h_flex()
+            .gap_1()
+            .child(
+                Button::new("capture-append")
+                    .ghost()
+                    .small()
+                    .label("Append…")
+                    .disabled(empty)
+                    .tooltip_with_action(
+                        "Append to draft",
+                        &commands::AppendCapture,
+                        Some(CAPTURE_CONTEXT),
+                    )
+                    .on_click(|_, w, c| {
+                        w.dispatch_action(commands::AppendCapture.boxed_clone(), c);
+                    }),
+            )
+            .child(
+                Button::new("capture-prepend")
+                    .ghost()
+                    .small()
+                    .label("Prepend…")
+                    .disabled(empty)
+                    .tooltip_with_action(
+                        "Prepend to draft",
+                        &commands::PrependCapture,
+                        Some(CAPTURE_CONTEXT),
+                    )
+                    .on_click(|_, w, c| {
+                        w.dispatch_action(commands::PrependCapture.boxed_clone(), c);
+                    }),
+            )
     }
 
     fn toggle_flag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -223,11 +314,17 @@ impl Render for CaptureWindow {
         v_flex()
             .key_context(CAPTURE_CONTEXT)
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &commands::AppendCapture, w, c| {
+                this.choose_target(false, w, c);
+            }))
+            .on_action(cx.listener(|this, _: &commands::PrependCapture, w, c| {
+                this.choose_target(true, w, c);
+            }))
             .size_full()
             .text_color(cx.theme().foreground)
-            .on_action(
-                cx.listener(|this, _: &commands::SaveCapture, window, cx| this.save(window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &commands::SaveCapture, window, cx| {
+                this.save(None, window, cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &commands::DismissCapture, window, cx| {
                     this.dismiss(window, cx);
@@ -279,27 +376,8 @@ impl Render for CaptureWindow {
                             .min_w_0()
                             .child(Input::new(&self.tags).small()),
                     )
-                    // No title bar: the empty stretch of the footer moves the window.
-                    .child(
-                        div()
-                            .id("capture-drag-area")
-                            .w_6()
-                            .h_full()
-                            .window_control_area(WindowControlArea::Drag)
-                            .on_mouse_down(MouseButton::Left, |_, window, _| {
-                                window.start_window_move();
-                            }),
-                    )
-                    .child(
-                        Button::new("capture-cancel")
-                            .ghost()
-                            .small()
-                            .label("Close")
-                            .tooltip("Close and keep the text for later")
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(commands::DismissCapture.boxed_clone(), cx);
-                            }),
-                    )
+                    .child(Self::close_controls())
+                    .child(Self::target_buttons(empty))
                     .child(
                         Button::new("capture-save")
                             .primary()
@@ -441,6 +519,28 @@ mod tests {
             assert!(!view.read(cx).flagged);
             assert!(view.read(cx).tags.read(cx).value().is_empty());
         });
+    }
+
+    #[gpui_kit::test]
+    fn prepend_chooses_the_matching_draft_and_clears_the_stash(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &["Original", "Other"]);
+        let (handle, _) = open_capture(cx);
+        for input in ["text:Intro", "secondary-shift-p", "text:Orig", "enter"] {
+            cx.update_window(handle.into(), |_, w, c| {
+                if let Some(text) = input.strip_prefix("text:") {
+                    w.input(text, c);
+                } else {
+                    w.press(input, c);
+                }
+            })
+            .expect("capture");
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            cx.run_until_parked();
+        }
+        assert!(test_support::contents(cx, Scope::Inbox).contains(&"Intro\nOriginal".to_string()));
+        let (_, capture) = open_capture(cx);
+        assert!(cx.update(|c| capture.read(c).text(c)).is_empty());
     }
 
     #[gpui_kit::test]

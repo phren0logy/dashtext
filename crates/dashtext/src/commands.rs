@@ -36,6 +36,21 @@ gpui_kit::actions!(
         /// Start a new draft in the drafts window.
         NewDraft,
         SaveDraft,
+        MarkdownBold,
+        MarkdownItalic,
+        MarkdownCode,
+        MarkdownHeading,
+        ToggleChecklist,
+        FindReplace,
+        ToggleSplitPreview,
+        ToggleFocusMode,
+        QuickOpen,
+        TogglePin,
+        CopyLink,
+        LinkedDrafts,
+        BulkEdit,
+        DailyNote,
+        FromTemplate,
         /// Move focus to the search field of the draft list.
         FocusSearch,
         /// Move focus to the draft list.
@@ -63,6 +78,8 @@ gpui_kit::actions!(
         ShowTrash,
         /// Save the quick capture text to the inbox.
         SaveCapture,
+        AppendCapture,
+        PrependCapture,
         /// Hide the quick capture window, keeping its text.
         DismissCapture,
     ]
@@ -77,6 +94,21 @@ pub fn bind_keys(cx: &mut App) {
     let editor = Some(EDITOR_CONTEXT);
 
     cx.bind_keys([
+        KeyBinding::new("secondary-b", MarkdownBold, editor),
+        KeyBinding::new("secondary-i", MarkdownItalic, editor),
+        KeyBinding::new("secondary-e", MarkdownCode, editor),
+        KeyBinding::new("secondary-alt-h", MarkdownHeading, editor),
+        KeyBinding::new("secondary-shift-x", ToggleChecklist, editor),
+        KeyBinding::new("secondary-shift-r", FindReplace, editor),
+        KeyBinding::new("secondary-shift-m", ToggleSplitPreview, editor),
+        KeyBinding::new("secondary-shift-f", ToggleFocusMode, editor),
+        KeyBinding::new("secondary-o", QuickOpen, drafts),
+        KeyBinding::new("secondary-alt-p", TogglePin, drafts),
+        KeyBinding::new("secondary-alt-c", CopyLink, drafts),
+        KeyBinding::new("secondary-alt-k", LinkedDrafts, drafts),
+        KeyBinding::new("secondary-shift-u", BulkEdit, drafts),
+        KeyBinding::new("secondary-alt-d", DailyNote, drafts),
+        KeyBinding::new("secondary-alt-t", FromTemplate, drafts),
         KeyBinding::new("secondary-q", Quit, None),
         KeyBinding::new("secondary-w", CloseWindow, None),
         KeyBinding::new("secondary-shift-n", QuickCapture, None),
@@ -107,6 +139,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", FocusList, editor),
         KeyBinding::new("secondary-shift-l", ToggleFlag, capture),
         KeyBinding::new("escape", DismissCapture, capture),
+        KeyBinding::new("secondary-shift-a", AppendCapture, capture),
+        KeyBinding::new("secondary-shift-p", PrependCapture, capture),
         // The text field binds `secondary-enter` itself (to insert a line and
         // report it). Binding in the same context but later takes precedence;
         // where no view handles `SaveCapture`, dispatch falls through to the

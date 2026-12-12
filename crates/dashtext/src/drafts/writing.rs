@@ -1,0 +1,463 @@
+//! Editor actions operate on UTF-8 byte ranges. Keep each change in the
+//! editor's native undo stack and let the normal change event autosave it.
+use std::ops::Range;
+
+use gpui_kit::Context;
+use gpui_kit::Div;
+use gpui_kit::InteractiveElement as _;
+use gpui_kit::MouseButton;
+use gpui_kit::MouseUpEvent;
+use gpui_kit::Window;
+use gpui_kit::component::v_flex;
+
+use super::DraftEditor;
+use super::Folder;
+use crate::commands;
+
+impl DraftEditor {
+    pub fn focus_mode(&self) -> bool {
+        self.focused_writing
+    }
+
+    pub fn split_preview(&self) -> bool {
+        self.preview
+    }
+
+    pub fn leave_writing_mode(&mut self, cx: &mut Context<Self>) {
+        if self.focused_writing || self.preview {
+            self.focused_writing = false;
+            self.preview = false;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn writing_commands(cx: &mut Context<Self>) -> Div {
+        v_flex()
+            .key_context(commands::EDITOR_CONTEXT)
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::click_task))
+            .on_action(cx.listener(|this, _: &commands::MarkdownBold, w, c| {
+                this.format(Format::Inline("**"), w, c);
+            }))
+            .on_action(cx.listener(|this, _: &commands::MarkdownItalic, w, c| {
+                this.format(Format::Inline("_"), w, c);
+            }))
+            .on_action(cx.listener(|this, _: &commands::MarkdownCode, w, c| {
+                this.format(Format::Inline("`"), w, c);
+            }))
+            .on_action(cx.listener(|this, _: &commands::MarkdownHeading, w, c| {
+                this.format(Format::Heading, w, c);
+            }))
+            .on_action(cx.listener(|this, _: &commands::ToggleChecklist, w, c| {
+                this.format(Format::Task, w, c);
+            }))
+            .on_action(cx.listener(|this, _: &commands::FindReplace, _, c| {
+                this.input.update(c, |input, c| {
+                    // Enable GPUI's own panel for this invocation only. Ctrl+F
+                    // remains the app's library search, even while editing.
+                    input.set_searchable(true, c);
+                    input.open_search(true, c);
+                    input.set_searchable(false, c);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &commands::ToggleSplitPreview, _, c| {
+                this.preview = !this.preview;
+                this.focused_writing = false;
+                c.notify();
+            }))
+            .on_action(cx.listener(|this, _: &commands::ToggleFocusMode, _, c| {
+                this.focused_writing = !this.focused_writing;
+                this.preview = false;
+                c.notify();
+            }))
+    }
+
+    fn click_task(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.input.read(cx);
+        if event.click_count != 1
+            || event.modifiers != gpui_kit::Modifiers::default()
+            || !input.selected_range().is_empty()
+        {
+            return;
+        }
+        let text = input.value();
+        let line = line_range(&text, input.selected_range());
+        if let Some(offset) = task_offset(&text[line.clone()]) {
+            let start = line.start + offset;
+            if input
+                .range_to_bounds(&(start..start + 3))
+                .is_some_and(|bounds| bounds.contains(&event.position))
+            {
+                self.format(Format::Task, window, cx);
+            }
+        }
+    }
+
+    fn format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
+        if self.draft().is_some_and(|d| d.folder() == Folder::Trash) {
+            return;
+        }
+        self.input.update(cx, |input, cx| {
+            let source = input.value();
+            let range = input.selected_range();
+            let edit = match format {
+                Format::Inline(marker) => inline(&source, range, marker),
+                Format::Heading | Format::Task => lines(&source, range, format),
+            };
+            input.set_selected_range(edit.range, cx);
+            input.replace(edit.replacement, window, cx);
+            input.set_selected_range(edit.selection, cx);
+        });
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Format {
+    Inline(&'static str),
+    Heading,
+    Task,
+}
+
+struct Edit {
+    range: Range<usize>,
+    replacement: String,
+    selection: Range<usize>,
+}
+
+fn inline(source: &str, mut range: Range<usize>, marker: &str) -> Edit {
+    let selected = &source[range.clone()];
+    let (replacement, offset) =
+        if source[..range.start].ends_with(marker) && source[range.end..].starts_with(marker) {
+            range.start -= marker.len();
+            range.end += marker.len();
+            (selected.to_owned(), 0)
+        } else if let Some(inner) = selected
+            .strip_prefix(marker)
+            .and_then(|s| s.strip_suffix(marker))
+        {
+            (inner.to_owned(), 0)
+        } else {
+            (format!("{marker}{selected}{marker}"), marker.len())
+        };
+    let selection = range.start + offset..range.start + replacement.len() - offset;
+    Edit {
+        range,
+        replacement,
+        selection,
+    }
+}
+
+/// Exclude a trailing newline so selecting a whole line doesn't affect the next.
+fn line_range(source: &str, selection: Range<usize>) -> Range<usize> {
+    let start = source[..selection.start]
+        .rfind('\n')
+        .map_or(0, |pos| pos + 1);
+    let end = if !selection.is_empty() && source[..selection.end].ends_with('\n') {
+        selection.end - 1
+    } else {
+        source[selection.end..]
+            .find('\n')
+            .map_or(source.len(), |pos| selection.end + pos)
+    };
+    start..end
+}
+
+fn task_offset(line: &str) -> Option<usize> {
+    let body = line.trim_start_matches([' ', '\t']);
+    let task = body.strip_prefix(['-', '*', '+'])?.strip_prefix(' ')?;
+    let rest = task
+        .strip_prefix("[ ]")
+        .or_else(|| task.strip_prefix("[x]"))
+        .or_else(|| task.strip_prefix("[X]"))?;
+    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(line.len() - task.len())
+}
+
+fn format_line(line: &str, format: Format) -> String {
+    let body = line.trim_start_matches([' ', '\t']);
+    let indent = &line[..line.len() - body.len()];
+    if matches!(format, Format::Heading) {
+        let rest = body.trim_start_matches('#');
+        if (1..=6).contains(&(body.len() - rest.len()))
+            && let Some(title) = rest.strip_prefix(' ')
+        {
+            return format!("{indent}{title}");
+        }
+        return format!("{indent}# {body}");
+    }
+    if let Some(offset) = task_offset(line) {
+        let mut changed = line.to_owned();
+        changed.replace_range(
+            offset + 1..offset + 2,
+            if line[offset..].starts_with("[ ]") {
+                "x"
+            } else {
+                " "
+            },
+        );
+        return changed;
+    }
+    if let Some(text) = body
+        .strip_prefix(['-', '*', '+'])
+        .and_then(|s| s.strip_prefix(' '))
+    {
+        return format!("{indent}{} [ ] {text}", &body[..1]);
+    }
+    format!("{indent}- [ ] {body}")
+}
+
+fn lines(source: &str, selected: Range<usize>, format: Format) -> Edit {
+    let range = line_range(source, selected.clone());
+    let replacement = source[range.clone()]
+        .split('\n')
+        .map(|line| format_line(line, format))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let end = range.start + replacement.len();
+    let selection = if selected.is_empty() {
+        let cursor = end
+            .saturating_sub(range.end - selected.end)
+            .max(range.start);
+        let cursor = replacement.floor_char_boundary(cursor - range.start) + range.start;
+        cursor..cursor
+    } else {
+        range.start..end
+    };
+    Edit {
+        range,
+        replacement,
+        selection,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use dashtext_core::Scope;
+    use gpui_kit::AppContext as _;
+    use gpui_kit::Entity;
+    use gpui_kit::TestAppContext;
+    use gpui_kit::WindowHandle;
+    use gpui_kit::base::Root;
+    use gpui_kit::test::TestWindowExt as _;
+
+    use super::*;
+    use crate::library::Library;
+    use crate::test_support;
+
+    fn render_edit(source: &str, edit: Edit) -> (String, Range<usize>) {
+        let mut text = source.to_owned();
+        text.replace_range(edit.range, &edit.replacement);
+        (text, edit.selection)
+    }
+
+    #[test]
+    fn wrapping_is_reversible_for_a_cursor_selection_or_complete_span() {
+        let source = "🧐 café";
+        let (wrapped, selected) = render_edit(source, inline(source, 5..10, "**"));
+        assert_eq!(wrapped, "🧐 **café**");
+        assert_eq!(&wrapped[selected.clone()], "café");
+        assert_eq!(
+            render_edit(&wrapped, inline(&wrapped, selected, "**")),
+            (source.to_owned(), 5..10)
+        );
+        assert_eq!(
+            render_edit(&wrapped, inline(&wrapped, 5..14, "**")),
+            (source.to_owned(), 5..10)
+        );
+        assert_eq!(
+            render_edit(source, inline(source, 4..4, "_")),
+            ("🧐__ café".into(), 5..5)
+        );
+    }
+
+    #[test]
+    fn line_commands_preserve_indentation_and_exclude_the_next_line() {
+        let source = "  * bread\n  - [X] tea\ncoffee";
+        let selection = 0..source.find("coffee").expect("third line");
+        let (tasks, selected) = render_edit(source, lines(source, selection, Format::Task));
+        assert_eq!(tasks, "  * [ ] bread\n  - [ ] tea\ncoffee");
+        assert_eq!(&tasks[selected], "  * [ ] bread\n  - [ ] tea");
+        assert!(task_offset("- [x]link").is_none());
+        assert!(task_offset("not a task [ ]").is_none());
+        assert_eq!(
+            render_edit("éclair", lines("éclair", 2..2, Format::Heading)),
+            ("# éclair".into(), 4..4)
+        );
+        assert_eq!(
+            render_edit("## 文", lines("## 文", 0..0, Format::Heading)),
+            ("文".into(), 0..0)
+        );
+    }
+
+    fn open(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<DraftEditor>) {
+        let (window, editor) = test_support::open(cx, |window, cx| {
+            cx.new(|cx| DraftEditor::new(Library::global(cx), window, cx))
+        });
+        cx.update_window(window.into(), |_, window, cx| {
+            editor
+                .read(cx)
+                .input
+                .clone()
+                .update(cx, |state, cx| state.focus(window, cx));
+        })
+        .expect("open");
+        cx.run_until_parked();
+        (window, editor)
+    }
+
+    fn keys(cx: &mut TestAppContext, window: WindowHandle<Root>, keys: &[&str]) {
+        for key in keys {
+            cx.update_window(window.into(), |_, window, cx| {
+                if let Some(text) = key.strip_prefix("text:") {
+                    window.input(text, cx);
+                } else {
+                    window.press(key, cx);
+                }
+            })
+            .expect("editor");
+            cx.run_until_parked();
+        }
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn keyboard_formatting_and_undo_reach_storage(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _) = open(cx);
+        keys(cx, window, &["text:Pack", "secondary-a", "secondary-b"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["**Pack**"]);
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["Pack"]);
+        for (key, expected) in [
+            ("secondary-i", "_Pack_"),
+            ("secondary-e", "`Pack`"),
+            ("secondary-alt-h", "# Pack"),
+        ] {
+            keys(cx, window, &["secondary-a", key]);
+            assert_eq!(test_support::contents(cx, Scope::Inbox), [expected]);
+            keys(cx, window, &[key]);
+            assert_eq!(test_support::contents(cx, Scope::Inbox), ["Pack"]);
+        }
+        keys(cx, window, &["secondary-shift-x"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["- [ ] Pack"]);
+        keys(cx, window, &["secondary-shift-x"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["- [x] Pack"]);
+    }
+
+    #[gpui_kit::test]
+    fn refresh_applies_an_append_but_preserves_pending_input(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        keys(cx, window, &["text:Original"]);
+        let id = cx.update(|cx| editor.read(cx).draft_id().expect("id"));
+        let external = dashtext_core::Store::open(&dir.path().join("library.db")).expect("db");
+        external
+            .extend_draft(id, "First", false)
+            .expect("first append");
+        cx.update_window(window.into(), |_, window, cx| {
+            editor.update(cx, |editor, cx| editor.refresh(window, cx));
+        })
+        .expect("window");
+        assert_eq!(
+            cx.update(|cx| editor.read(cx).action_text(cx)),
+            "Original\nFirst"
+        );
+        cx.update_window(window.into(), |_, window, cx| {
+            window.input(" pending", cx);
+            external
+                .extend_draft(id, "Second", false)
+                .expect("second append");
+            editor.update(cx, |editor, cx| {
+                editor.refresh(window, cx);
+                assert_eq!(editor.action_text(cx), "Original\nFirst pending");
+                editor.save(cx);
+                assert!(editor.draft().expect("copy").has_tag("conflict"));
+            });
+        })
+        .expect("window");
+        assert_eq!(
+            external
+                .draft(id)
+                .expect("read")
+                .expect("original")
+                .content(),
+            "Original\nFirst\nSecond"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn trash_allows_search_but_not_formatting_or_replacement(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let store = dashtext_core::Store::open(&dir.path().join("library.db")).expect("db");
+        let trashed = store
+            .create_draft("Tea", Folder::Trash, false)
+            .expect("draft");
+        cx.update_window(window.into(), |_, window, cx| {
+            editor.update(cx, |editor, cx| editor.open(trashed, window, cx));
+        })
+        .expect("window");
+        keys(
+            cx,
+            window,
+            &[
+                "secondary-a",
+                "secondary-b",
+                "secondary-shift-x",
+                "secondary-shift-r",
+            ],
+        );
+        cx.update(|cx| {
+            let editor = editor.read(cx);
+            assert_eq!(editor.action_text(cx), "Tea");
+            let search = editor.input.read(cx).search_session();
+            assert!(search.open && !search.replace_mode);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn clicking_brackets_toggles_only_the_clicked_task(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        keys(cx, window, &["text:- [ ] tea", "enter", "text:- [x] bread"]);
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            let position = editor
+                .read(cx)
+                .input
+                .read(cx)
+                .range_to_bounds(&(2..5))
+                .expect("checkbox bounds")
+                .center();
+            window.drag(position, position, cx);
+        })
+        .expect("open");
+        keys(cx, window, &[]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["- [x] tea\n- [x] bread"]
+        );
+    }
+
+    #[gpui_kit::test]
+    fn writing_modes_and_native_replace_include_pending_edits(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        keys(cx, window, &["text:tea tea", "secondary-shift-m"]);
+        assert!(cx.update(|cx| editor.read(cx).split_preview()));
+        keys(cx, window, &["secondary-shift-f"]);
+        assert!(cx.update(|cx| editor.read(cx).focus_mode() && !editor.read(cx).split_preview()));
+        keys(cx, window, &["secondary-shift-f", "secondary-shift-r"]);
+        cx.update_window(window.into(), |_, window, cx| {
+            editor.read(cx).input.clone().update(cx, |input, cx| {
+                assert!(input.search_session().open && input.search_session().replace_mode);
+                input.set_search_query("tea", false, cx);
+                assert_eq!(input.replace_all_search_matches("coffee", window, cx), 2);
+            });
+        })
+        .expect("editor");
+        keys(cx, window, &["escape"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["coffee coffee"]);
+    }
+}

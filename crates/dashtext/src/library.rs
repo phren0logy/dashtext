@@ -224,10 +224,14 @@ impl Library {
     pub fn update_content(
         &mut self,
         id: DraftId,
+        base: &str,
         content: &str,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<Draft> {
-        let draft = self.store.update_content(id, content)?;
+        let draft = self.store.save_edit(id, base, content)?;
+        if draft.id() != id {
+            self.changed(LibraryEvent::Reloaded, cx);
+        }
         self.changed(LibraryEvent::Saved(draft.clone()), cx);
         Ok(draft)
     }
@@ -282,6 +286,29 @@ impl Library {
         Ok(self.store.stash_capture(text, tags, flagged)?)
     }
 
+    pub fn pins(&self) -> anyhow::Result<std::collections::HashSet<DraftId>> {
+        Ok(self.store.pins()?)
+    }
+    pub fn toggle_pin(&self, id: DraftId) -> anyhow::Result<bool> {
+        Ok(self.store.toggle_pin(id)?)
+    }
+    pub fn daily(&mut self, cx: &mut Context<Self>) -> anyhow::Result<Draft> {
+        let draft = self
+            .store
+            .daily(&chrono::Local::now().format("%Y-%m-%d").to_string())?;
+        self.changed(LibraryEvent::Saved(draft.clone()), cx);
+        Ok(draft)
+    }
+    pub fn batch(
+        &mut self,
+        ids: &[DraftId],
+        action: dashtext_core::Batch<'_>,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<Option<Draft>> {
+        let result = self.store.batch(ids, action)?;
+        self.reload(cx);
+        Ok(result)
+    }
     pub fn commit_capture(
         &mut self,
         text: &str,
@@ -291,6 +318,20 @@ impl Library {
     ) -> anyhow::Result<()> {
         let draft = self.store.commit_capture(text, tags, flagged)?;
         self.changed(LibraryEvent::Saved(draft), cx);
+        Ok(())
+    }
+
+    pub fn extend_capture(
+        &mut self,
+        target: (DraftId, bool),
+        text: &str,
+        tags: &str,
+        flagged: bool,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        self.store
+            .extend_capture(target.0, text, target.1, tags, flagged)?;
+        self.reload(cx);
         Ok(())
     }
 

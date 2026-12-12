@@ -16,7 +16,9 @@ mod instance;
 mod library;
 mod menus;
 mod paths;
+mod picker;
 mod preferences;
+mod snapshots;
 #[cfg(test)]
 mod test_support;
 mod theme;

@@ -5,6 +5,7 @@ mod actions;
 mod clients;
 mod editor;
 mod list;
+mod navigation;
 mod tools;
 mod transfer;
 
@@ -137,6 +138,10 @@ impl DraftsWindow {
             cx.subscribe_in(&list, window, Self::on_list_event),
             cx.subscribe_in(&editor, window, |this, _, event, window, cx| match event {
                 DraftEditorEvent::Created(id) => this.select_in_list(*id, window, cx),
+                DraftEditorEvent::Conflict(id) => {
+                    if this.editor.read(cx).draft_id()==Some(*id){this.select_in_list(*id,window,cx);}
+                    window.push_notification(Notification::warning("Another edit arrived. Saved your text as a new Inbox draft tagged conflict."),cx);
+                }
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if !window.is_window_active() {
@@ -692,6 +697,7 @@ impl DraftsWindow {
 
     fn focus_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.save_pending(cx) {
+            self.editor.update(cx, DraftEditor::leave_writing_mode);
             self.editor_only = false;
             self.library_focused = true;
             self.list.focus_handle(cx).focus(window, cx);
@@ -700,6 +706,10 @@ impl DraftsWindow {
     }
 
     fn toggle_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor.read(cx).split_preview() || self.editor.read(cx).focus_mode() {
+            self.focus_library(window, cx);
+            return;
+        }
         let compact = Self::compact(window);
         if (compact && !self.library_focused) || (!compact && self.editor_only) {
             self.focus_library(window, cx);
@@ -993,7 +1003,8 @@ impl Focusable for DraftsWindow {
 impl DraftsWindow {
     fn render_panes(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let compact = Self::compact(window);
-        let single = compact || self.editor_only;
+        let focus = self.editor.read(cx).focus_mode();
+        let single = compact || self.editor_only || focus || self.editor.read(cx).split_preview();
         let panes = h_flex().flex_1().min_h_0().items_stretch();
         if compact && self.library_focused {
             return panes.child(self.render_sidebar(cx)).child(
@@ -1007,13 +1018,15 @@ impl DraftsWindow {
         let editor = v_flex()
             .size_full()
             .min_w_0()
-            .child(self.render_toolbar(single, cx))
+            .when(!focus, |pane| pane.child(self.render_toolbar(single, cx)))
             .child(
                 self.editor
                     .clone()
                     .cached(StyleRefinement::default().flex_1().min_h_0()),
             )
-            .child(self.render_status_bar(cx));
+            .when(!focus || self.editor.read(cx).error().is_some(), |pane| {
+                pane.child(self.render_status_bar(cx))
+            });
         if single {
             return panes.child(editor);
         }
@@ -1034,7 +1047,7 @@ impl DraftsWindow {
     }
 
     fn command_root(&self, cx: &mut Context<Self>) -> Div {
-        let root = v_flex().key_context(DRAFTS_CONTEXT);
+        let root = Self::navigation_actions(v_flex().key_context(DRAFTS_CONTEXT), cx);
         #[cfg(unix)]
         let root = root
             .on_action(cx.listener(|this, _: &commands::RunAction, window, cx| {
@@ -1347,6 +1360,45 @@ mod tests {
         assert!(cx.update(|cx| drafts.read(cx).editor_only));
         type_keys(cx, window, &["secondary-f"]);
         assert!(!cx.update(|cx| drafts.read(cx).editor_only));
+    }
+
+    #[gpui_kit::test]
+    fn quick_open_and_templates_use_stable_ids(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &["Saturday market", "Sunday"]);
+        let (window, drafts) = open_drafts(cx);
+        for key in ["secondary-o", "text:strdymrkt", "enter", "secondary-alt-p"] {
+            type_keys(cx, window, &[key]);
+        }
+        assert_eq!(
+            open_content(cx, &drafts).as_deref(),
+            Some("Saturday market")
+        );
+        cx.update(|cx| {
+            let view = drafts.read(cx);
+            let library = view.library.clone();
+            let id = view.current_draft(cx).expect("open").id();
+            assert!(library.read(cx).pins().expect("pins").contains(&id));
+            library
+                .update(cx, |l, c| {
+                    l.create_tagged("Meeting [[date]]", false, "template,project", c)
+                })
+                .expect("template");
+        });
+        for key in [
+            "secondary-alt-t",
+            "enter",
+            "secondary-alt-d",
+            "secondary-alt-d",
+        ] {
+            type_keys(cx, window, &[key]);
+        }
+        let notes = test_support::contents(cx, Scope::All);
+        assert_eq!(notes.len(), 5);
+        assert_eq!(
+            notes.iter().filter(|s| s.starts_with("Meeting ")).count(),
+            2
+        );
+        assert!(open_content(cx, &drafts).expect("daily").starts_with("# "));
     }
 
     #[gpui_kit::test]
