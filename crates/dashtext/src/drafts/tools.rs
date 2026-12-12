@@ -485,3 +485,70 @@ fn view_options(
     );
     (key, order, preview)
 }
+
+#[cfg(unix)]
+impl DraftsWindow {
+    pub(super) fn manage_actions(window: &mut Window, cx: &mut App) {
+        use crate::automation;
+        use crate::automation::Management;
+        let library = crate::paths::Paths::actions()
+            .and_then(|dir| Ok((automation::definitions(&dir)?, dir)));
+        let (names, dir) = match library {
+            Ok(pair) => pair,
+            Err(error) => {
+                report(window, cx, "Couldn’t read the actions directory.", &error);
+                return;
+            }
+        };
+        let mut labels = vec![String::from("New action…")];
+        labels.extend(names);
+        let picker = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(labels.clone()),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let name = field("", "New action name", window, cx);
+        let focus = name.focus_handle(cx);
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let index = picker.read(cx).selected_index(cx).map_or(0, |ix| ix.row);
+            let name = name.clone();
+            let picker = picker.clone();
+            let labels = labels.clone();
+            let dir = dir.clone();
+            let folder = Button::new("open-actions")
+                .label("Open Actions Folder")
+                .on_click(|_, window, cx| {
+                    if let Err(error) = automation::open_folder() {
+                        report(window, cx, "Couldn’t open the actions folder.", &error);
+                    }
+                });
+            dialog
+                .title("Manage Actions")
+                .child(Select::new(&picker))
+                .when(index == 0, |this| this.child(Input::new(&name)))
+                .child("Edit the JSON in your default editor. Save to update the picker.")
+                .child(folder)
+                .footer(buttons(if index == 0 { "Create" } else { "Edit" }))
+                .on_ok(move |_, window, cx| {
+                    let command = match picker.read(cx).selected_index(cx).map_or(0, |ix| ix.row) {
+                        0 => Management::New {
+                            name: name.read(cx).value().trim().to_owned(),
+                        },
+                        row => Management::Edit {
+                            name: labels[row].clone(),
+                        },
+                    };
+                    if let Err(err) = command.execute(&dir) {
+                        let message = format!("Couldn’t open action ({err:#})");
+                        window.push_notification(Notification::error(message), cx);
+                        return false;
+                    }
+                    true
+                })
+        });
+        focus.focus(window, cx);
+    }
+}

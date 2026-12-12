@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+umask 077
+dir="${XDG_RUNTIME_DIR:?}/dashtext"
+mkdir -p "$dir"
+file=$(mktemp "$dir/draft-XXXXXXXX.md")
+cat > "$file"
+exec omarchy launch terminal less -L -- "$file"

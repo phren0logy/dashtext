@@ -26,6 +26,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ### Added
 
+- Portable JSON actions with groups, shortcut slots, templates, script and HTTP results, and optional archiving
+- Action management in the Draft menu and CLI, with optional Omarchy editor and terminal launchers
 - Tags in Quick Capture, the editor and CLI, with nested tag search and saved workspaces
 - Per-workspace sorting and list previews, Markdown highlighting and rendered preview
 - Draft version history with restore and a 100-revision limit per draft

@@ -1,0 +1,8 @@
+{
+  "name": "Log and archive",
+  "group": "Journal",
+  "archive": true,
+  "steps": [
+    { "type": "append", "path": "~/Documents/Dashtext/Log.md", "text": "## [[date]] · [[time]]\n\n[[draft]]\n\n" }
+  ]
+}

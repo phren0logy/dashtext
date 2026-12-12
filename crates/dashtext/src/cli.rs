@@ -25,6 +25,10 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Manage portable JSON action definitions.
+    #[cfg(unix)]
+    #[command(subcommand)]
+    Actions(crate::automation::Management),
     /// Open the drafts window (the default).
     Open,
     /// Open the drafts window and switch to the inbox.
@@ -81,6 +85,11 @@ pub enum Invocation {
 impl Cli {
     pub fn run(self, paths: &Paths) -> anyhow::Result<Invocation> {
         match self.command.unwrap_or(Command::Open) {
+            #[cfg(unix)]
+            Command::Actions(command) => {
+                command.execute(&Paths::actions()?)?;
+                Ok(Invocation::Done)
+            }
             Command::Open => Ok(Invocation::Gui(Request::Open)),
             Command::Inbox => Ok(Invocation::Gui(Request::Inbox)),
             Command::Capture => Ok(Invocation::Gui(Request::Capture)),

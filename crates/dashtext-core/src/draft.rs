@@ -170,6 +170,11 @@ impl Draft {
     }
 
     #[must_use]
+    pub fn created_at(&self) -> Timestamp {
+        self.created_at
+    }
+
+    #[must_use]
     pub fn modified_at(&self) -> Timestamp {
         self.modified_at
     }

@@ -1,0 +1,7 @@
+{
+  "name": "Search the web for selection",
+  "group": "Browser",
+  "steps": [
+    { "type": "open_url", "url": "https://duckduckgo.com/?q=[[selection|url_encode]]" }
+  ]
+}

@@ -65,7 +65,7 @@ gpui_kit::actions!(
 );
 
 #[cfg(unix)]
-gpui_kit::actions!(dashtext, [RunAction]);
+gpui_kit::actions!(dashtext, [RunAction, ManageActions]);
 
 pub fn bind_keys(cx: &mut App) {
     let drafts = Some(DRAFTS_CONTEXT);

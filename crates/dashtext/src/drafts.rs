@@ -893,15 +893,30 @@ impl DraftsWindow {
     fn command_root(&self, cx: &mut Context<Self>) -> Div {
         let root = v_flex().key_context(DRAFTS_CONTEXT);
         #[cfg(unix)]
-        let root = root.on_action(cx.listener(|this, _: &commands::RunAction, window, cx| {
-            let editor = this.editor.read(cx);
-            if !editor
-                .draft()
-                .is_some_and(|draft| draft.folder() == Folder::Trash)
-            {
-                actions::show(editor.action_text(cx), window, cx);
-            }
-        }));
+        let root = root
+            .on_action(cx.listener(|this, _: &commands::RunAction, window, cx| {
+                actions::show(this, None, window, cx);
+            }))
+            .on_action(cx.listener(|_, _: &commands::ManageActions, window, cx| {
+                Self::manage_actions(window, cx);
+            }))
+            .on_key_down(
+                cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                    let key = &event.keystroke;
+                    let mods = key.modifiers;
+                    if !event.is_held
+                        && !event.prefer_character_input
+                        && mods.alt
+                        && !mods.shift
+                        && mods.platform == cfg!(target_os = "macos")
+                        && mods.control != cfg!(target_os = "macos")
+                        && let Ok(slot @ 1..=9) = key.key.parse::<u8>()
+                    {
+                        actions::show(this, Some(slot), window, cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            );
 
         root.track_focus(&self.focus_handle)
             .size_full()

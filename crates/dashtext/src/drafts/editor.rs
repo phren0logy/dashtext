@@ -97,6 +97,11 @@ impl DraftEditor {
         self.input.read(cx).value().to_string()
     }
 
+    #[cfg(unix)]
+    pub fn selection(&self, cx: &gpui_kit::App) -> String {
+        self.input.read(cx).selected_value().to_string()
+    }
+
     pub fn draft(&self) -> Option<&Draft> {
         self.draft.as_ref()
     }

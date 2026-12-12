@@ -76,7 +76,7 @@ Wayland does not let applications grab global shortcuts themselves, so bind one 
 
 With Dashtext on your `PATH`, you can enable either or both integrations from the repository root.
 
-After installing the Arch package, replace `resources` with `/usr/share/dashtext` in the Omarchy and shell action examples.
+After installing the Arch package, replace `resources` with `/usr/share/dashtext` in the Omarchy integration examples.
 
 **Keyboard and window rules** (Lua-based Hyprland on Omarchy)
 
@@ -103,24 +103,76 @@ omarchy theme refresh
 
 Dashtext reads `~/.local/state/omarchy/current/theme/dashtext.json` and updates open windows when Omarchy switches themes. To restore system appearance, remove the template and run `omarchy theme refresh` again. To disable the shortcuts and window rules, remove the `require` line and reload Hyprland.
 
-### Shell actions (Linux and macOS)
+### Actions (Linux and macOS)
 
-Open **Draft → Run Action…** or press `Ctrl+Shift+P`. Type to filter, use the arrow keys to choose an action, and press Enter to run it or Esc to cancel. Actions receive the current text, including edits waiting for autosave. Blank drafts and drafts in Trash are excluded.
+Press `Ctrl+Shift+P` or open **Draft → Run Action…**. Search by group or name, choose an action with the arrow keys and press Enter. Esc cancels. Dashtext saves pending edits first. Blank drafts and drafts in Trash are excluded.
 
-On Linux, install the two optional examples from the repository root.
+**Draft → Manage Actions…** creates a starter action, opens an existing definition in the default editor or reveals the actions folder. Save the file and reopen the picker to see changes. The folder is `$XDG_CONFIG_HOME/dashtext/actions` (usually `~/.config/dashtext/actions`) on Linux and `~/Library/Application Support/app.dashtext.Dashtext/actions/` on macOS.
+
+**Review actions before installing them.** Actions can send text to websites, write files and run installed scripts with your user permissions. Importing a definition checks the structure and templates. It does not run the action or install scripts.
+
+#### Try the examples
+
+From the checkout on Linux, copy the examples you want. With the Arch package, use `/usr/share/dashtext/actions/*` as the source for all six examples.
 
 ```bash
 actions="${XDG_CONFIG_HOME:-$HOME/.config}/dashtext/actions"
 mkdir -p "$actions"
 cp -n resources/actions/* "$actions/"
+# Optional Omarchy launchers
+cp -n resources/omarchy/actions/* "$actions/"
 ```
 
-- **Append to daily note** appends to `~/Documents/Daily/YYYY-MM-DD.md`. Set `DASHTEXT_NOTES_DIR` to choose another folder.
-- **Copy to clipboard** uses `wl-copy` from `wl-clipboard` on Wayland.
+- **Append to daily note** writes to `~/Documents/Daily/YYYY-MM-DD.md`. Set `DASHTEXT_NOTES_DIR` to choose another folder.
+- **Copy to clipboard** uses `wl-copy` from `wl-clipboard`.
+- **Log and archive** writes a timestamped entry to `~/Documents/Dashtext/Log.md` and archives the draft on success.
+- **Search the web for selection** sends selected text to DuckDuckGo through your default browser.
+- **Open copy in editor** and **Read in terminal** open a private Markdown copy under `$XDG_RUNTIME_DIR/dashtext` using Omarchy's launchers. Copies last until the runtime directory is cleared. Edits to a copy stay separate from the original.
 
-To add an action, put an executable script with a shebang in that directory. On macOS use `~/Library/Application Support/app.dashtext.Dashtext/actions/`. The picker reads the directory each time it opens and uses filenames as labels. Hidden files and symlinks are skipped.
+#### Build a multi-step action
 
-**Only install scripts you trust.** They run with your user permissions and receive the full draft on standard input. Dashtext leaves the draft unchanged, discards stdout and stderr, and reports success or failure from the exit status.
+Save this as `meeting.action.json` in the actions folder. It copies the title, appends the complete note to a Markdown file and archives it. The optional `shortcut` field assigns `Ctrl+Alt+1` in the drafts window. Slots 1–9 are available. Conflicting assignments disable that shortcut until you resolve them.
+
+```json
+{
+  "name": "File meeting notes",
+  "group": "Work",
+  "shortcut": 1,
+  "archive": true,
+  "steps": [
+    { "type": "copy", "text": "[[title]]" },
+    { "type": "append", "path": "~/Documents/Meetings.md", "text": "## [[date]]\\n\\n[[draft]]\\n\\n" }
+  ]
+}
+```
+
+| Step | Behavior |
+| --- | --- |
+| `copy` | Copy `text` with `wl-copy` on Wayland or `pbcopy` on macOS. |
+| `append` | Append `text` exactly, creating parent folders as needed. Use a fixed absolute or `~/` path. |
+| `open_url` | Open the rendered HTTP or HTTPS `url` in the default browser. |
+| `script` | Send `text` to the executable named by `script` in the actions folder. Its UTF-8 output becomes `[[result]]`. |
+| `http` | GET the rendered `url`, or POST a plain-text `body` if supplied. Requires curl. Only 2xx responses succeed. The UTF-8 response becomes `[[result]]`. Requests time out after 30 seconds and have an 8 MiB response limit. |
+| `replace` | Stage `text` as the new draft. Use `"text": "[[result]]"` after a script or HTTP step. Empty replacements are refused. |
+
+The default `text` for copy, append and script is `[[draft]]`. Other tags include `[[title]]`, `[[first_line]]`, `[[body]]`, `[[selection]]`, `[[tags]]`, `[[uuid]]`, `[[created_at]]`, `[[updated_at]]`, `[[date]]`, `[[date|%Y-%m]]` and `[[time]]`. Chain filters as in `[[selection|trim|url_encode]]`. Other filters include `json_escape`, `html_escape`, `uppercase`, `lowercase` and `truncate:80`.
+
+Steps read the original draft and selection. The last replacement and optional archive apply after all steps succeed, provided the same draft is still open and unchanged. The first failure stops execution. Earlier external effects such as appends and requests cannot be undone. Use Version History to recover previous draft text.
+
+Standalone executable scripts with a shebang still receive the entire draft on standard input. Dashtext discards their output and reports the exit status. Hidden files and symlinks are skipped.
+
+#### Manage action files from the terminal
+
+Use the filename without `.action.json` for edit and export. New files and imports never overwrite existing files. Share any referenced scripts separately.
+
+```bash
+dashtext actions new meeting
+dashtext actions edit meeting
+dashtext actions list
+dashtext actions check ./log.action.json
+dashtext actions import ./log.action.json
+dashtext actions export meeting ./meeting.action.json
+```
 
 ### Keyboard shortcuts
 
@@ -209,7 +261,7 @@ The release profile uses thin LTO with a single codegen unit. On small machines,
 
 Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
-- Multi-step actions and templates alongside the existing shell actions
+- Preview action results before running external steps
 - Global shortcuts via the XDG GlobalShortcuts portal
 - A capture API for external tools
 - Sync and eventually mobile apps

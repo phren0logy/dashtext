@@ -1,4 +1,4 @@
-//! User-installed executables receive a snapshot of the editor on stdin.
+//! Discover user actions and run them against a snapshot of the editor.
 
 use std::fs;
 use std::io::Write as _;
@@ -10,6 +10,7 @@ use std::process::Stdio;
 
 use anyhow::Context as _;
 use anyhow::ensure;
+use dashtext_core::Folder;
 use gpui_kit::App;
 use gpui_kit::AppContext as _;
 use gpui_kit::Context;
@@ -18,6 +19,7 @@ use gpui_kit::ParentElement as _;
 use gpui_kit::SharedString;
 use gpui_kit::Styled as _;
 use gpui_kit::Task;
+use gpui_kit::WeakEntity;
 use gpui_kit::Window;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::WindowExt as _;
@@ -27,14 +29,20 @@ use gpui_kit::component::list::ListItem;
 use gpui_kit::component::list::ListState;
 use gpui_kit::component::notification::Notification;
 
+use super::DraftsWindow;
+use crate::automation;
+use crate::automation::Outcome;
+use crate::automation::Snapshot;
 use crate::paths::Paths;
 
+#[derive(Clone)]
 struct Script {
     name: String,
     path: PathBuf,
+    action: Option<automation::Action>,
 }
 
-fn discover(dir: &Path) -> anyhow::Result<Vec<Script>> {
+fn discover(dir: &Path, mut warn: impl FnMut(String)) -> anyhow::Result<Vec<Script>> {
     let mut scripts = Vec::new();
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -50,10 +58,44 @@ fn discover(dir: &Path) -> anyhow::Result<Vec<Script>> {
             continue;
         }
         let metadata = entry.metadata()?;
-        if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 {
+        if !metadata.is_file() {
+            continue;
+        }
+        if name.ends_with(".action.json") {
+            let action = match fs::read(entry.path())
+                .map_err(anyhow::Error::from)
+                .and_then(|bytes| automation::parse(&bytes))
+            {
+                Ok(action) => action,
+                Err(err) => {
+                    warn(format!("Skipped {name} ({err})"));
+                    continue;
+                }
+            };
+            let mut label = action.name.clone();
+            if !action.group.is_empty() {
+                label = format!("{} / {label}", action.group);
+            }
+            if let Some(n) = action.shortcut {
+                label = format!(
+                    "{label}  ·  {}+Alt+{n}",
+                    if cfg!(target_os = "macos") {
+                        "Cmd"
+                    } else {
+                        "Ctrl"
+                    }
+                );
+            }
+            scripts.push(Script {
+                name: label,
+                path: entry.path(),
+                action: Some(action),
+            });
+        } else if metadata.permissions().mode() & 0o111 != 0 {
             scripts.push(Script {
                 name,
                 path: entry.path(),
+                action: None,
             });
         }
     }
@@ -82,14 +124,35 @@ fn run(path: &Path, text: &str) -> anyhow::Result<()> {
     sent
 }
 
-pub(super) fn show(text: String, window: &mut Window, cx: &mut App) {
-    if text.trim().is_empty() {
+pub(super) fn show(
+    this: &DraftsWindow,
+    slot: Option<u8>,
+    window: &mut Window,
+    cx: &mut Context<DraftsWindow>,
+) {
+    this.editor.update(cx, super::DraftEditor::save);
+    let editor = this.editor.read(cx);
+    let Some(draft) = editor
+        .draft()
+        .filter(|d| {
+            d.folder() != Folder::Trash
+                && !d.content().trim().is_empty()
+                && editor.error().is_none()
+        })
+        .cloned()
+    else {
         window.push_notification(
-            Notification::info("Type a draft before running an action."),
+            Notification::info("Save a nonempty draft outside Trash first."),
             cx,
         );
         return;
-    }
+    };
+    let snapshot = Snapshot {
+        draft,
+        selection: editor.selection(cx),
+        now: chrono::Local::now(),
+    };
+    let owner = cx.weak_entity();
     let Ok(dir) = Paths::actions() else {
         window.push_notification(
             Notification::error("Could not locate the actions directory."),
@@ -97,10 +160,15 @@ pub(super) fn show(text: String, window: &mut Window, cx: &mut App) {
         );
         return;
     };
-    let scripts = match discover(&dir) {
+    let scripts = match discover(&dir, |msg| {
+        window.push_notification(Notification::error(msg), cx);
+    }) {
         Ok(scripts) if scripts.is_empty() => {
             window.push_notification(
-                Notification::info(format!("Install executable scripts in {}", dir.display())),
+                Notification::info(format!(
+                    "Install .action.json files or scripts in {}",
+                    dir.display()
+                )),
                 cx,
             );
             return;
@@ -111,11 +179,28 @@ pub(super) fn show(text: String, window: &mut Window, cx: &mut App) {
             return;
         }
     };
+    if let Some(slot) = slot {
+        let mut found = scripts
+            .iter()
+            .filter(|s| s.action.as_ref().and_then(|a| a.shortcut) == Some(slot));
+        match (found.next(), found.next()) {
+            (Some(script), None) => start(script.clone(), snapshot, owner, window, cx),
+            (None, _) => {
+                window.push_notification(Notification::info("Unassigned action shortcut"), cx);
+            }
+            (Some(_), Some(_)) => window.push_notification(
+                Notification::error("Multiple actions use this shortcut"),
+                cx,
+            ),
+        }
+        return;
+    }
     let picker = Picker {
         matches: (0..scripts.len()).collect(),
         scripts,
         selected: None,
-        text,
+        snapshot,
+        owner,
     };
     let list = cx.new(|cx| {
         let mut list = ListState::new(picker, window, cx).searchable(true);
@@ -137,7 +222,8 @@ struct Picker {
     scripts: Vec<Script>,
     matches: Vec<usize>,
     selected: Option<IndexPath>,
-    text: String,
+    snapshot: Snapshot,
+    owner: WeakEntity<DraftsWindow>,
 }
 
 impl Picker {
@@ -196,7 +282,13 @@ impl ListDelegate for Picker {
         _: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
         let name = SharedString::from(self.script(ix)?.name.clone());
-        Some(ListItem::new(name.clone()).py_2().child(name))
+        Some(
+            ListItem::new(SharedString::from(
+                self.script(ix)?.path.to_string_lossy().into_owned(),
+            ))
+            .py_2()
+            .child(name),
+        )
     }
 
     fn set_selected_index(
@@ -212,32 +304,101 @@ impl ListDelegate for Picker {
         let Some(script) = self.selected.and_then(|ix| self.script(ix)) else {
             return;
         };
-        let path = script.path.clone();
-        let name = script.name.clone();
-        let text = std::mem::take(&mut self.text);
+        let script = script.clone();
         window.close_dialog(cx);
-        // A script can block on I/O. Keep it off the UI and GPUI worker threads.
-        let (sender, result) = async_channel::bounded(1);
-        if let Err(error) = std::thread::Builder::new().spawn(move || {
-            _ = sender.send_blocking(run(&path, &text));
-        }) {
-            window.push_notification(
-                Notification::error(format!("Could not start {name} ({error})")),
-                cx,
-            );
-            return;
-        }
-        window
-            .spawn(cx, async move |cx| {
-                let message = match result.recv().await {
-                    Ok(Ok(())) => Notification::success(format!("{name} completed")),
-                    Ok(Err(error)) => Notification::error(format!("{name} failed ({error})")),
-                    Err(_) => Notification::error(format!("{name} stopped unexpectedly")),
-                };
-                _ = cx.update(|window, cx| window.push_notification(message, cx));
-            })
-            .detach();
+        start(
+            script,
+            self.snapshot.clone(),
+            self.owner.clone(),
+            window,
+            cx,
+        );
     }
+}
+
+fn start(
+    script: Script,
+    snapshot: Snapshot,
+    owner: WeakEntity<DraftsWindow>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let name = script.name;
+    let draft = snapshot.draft.clone();
+    let (sender, result) = async_channel::bounded(1);
+    if let Err(error) = std::thread::Builder::new().spawn(move || {
+        let output = if let Some(action) = script.action {
+            script
+                .path
+                .parent()
+                .context("no actions directory")
+                .and_then(|dir| action.run(dir, &snapshot))
+        } else {
+            run(&script.path, snapshot.draft.content()).map(|()| Outcome {
+                archive: false,
+                replacement: None,
+            })
+        };
+        _ = sender.send_blocking(output);
+    }) {
+        window.push_notification(
+            Notification::error(format!("Could not start {name} ({error})")),
+            cx,
+        );
+        return;
+    }
+    window
+        .spawn(cx, async move |cx| {
+            let output = result
+                .recv()
+                .await
+                .context("action stopped unexpectedly")
+                .and_then(std::convert::identity);
+            _ = cx.update(|window, cx| {
+                let applied = output.and_then(|out| {
+                    if out.archive || out.replacement.is_some() {
+                        owner.update(cx, |this, cx| apply(this, &draft, out, window, cx))??;
+                    }
+                    Ok(())
+                });
+                let message = match applied {
+                    Ok(()) => Notification::success(format!("{name} completed")),
+                    Err(error) => Notification::error(format!("{name} failed ({error:#})")),
+                };
+                window.push_notification(message, cx);
+            });
+        })
+        .detach();
+}
+
+fn apply(
+    this: &mut DraftsWindow,
+    draft: &dashtext_core::Draft,
+    out: Outcome,
+    window: &mut Window,
+    cx: &mut Context<DraftsWindow>,
+) -> anyhow::Result<()> {
+    let editor = this.editor.read(cx);
+    ensure!(
+        editor.draft() == Some(draft) && editor.action_text(cx) == draft.content(),
+        "draft changed or switched, result skipped"
+    );
+    if let Some(text) = out.replacement {
+        this.editor
+            .update(cx, |editor, cx| editor.restore(text, window, cx));
+        ensure!(
+            this.editor.read(cx).error().is_none(),
+            "could not save action result"
+        );
+    }
+    if out.archive && draft.folder() != Folder::Archive {
+        let neighbor = this.neighbor_of(draft.id(), cx);
+        let moved = this
+            .library
+            .update(cx, |lib, cx| lib.move_to(draft.id(), Folder::Archive, cx))?;
+        this.move_on_if_gone(&moved, neighbor, window, cx);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -260,7 +421,7 @@ mod tests {
         script(dir, "First", "exit 0");
         fs::create_dir(dir.join("folder")).expect("mkdir");
         fs::write(dir.join("README"), "instructions").expect("write");
-        let names: Vec<_> = discover(dir)
+        let names: Vec<_> = discover(dir, |_| {})
             .expect("discover")
             .into_iter()
             .map(|s| s.name)
