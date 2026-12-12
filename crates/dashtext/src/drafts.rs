@@ -81,6 +81,8 @@ pub struct DraftsWindow {
     workspace: Workspace,
     workspaces: Vec<Workspace>,
     inactive_since: Option<std::time::Instant>,
+    library_focused: bool,
+    editor_only: bool,
     list: Entity<ListState<DraftList>>,
     list_view: Entity<DraftListView>,
     editor: Entity<DraftEditor>,
@@ -176,6 +178,8 @@ impl DraftsWindow {
             workspace,
             workspaces,
             inactive_since: None,
+            library_focused: false,
+            editor_only: false,
             list,
             list_view,
             editor,
@@ -346,7 +350,7 @@ impl DraftsWindow {
             self.show_scope(Scope::Inbox, window, cx);
         }
         self.new_draft(window, cx);
-        self.editor.focus_handle(cx).focus(window, cx);
+        self.focus_editor(window, cx);
     }
 
     fn new_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -391,7 +395,7 @@ impl DraftsWindow {
         }
         self.sync_menus(cx);
         if focus_editor {
-            self.editor.focus_handle(cx).focus(window, cx);
+            self.focus_editor(window, cx);
         }
         cx.notify();
     }
@@ -676,7 +680,36 @@ impl DraftsWindow {
             })
     }
 
-    fn render_list_pane(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn compact(window: &Window) -> bool {
+        window.viewport_size().width < window.rem_size() * 56.
+    }
+
+    fn focus_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.library_focused = false;
+        self.editor.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    fn focus_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.save_pending(cx) {
+            self.editor_only = false;
+            self.library_focused = true;
+            self.list.focus_handle(cx).focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn toggle_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let compact = Self::compact(window);
+        if (compact && !self.library_focused) || (!compact && self.editor_only) {
+            self.focus_library(window, cx);
+        } else {
+            self.editor_only = !compact;
+            self.focus_editor(window, cx);
+        }
+    }
+
+    fn render_list_pane(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let scope = self.scope();
         let count = self.list.read(cx).delegate().len();
 
@@ -704,6 +737,17 @@ impl DraftsWindow {
                             .child(count.to_string()),
                     )
                     .child(div().flex_1())
+                    .when(compact, |this| {
+                        this.child(
+                            Button::new("show-editor")
+                                .ghost()
+                                .small()
+                                .label("Editor")
+                                .on_click(|_, w, c| {
+                                    w.dispatch_action(commands::ToggleLibrary.boxed_clone(), c);
+                                }),
+                        )
+                    })
                     .when(scope == Scope::Trash, |this| {
                         this.child(
                             Button::new("empty-trash")
@@ -740,7 +784,7 @@ impl DraftsWindow {
             )
     }
 
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_toolbar(&self, single: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let draft = self.current_draft(cx);
         let exists = draft.is_some();
         let flagged = draft.as_ref().is_some_and(Draft::is_flagged);
@@ -764,10 +808,34 @@ impl DraftsWindow {
             .border_color(cx.theme().border)
             .map(title_bar_area)
             .child(
+                Button::new("toggle-library")
+                    .ghost()
+                    .small()
+                    .icon(if single {
+                        ComponentIconName::PanelLeftOpen
+                    } else {
+                        ComponentIconName::PanelLeftClose
+                    })
+                    .tooltip_with_action(
+                        if single {
+                            "Show library"
+                        } else {
+                            "Hide library"
+                        },
+                        &commands::ToggleLibrary,
+                        Some(DRAFTS_CONTEXT),
+                    )
+                    .on_click(|_, w, c| {
+                        w.dispatch_action(commands::ToggleLibrary.boxed_clone(), c);
+                    }),
+            )
+            .child(
                 div()
                     .flex_1()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
+                    .min_w_0()
+                    .truncate()
                     .children(location),
             )
             .child(
@@ -923,6 +991,48 @@ impl Focusable for DraftsWindow {
 }
 
 impl DraftsWindow {
+    fn render_panes(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let compact = Self::compact(window);
+        let single = compact || self.editor_only;
+        let panes = h_flex().flex_1().min_h_0().items_stretch();
+        if compact && self.library_focused {
+            return panes.child(self.render_sidebar(cx)).child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(self.render_list_pane(true, cx)),
+            );
+        }
+        let editor = v_flex()
+            .size_full()
+            .min_w_0()
+            .child(self.render_toolbar(single, cx))
+            .child(
+                self.editor
+                    .clone()
+                    .cached(StyleRefinement::default().flex_1().min_h_0()),
+            )
+            .child(self.render_status_bar(cx));
+        if single {
+            return panes.child(editor);
+        }
+        let rem = window.rem_size();
+        let max_list = (window.viewport_size().width - rem * 38.).min(rem * 36.);
+        panes.child(self.render_sidebar(cx)).child(
+            div().flex_1().min_w_0().h_full().child(
+                h_resizable("drafts-split")
+                    .child(
+                        resizable_panel()
+                            .size((rem * 22.).min(max_list))
+                            .size_range(rem * 16. ..max_list)
+                            .child(self.render_list_pane(false, cx)),
+                    )
+                    .child(resizable_panel().child(editor)),
+            ),
+        )
+    }
+
     fn command_root(&self, cx: &mut Context<Self>) -> Div {
         let root = v_flex().key_context(DRAFTS_CONTEXT);
         #[cfg(unix)]
@@ -981,8 +1091,6 @@ impl DraftsWindow {
 
 impl Render for DraftsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let list_width = window.rem_size() * 22.;
-
         self.command_root(cx)
             .on_action(cx.listener(|this, _: &commands::SaveDraft, _, cx| {
                 this.editor.update(cx, DraftEditor::save);
@@ -991,12 +1099,16 @@ impl Render for DraftsWindow {
                 this.start_new_draft(window, cx);
             }))
             .on_action(cx.listener(|this, _: &commands::FocusSearch, window, cx| {
-                this.list.focus_handle(cx).focus(window, cx);
+                this.focus_library(window, cx);
             }))
             .on_action(cx.listener(|this, _: &commands::FocusList, window, cx| {
-                this.editor.update(cx, DraftEditor::save);
-                this.list.focus_handle(cx).focus(window, cx);
+                this.focus_library(window, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &commands::ToggleLibrary, window, cx| {
+                    this.toggle_library(window, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &commands::ToggleFlag, window, cx| {
                 this.toggle_flag(window, cx);
             }))
@@ -1041,38 +1153,7 @@ impl Render for DraftsWindow {
                         .child(self.app_menu_bar.clone()),
                 )
             })
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .items_stretch()
-                    .child(self.render_sidebar(cx))
-                    .child(
-                        div().flex_1().min_w_0().h_full().child(
-                            h_resizable("drafts-split")
-                                .child(
-                                    resizable_panel()
-                                        .size(list_width)
-                                        .size_range(
-                                            window.rem_size() * 16.0..window.rem_size() * 36.0,
-                                        )
-                                        .child(self.render_list_pane(cx)),
-                                )
-                                .child(
-                                    resizable_panel().child(
-                                        v_flex()
-                                            .size_full()
-                                            .min_w_0()
-                                            .child(self.render_toolbar(cx))
-                                            .child(self.editor.clone().cached(
-                                                StyleRefinement::default().flex_1().min_h_0(),
-                                            ))
-                                            .child(self.render_status_bar(cx)),
-                                    ),
-                                ),
-                        ),
-                    ),
-            )
+            .child(self.render_panes(window, cx))
     }
 }
 
@@ -1236,6 +1317,36 @@ mod tests {
         type_keys(cx, window, &["backspace", "secondary-n"]);
         assert!(test_support::contents(cx, Scope::All).is_empty());
         assert_eq!(test_support::contents(cx, Scope::Trash), ["x"]);
+    }
+
+    #[gpui_kit::test]
+    fn narrow_tile_switches_between_search_and_editing(cx: &mut TestAppContext) {
+        use gpui_kit::px;
+        use gpui_kit::size;
+        let _dir = test_support::init(cx, &["Saturday", "Sunday"]);
+        let (window, drafts) = open_drafts(cx);
+        cx.simulate_window_resize(window.into(), size(px(640.), px(480.)));
+        cx.run_until_parked();
+        type_keys(cx, window, &["secondary-f"]);
+        assert!(cx.update(|cx| drafts.read(cx).library_focused));
+        type_keys(cx, window, &["text:Saturday"]);
+        type_keys(cx, window, &["enter"]);
+        assert!(!cx.update(|cx| drafts.read(cx).library_focused));
+        type_keys(cx, window, &["text: market"]);
+        assert_eq!(
+            open_content(cx, &drafts).as_deref(),
+            Some("Saturday market")
+        );
+        type_keys(cx, window, &["secondary-shift-b"]);
+        assert!(cx.update(|cx| drafts.read(cx).library_focused));
+        type_keys(cx, window, &["secondary-n"]);
+        assert!(!cx.update(|cx| drafts.read(cx).library_focused));
+        cx.simulate_window_resize(window.into(), size(px(1200.), px(800.)));
+        cx.run_until_parked();
+        type_keys(cx, window, &["secondary-shift-b"]);
+        assert!(cx.update(|cx| drafts.read(cx).editor_only));
+        type_keys(cx, window, &["secondary-f"]);
+        assert!(!cx.update(|cx| drafts.read(cx).editor_only));
     }
 
     #[gpui_kit::test]

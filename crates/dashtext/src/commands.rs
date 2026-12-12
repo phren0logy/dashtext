@@ -40,6 +40,7 @@ gpui_kit::actions!(
         FocusSearch,
         /// Move focus to the draft list.
         FocusList,
+        ToggleLibrary,
         /// Flag or unflag the current draft.
         ToggleFlag,
         /// Archive the current draft, or return an archived draft to the inbox.
@@ -93,6 +94,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-shift-h", History, drafts),
         KeyBinding::new("secondary-,", Settings, drafts),
         KeyBinding::new("secondary-f", FocusSearch, drafts),
+        KeyBinding::new("secondary-shift-b", ToggleLibrary, drafts),
         KeyBinding::new("secondary-shift-l", ToggleFlag, drafts),
         KeyBinding::new("secondary-shift-a", ToggleArchive, drafts),
         KeyBinding::new("secondary-shift-backspace", ToggleTrash, drafts),

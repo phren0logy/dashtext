@@ -18,6 +18,7 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 - **Quick capture window** — a small window for getting text down (a floating panel on macOS). `Ctrl+Enter` saves to the inbox; `Esc` keeps the text, tags and flag together for next time, even across restarts. If a save fails, the window stays open so you can retry or copy the text.
 - **Inbox, Flagged, Archive, All and Trash** — drafts live in one folder at a time; flags work across folders. The trash empties itself after 30 days.
 - **An editor that stays out of the way** — every draft is plain Markdown text. It saves as you type, the first line becomes the title, and erasing a saved draft moves its last nonempty version to Trash when you leave it.
+- **Tiled windows** — in a narrow tile, use `Ctrl+F` to browse the library and Enter to return to the editor. `Ctrl+Shift+B` toggles the library at any width.
 - **Search** — words must all match, `"quoted phrases"` match exactly, `-word` excludes.
 - **Tags and workspaces** — tag drafts during capture or later. Save a filter, sort order and list preview preference as a workspace.
 - **Markdown** — write with syntax highlighting and press `Ctrl+P` for a rendered preview.
@@ -236,6 +237,7 @@ dashtext actions export meeting ./meeting.action.json
 
 | Command | Shortcut |
 | --- | --- |
+| Toggle library and editor | `Ctrl+Shift+B` |
 | New draft | `Ctrl+N` |
 | Save now or retry a failed save | `Ctrl+S` |
 | Quick capture | `Ctrl+Shift+N` |

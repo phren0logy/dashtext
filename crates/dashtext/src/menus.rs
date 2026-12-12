@@ -102,6 +102,7 @@ fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action("All", commands::ShowAll),
             MenuItem::action("Trash", commands::ShowTrash),
             MenuItem::separator(),
+            MenuItem::action("Toggle Library", commands::ToggleLibrary),
             MenuItem::action("Search", commands::FocusSearch),
         ]),
     ]

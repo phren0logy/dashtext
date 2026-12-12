@@ -41,6 +41,7 @@ mod omarchy {
     use gpui_kit::Global;
     use gpui_kit::component::Theme;
     use gpui_kit::component::ThemeConfig;
+    use gpui_kit::component::highlighter::HighlightTheme;
     use notify::Event;
     use notify::RecursiveMode;
     use notify::Watcher as _;
@@ -144,9 +145,22 @@ mod omarchy {
                 "invalid {key}"
             );
         }
+        // GPUI keeps the previous syntax colors when highlight is absent.
+        // Start with the matching mode and use Omarchy's accent for headings.
+        let mode: gpui_kit::component::ThemeMode = serde_json::from_value(value["mode"].clone())?;
+        let base = if mode.is_dark() {
+            HighlightTheme::default_dark()
+        } else {
+            HighlightTheme::default_light()
+        };
+        let mut highlight = base.style.clone();
+        highlight.syntax.title = Some(serde_json::from_value(serde_json::json!({
+            "color": colors["primary.background"], "font_weight": 700
+        }))?);
         Ok(ThemeConfig {
             name: "Omarchy".into(),
-            mode: serde_json::from_value(value["mode"].take())?,
+            mode,
+            highlight: Some(highlight),
             colors: serde_json::from_value(value["colors"].take())?,
             ..ThemeConfig::default()
         })
@@ -191,6 +205,16 @@ mod omarchy {
                     reload(&path, cx);
                     let theme = Theme::global(cx);
                     assert_eq!(theme.is_dark(), mode == "dark");
+                    assert_eq!(theme.highlight_theme.appearance, theme.mode);
+                    assert_eq!(
+                        theme
+                            .highlight_theme
+                            .style
+                            .syntax
+                            .style("title")
+                            .and_then(|style| style.color),
+                        Some(theme.primary)
+                    );
                     assert_eq!(
                         theme.background,
                         gpui_kit::Hsla::from(gpui_kit::rgb(0x0012_3456))

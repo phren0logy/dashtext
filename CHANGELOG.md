@@ -20,6 +20,7 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ### Fixed
 
+- Adapt to narrow desktop tiles, show full tag rows and update Markdown colors when Omarchy changes themes.
 - Keep erased drafts recoverable in Trash and block navigation or closing when saving fails.
 - Save Quick Capture text, tags and flag together and preserve intentional trailing whitespace.
 

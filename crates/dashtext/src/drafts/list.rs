@@ -189,7 +189,7 @@ impl DraftList {
         // without body text lets its title use the second line instead.
         h_flex()
             .w_full()
-            .h_16()
+            .h_20()
             .my_1()
             .gap_2()
             .items_start()
@@ -204,7 +204,7 @@ impl DraftList {
                             .w_full()
                             .font_weight(FontWeight::MEDIUM)
                             .map(|this| {
-                                if has_preview {
+                                if has_preview || !row.labels.is_empty() {
                                     this.truncate()
                                 } else {
                                     this.line_clamp(2).text_ellipsis()
