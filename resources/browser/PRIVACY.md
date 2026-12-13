@@ -14,6 +14,8 @@ Connecting sends your token to the local receiver to check it. Saving sends the 
 
 The desktop app stores saved drafts in its local library and may include them in backups. Other software on your computer, including any sync or backup software you configure, may have access to those files. The extension does not sell this data or send it to third parties.
 
+On native Linux, Dashtext 0.9 syncs saved drafts by default with eligible devices on the same Tailscale account. This includes draft text, any links in the text, local tags, flags and synced edit history. The browser token stays on this computer. Use **Settings → Draft sync…** in Dashtext to turn sync off or exclude a device. Turning sync off leaves existing copies on other devices.
+
 ## Storage and deletion
 
 The token remains in this browser profile’s local extension storage, outside browser sync. Someone with access to the profile might be able to read it. **Connection settings → Forget** removes the saved token from this browser. Revoke that token in **File → Capture API** in Dashtext to stop future use.

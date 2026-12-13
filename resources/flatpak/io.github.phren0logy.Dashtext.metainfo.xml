@@ -28,6 +28,9 @@
   <content_rating type="oars-1.1"/>
   <supports><control>keyboard</control><control>pointing</control></supports>
   <releases>
+    <release version="0.9.0" date="2026-12-13">
+      <description><p>Navigate Markdown tables with Tab and Shift+Tab, edit local tags while processing the Inbox and keep flagged drafts open after a failed save.</p></description>
+    </release>
     <release version="0.8.2" date="2026-12-13">
       <description><p>Continue Markdown lists, find untagged drafts and save searches as workspaces.</p></description>
     </release>
