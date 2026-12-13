@@ -373,6 +373,7 @@
   "Save your edits before resolving this draft.": "Speichere deine Änderungen vor der Entscheidung.",
   "Excluding a device stops direct sync. Other devices may still share copies.": "Der Ausschluss stoppt die direkte Synchronisierung. Andere Geräte können weiterhin Kopien übertragen.",
   "Sync is off.": "Sync ist aus.",
+  "Some drafts are still pending. Retrying…": "Einige Entwürfe stehen noch aus. Neuer Versuch…",
   "Sync complete.": "Synchronisierung abgeschlossen.",
   "Sync interrupted. Retrying…": "Sync unterbrochen. Neuer Versuch…",
   "Sync paused. Check Tailscale.": "Sync pausiert. Prüfe Tailscale.",

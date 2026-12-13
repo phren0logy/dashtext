@@ -50,8 +50,6 @@ impl Store {
     /// Regular opens neither create this table nor change their durability setting.
     pub fn sync_init(&self) -> Result<()> {
         self.conn.pragma_update(None, "synchronous", "FULL")?;
-        // The preview has no permanent deletion protocol. Keep the document
-        // with its draft, even when another process tries to purge old Trash.
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS draft_sync (
@@ -74,6 +72,7 @@ impl Store {
                 SELECT RAISE(ABORT, 'Review this draft in sync settings before moving it.');
             END;",
         )?;
+        self.ensure_tombstones()?;
         tx.commit()?;
         Ok(())
     }
@@ -150,7 +149,10 @@ impl Store {
             ));
         }
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        if self.sync_draft(id)?.as_ref() != expected || self.sync_state(id)?.as_ref() != previous {
+        if self.sync_is_deleted(id)?
+            || self.sync_draft(id)?.as_ref() != expected
+            || self.sync_state(id)?.as_ref() != previous
+        {
             return Err(StoreError::SyncConflict(id));
         }
 
@@ -378,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn purge_never_discards_tracked_drafts() {
+    fn purge_persists_tombstones_and_rejects_stale_documents() {
         let mut store = Store::open_in_memory().expect("store");
         store.sync_init().expect("enable sync");
         let mut state = sample();
@@ -388,19 +390,20 @@ mod tests {
         let local = store
             .create_draft("local", Folder::Trash, false)
             .expect("local draft");
-        assert!(store.delete(id).is_err());
-        assert!(store.empty_trash().is_err());
-        assert!(store.purge_trash(Timestamp::from_millis(i64::MAX)).is_err());
         assert_eq!(
-            store.existing_draft(local.id()).expect("existing draft"),
-            local
+            store
+                .purge_trash(Timestamp::from_millis(i64::MAX))
+                .expect("purge"),
+            2
         );
-        store.delete(local.id()).expect("delete local draft");
-        assert_eq!(
-            store.sync_draft(id).expect("snapshot").as_ref(),
-            Some(&state.draft)
-        );
-        assert_eq!(store.sync_state(id).expect("checkpoint"), Some(state));
+        assert!(store.sync_is_deleted(id).expect("tombstone"));
+        assert!(store.sync_is_deleted(local.id()).expect("local tombstone"));
+        assert!(store.sync_draft(id).expect("snapshot").is_none());
+        assert!(store.sync_state(id).expect("checkpoint").is_none());
+        assert!(matches!(
+            store.sync_apply(None, None, &state),
+            Err(StoreError::SyncConflict(_))
+        ));
     }
 
     #[test]

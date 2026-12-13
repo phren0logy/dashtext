@@ -125,6 +125,9 @@ impl Store {
         if self.conn.prepare("PRAGMA foreign_key_check")?.exists([])? {
             return Err(StoreError::Corrupt("broken library references".into()));
         }
+        if self.conn.table_exists(None, "draft_tombstones")? {
+            self.validate_tombstones()?;
+        }
         let mut drafts = 0;
         let mut query = self
             .conn

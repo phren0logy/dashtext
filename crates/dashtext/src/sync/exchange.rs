@@ -14,11 +14,18 @@ use sha2::Sha256;
 use tailnet_sync::MAX_FRAME;
 use tailnet_sync::Session;
 
-const MAGIC: &[u8] = b"DTX1";
-const MAX_DOCS: usize = 20_000;
+// A session is one bounded round. Both sides derive the plan from the same
+// manifests. A retry filters committed hashes before applying either limit.
+const MAGIC: &[u8] = b"DTX2";
+const MAX_DOCS: usize = 250_000;
+const MAX_DOCUMENT: usize = 32 * 1024 * 1024;
 const MAX_TRANSFER: usize = 64 * 1024 * 1024;
-// Canonical UUID, big-endian u32 byte count, SHA-256 of serialized bytes.
+const ROUND_DOCS: usize = 512;
+// Magic, total count and per-sender rotation seed. Each record contains
+// a canonical UUID, big-endian u32 byte count and SHA-256 of serialized bytes.
+const HEADER: usize = 12;
 const RECORD: usize = 36 + 4 + 32;
+const PAGE: usize = (MAX_FRAME - HEADER) / RECORD;
 
 type Docs = BTreeMap<DraftId, Vec<u8>>;
 type Manifest = BTreeMap<DraftId, Entry>;
@@ -31,7 +38,7 @@ struct Entry {
 
 fn validate(id: DraftId, len: usize) -> Result<()> {
     ensure!(!id.as_uuid().is_nil(), "invalid draft UUID");
-    ensure!((1..=MAX_FRAME).contains(&len), "invalid document size");
+    ensure!(len > 0, "empty sync document");
     Ok(())
 }
 
@@ -51,58 +58,158 @@ fn manifest(docs: &Docs) -> Result<Manifest> {
         .collect()
 }
 
-fn encode(entries: &Manifest) -> Result<Vec<u8>> {
-    let mut frame = MAGIC.to_vec();
-    for (id, entry) in entries {
-        frame.extend_from_slice(id.to_string().as_bytes());
-        frame.extend_from_slice(&u32::try_from(entry.len)?.to_be_bytes());
-        frame.extend_from_slice(&entry.hash);
-    }
-    Ok(frame)
+trait Frames {
+    fn send(&mut self, bytes: &[u8]) -> Result<()>;
+    fn receive(&mut self) -> Result<Vec<u8>>;
 }
 
-fn decode(frame: &[u8]) -> Result<Manifest> {
-    let bytes = frame.strip_prefix(MAGIC).context("invalid sync manifest")?;
-    ensure!(
-        bytes.len().is_multiple_of(RECORD) && bytes.len() <= MAX_DOCS * RECORD,
-        "invalid manifest size"
-    );
-    let mut entries = Manifest::new();
-    for record in bytes.chunks_exact(RECORD) {
-        let raw = std::str::from_utf8(&record[..36])?;
-        let id: DraftId = raw.parse().ok().context("invalid draft UUID")?;
-        ensure!(
-            raw == id.to_string() && entries.keys().next_back().is_none_or(|last| *last < id),
-            "invalid manifest key"
-        );
-        let len = usize::try_from(u32::from_be_bytes(record[36..40].try_into()?))?;
-        validate(id, len)?;
-        entries.insert(
-            id,
-            Entry {
-                len,
-                hash: record[40..].try_into()?,
-            },
-        );
+impl Frames for Session {
+    fn send(&mut self, bytes: &[u8]) -> Result<()> {
+        Session::send(self, bytes)
     }
-    Ok(entries)
+    fn receive(&mut self) -> Result<Vec<u8>> {
+        Session::receive(self)
+    }
+}
+
+// UUIDv7 has a time prefix and a random suffix. Grouping by suffix keeps
+// recent edits spread across the buckets without storing per-peer state.
+type Summary = [[u8; 32]; 256];
+
+fn bucket(id: DraftId) -> usize {
+    usize::from(id.as_uuid().as_bytes()[15])
+}
+
+fn summary(entries: &Manifest) -> Summary {
+    let mut hashes: [Sha256; 256] = std::array::from_fn(|_| Sha256::new());
+    for (&id, entry) in entries {
+        let digest = &mut hashes[bucket(id)];
+        digest.update(id.as_uuid().as_bytes());
+        digest.update(entry.hash);
+    }
+    hashes.map(|hash| hash.finalize().into())
+}
+
+fn compare(session: &mut impl Frames, initiator: bool, local: &Summary) -> Result<Summary> {
+    let bytes = local.as_flattened();
+    if initiator {
+        session.send(bytes)?;
+    }
+    let frame = session.receive()?;
+    ensure!(frame.len() == bytes.len(), "invalid bucket summary");
+    if !initiator {
+        session.send(bytes)?;
+    }
+    let mut remote = [[0; 32]; 256];
+    remote.as_flattened_mut().copy_from_slice(&frame);
+    Ok(remote)
+}
+
+fn send_manifest(session: &mut impl Frames, entries: &Manifest, seed: u32) -> Result<()> {
+    let count = u32::try_from(entries.len())?.to_be_bytes();
+    let mut iter = entries.iter();
+    loop {
+        let mut frame = MAGIC.to_vec();
+        frame.extend_from_slice(&count);
+        frame.extend_from_slice(&seed.to_be_bytes());
+        for (id, entry) in iter.by_ref().take(PAGE) {
+            frame.extend_from_slice(id.to_string().as_bytes());
+            // Preserve the hash even for unsupported sizes. Never let an
+            // oversized local draft prevent unrelated changes from syncing.
+            frame.extend_from_slice(&u32::try_from(entry.len).unwrap_or(u32::MAX).to_be_bytes());
+            frame.extend_from_slice(&entry.hash);
+        }
+        session.send(&frame)?;
+        if iter.len() == 0 {
+            return Ok(());
+        }
+    }
+}
+
+fn receive_manifest(session: &mut impl Frames) -> Result<(Manifest, u32)> {
+    let mut entries = Manifest::new();
+    let mut header = None;
+    loop {
+        let frame = session.receive()?;
+        ensure!(
+            frame.len() >= HEADER && frame.starts_with(MAGIC),
+            "invalid sync manifest"
+        );
+        let count = usize::try_from(u32::from_be_bytes(frame[4..8].try_into()?))?;
+        let seed = u32::from_be_bytes(frame[8..12].try_into()?);
+        ensure!(
+            count <= MAX_DOCS && header.is_none_or(|h| h == (count, seed)),
+            "invalid manifest header"
+        );
+        header = Some((count, seed));
+        let bytes = &frame[HEADER..];
+        ensure!(
+            bytes.len() == (count - entries.len()).min(PAGE) * RECORD,
+            "invalid manifest size"
+        );
+        for record in bytes.chunks_exact(RECORD) {
+            let raw = std::str::from_utf8(&record[..36])?;
+            let id: DraftId = raw.parse().ok().context("invalid draft UUID")?;
+            ensure!(
+                raw == id.to_string() && entries.keys().next_back().is_none_or(|last| *last < id),
+                "invalid manifest key"
+            );
+            let len = usize::try_from(u32::from_be_bytes(record[36..40].try_into()?))?;
+            validate(id, len)?;
+            entries.insert(
+                id,
+                Entry {
+                    len,
+                    hash: record[40..].try_into()?,
+                },
+            );
+        }
+        if entries.len() == count {
+            return Ok((entries, seed));
+        }
+    }
 }
 
 type Batch = Vec<(DraftId, Entry)>;
 
-fn batches(source: &Manifest, destination: &Manifest) -> Result<Vec<Batch>> {
+fn batches(source: &Manifest, destination: &Manifest, seed: u32) -> (Vec<Batch>, bool) {
+    let mut changes: Vec<_> = source
+        .iter()
+        .filter(|(id, entry)| destination.get(id) != Some(entry))
+        .map(|(&id, &entry)| (id, entry))
+        .collect();
+    // Rotate *differences*, not the entire library. Even if one device keeps
+    // changing its earliest entries, the next round can reach the others.
+    let count = changes.len();
+    if count != 0 {
+        changes.rotate_left(seed as usize % count);
+    }
+    // Reserve one slot each for a normal update and a fragmented document.
+    // Together these always fit the round budget.
+    if let Some(i) = changes.iter().position(|(_, entry)| entry.len <= MAX_FRAME) {
+        changes.swap(0, i);
+        if let Some(i) = changes
+            .iter()
+            .position(|(_, entry)| entry.len > MAX_FRAME && entry.len <= MAX_DOCUMENT)
+        {
+            changes.swap(1, i);
+        }
+    }
     let mut result = Vec::new();
     let mut batch = Batch::new();
     let mut size = 0;
     let mut remaining = MAX_TRANSFER;
-    for (&id, &entry) in source {
-        if destination.get(&id) == Some(&entry) {
+    let mut sent = 0;
+    for (id, entry) in changes {
+        if sent == ROUND_DOCS {
+            break;
+        }
+        if entry.len > MAX_DOCUMENT || entry.len > remaining {
             continue;
         }
-        remaining = remaining
-            .checked_sub(entry.len)
-            .context("sync transfer too large")?;
-        if size + entry.len > MAX_FRAME {
+        remaining -= entry.len;
+        sent += 1;
+        if !batch.is_empty() && size + entry.len > MAX_FRAME {
             result.push(std::mem::take(&mut batch));
             size = 0;
         }
@@ -112,7 +219,7 @@ fn batches(source: &Manifest, destination: &Manifest) -> Result<Vec<Batch>> {
     if !batch.is_empty() {
         result.push(batch);
     }
-    Ok(result)
+    (result, sent < count)
 }
 
 fn unpack(batch: &Batch, mut frame: &[u8], incoming: &mut Docs) -> Result<()> {
@@ -142,153 +249,347 @@ fn unpack(batch: &Batch, mut frame: &[u8], incoming: &mut Docs) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn exchange(session: &mut Session, initiator: bool, docs: &Docs) -> Result<Docs> {
-    let local = manifest(docs)?;
-    let frame = encode(&local)?;
-    if initiator {
-        session.send(&frame)?;
+fn send_batch(session: &mut impl Frames, batch: &Batch, docs: &Docs) -> Result<()> {
+    if let [(id, _)] = batch.as_slice() {
+        for chunk in docs.get(id).context("missing draft")?.chunks(MAX_FRAME) {
+            session.send(chunk)?;
+        }
+    } else {
+        let mut bytes = Vec::new();
+        for (id, _) in batch {
+            bytes.extend_from_slice(docs.get(id).context("missing draft")?);
+        }
+        session.send(&bytes)?;
     }
-    let remote = decode(&session.receive()?)?;
-    let outbound = batches(&local, &remote)?;
-    let inbound = batches(&remote, &local)?;
-    if !initiator {
-        session.send(&frame)?;
-    }
+    Ok(())
+}
 
+fn receive_batch(session: &mut impl Frames, batch: &Batch, incoming: &mut Docs) -> Result<()> {
+    let len: usize = batch.iter().map(|(_, e)| e.len).sum();
+    let mut bytes = session.receive()?;
+    ensure!(bytes.len() == len.min(MAX_FRAME), "wrong batch size");
+    while bytes.len() < len {
+        let frame = session.receive()?;
+        ensure!(
+            frame.len() == (len - bytes.len()).min(MAX_FRAME),
+            "wrong chunk size"
+        );
+        bytes.extend_from_slice(&frame);
+    }
+    unpack(batch, &bytes, incoming)
+}
+
+pub(super) fn exchange(
+    session: &mut Session,
+    initiator: bool,
+    docs: &Docs,
+) -> Result<(Docs, bool)> {
+    let seed = getrandom::u32()
+        .ok()
+        .context("sync round seed unavailable")?;
+    exchange_frames(session, initiator, docs, seed)
+}
+
+fn exchange_frames(
+    session: &mut impl Frames,
+    initiator: bool,
+    docs: &Docs,
+    seed: u32,
+) -> Result<(Docs, bool)> {
+    let mut local = manifest(docs)?;
+    let ours = summary(&local);
+    let theirs = compare(session, initiator, &ours)?;
+    if ours == theirs {
+        return Ok((Docs::new(), false));
+    }
+    let changed = |i: usize| ours[i] != theirs[i];
+    local.retain(|&id, _| changed(bucket(id)));
+    if initiator {
+        send_manifest(session, &local, seed)?;
+    }
+    let (remote, remote_seed) = receive_manifest(session)?;
+    let received = summary(&remote);
+    ensure!(
+        remote.keys().all(|&id| changed(bucket(id)))
+            && (0..theirs.len()).all(|i| !changed(i) || received[i] == theirs[i]),
+        "manifest does not match summary"
+    );
+    if !initiator {
+        send_manifest(session, &local, seed)?;
+    }
+    let (outbound, more_out) = batches(&local, &remote, seed);
+    let (inbound, more_in) = batches(&remote, &local, remote_seed);
     let mut incoming = Docs::new();
     for sending in [initiator, !initiator] {
         if sending {
             for batch in &outbound {
-                let mut bytes = Vec::new();
-                for (id, _) in batch {
-                    bytes.extend_from_slice(docs.get(id).context("missing local draft")?);
-                }
-                session.send(&bytes)?;
+                send_batch(session, batch, docs)?;
             }
         } else {
             for batch in &inbound {
-                unpack(batch, &session.receive()?, &mut incoming)?;
+                receive_batch(session, batch, &mut incoming)?;
             }
         }
     }
-    Ok(incoming)
+    Ok((incoming, more_out || more_in))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
+    use std::sync::mpsc::Receiver;
+    use std::sync::mpsc::Sender;
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    use automerge::ObjType;
     use automerge::transaction::Transactable;
 
     use super::*;
+
+    #[derive(Default)]
+    struct Buffer(VecDeque<Vec<u8>>);
+    impl Frames for Buffer {
+        fn send(&mut self, bytes: &[u8]) -> Result<()> {
+            ensure!(bytes.len() <= MAX_FRAME, "large frame");
+            self.0.push_back(bytes.to_vec());
+            Ok(())
+        }
+        fn receive(&mut self) -> Result<Vec<u8>> {
+            self.0.pop_front().context("missing frame")
+        }
+    }
+    // Use nonblocking sends and timed receives so a protocol mismatch cannot hang CI.
+    struct Pipe(Sender<Vec<u8>>, Receiver<Vec<u8>>);
+    impl Frames for Pipe {
+        fn send(&mut self, bytes: &[u8]) -> Result<()> {
+            ensure!(bytes.len() <= MAX_FRAME, "large frame");
+            self.0.send(bytes.to_vec())?;
+            Ok(())
+        }
+        fn receive(&mut self) -> Result<Vec<u8>> {
+            Ok(self.1.recv_timeout(Duration::from_secs(10))?)
+        }
+    }
+
+    fn round(a: &mut Docs, b: &mut Docs) -> Result<(usize, usize, bool)> {
+        let (tx, rx) = channel();
+        let (tx2, rx2) = channel();
+        let ((left, more), (right, other_more)) = std::thread::scope(|s| -> Result<_> {
+            let child = s.spawn(|| exchange_frames(&mut Pipe(tx, rx2), true, a, 1));
+            let peer = exchange_frames(&mut Pipe(tx2, rx), false, b, 2)?;
+            Ok((
+                child
+                    .join()
+                    .map_err(|_panic| anyhow::anyhow!("peer failed"))??,
+                peer,
+            ))
+        })?;
+        ensure!(more == other_more, "peers disagree on progress");
+        let counts = (left.len(), right.len(), more);
+        a.extend(left);
+        b.extend(right);
+        Ok(counts)
+    }
 
     fn document(id: DraftId, text: &str) -> Result<Vec<u8>> {
         let mut doc = Automerge::new();
         let mut tx = doc.transaction();
         tx.put(ROOT, "id", id.to_string())?;
-        tx.put(ROOT, "text", text)?;
+        let body = tx.put_object(ROOT, "body", ObjType::Text)?;
+        tx.splice_text(body, 0, 0, text)?;
+        tx.put(ROOT, "flagged", false)?;
+        tx.put(ROOT, "archived", false)?;
+        tx.put_object(ROOT, "tags", ObjType::Map)?;
+        let position = tx.put_object(ROOT, "position", ObjType::Map)?;
+        tx.put(position, "state", "live")?;
         tx.commit();
         Ok(doc.save())
     }
 
-    #[test]
-    #[allow(
-        clippy::panic_in_result_fn,
-        reason = "test assertions with fallible fixture setup"
-    )]
-    fn empty_and_incremental() -> Result<()> {
-        let empty = decode(&encode(&manifest(&Docs::new())?)?)?;
-        assert!(batches(&empty, &empty)?.is_empty());
-        let shared = DraftId::default();
-        let changed = DraftId::default();
-        let new = DraftId::default();
-        let a = Docs::from([
-            (shared, document(shared, "same")?),
-            (changed, document(changed, "left")?),
-        ]);
-        let mut b = a.clone();
-        b.insert(changed, document(changed, "right")?);
-        b.insert(new, document(new, "new")?);
-        let left = manifest(&a)?;
-        let right = decode(&encode(&manifest(&b)?)?)?;
-        assert!(batches(&right, &right)?.is_empty());
-        assert_eq!(
-            batches(&left, &right)?
-                .into_iter()
-                .flatten()
-                .map(|(id, _)| id)
-                .collect::<Vec<_>>(),
-            [changed]
-        );
-        let mut received = Docs::new();
-        for batch in batches(&right, &left)? {
-            let bytes = batch
-                .iter()
-                .flat_map(|(id, _)| b[id].iter().copied())
-                .collect::<Vec<_>>();
-            unpack(&batch, &bytes, &mut received)?;
+    fn library(count: usize) -> Result<Docs> {
+        let mut docs = Docs::new();
+        for i in 0..count {
+            let id = DraftId::default();
+            let text = format!(
+                "Project notes {i}\nCheck measurements and follow up with the installer on Friday."
+            );
+            docs.insert(id, document(id, &text)?);
         }
-        b.remove(&shared);
-        assert_eq!(received, b);
-        Ok(())
+        Ok(docs)
     }
 
     #[test]
-    #[allow(
-        clippy::panic_in_result_fn,
-        reason = "test assertions with fallible fixture setup"
-    )]
-    fn malformed_manifest_and_payloads() -> Result<()> {
-        let id = DraftId::default();
-        let docs = Docs::from([(id, document(id, "draft")?)]);
-        let entries = manifest(&docs)?;
-        let mut wire = encode(&entries)?;
-        assert!(decode(&wire[1..]).is_err());
-        wire.extend_from_within(MAGIC.len()..);
-        assert!(decode(&wire).is_err());
-        wire.truncate(MAGIC.len() + RECORD);
-        wire[MAGIC.len()] = b'x';
-        assert!(decode(&wire).is_err());
+    fn offline_peers_exchange_incrementally_across_restarts() {
+        let mut a = library(ROUND_DOCS + 7).expect("laptop");
+        let mut b = library(2).expect("desktop");
+        let mut c = library(3).expect("tablet");
+        assert_eq!(round(&mut a, &mut b).expect("first"), (2, ROUND_DOCS, true));
+        assert_eq!(
+            round(&mut b, &mut c).expect("second"),
+            (3, ROUND_DOCS, true)
+        );
+        // A draft added offline can fit alongside the seven unsent drafts.
+        a.extend(library(1).expect("new"));
+        assert_eq!(round(&mut a, &mut b).expect("resume"), (3, 8, false));
+        assert_eq!(round(&mut a, &mut c).expect("catch up"), (0, 10, false));
+        assert_eq!(
+            round(&mut b, &mut c).expect("duplicate retry"),
+            (0, 0, false)
+        );
+        assert!(a == b && b == c);
+    }
 
-        let batch = batches(&entries, &Manifest::new())?
-            .pop()
-            .context("missing batch")?;
+    #[test]
+    fn matching_buckets_only_send_the_summary() {
+        let docs = library(30).expect("drafts");
+        let mut buffer = Buffer::default();
+        let hashes = summary(&manifest(&docs).expect("manifest"));
+        buffer.send(hashes.as_flattened()).expect("peer");
+        let (updates, more) = exchange_frames(&mut buffer, false, &docs, 1).expect("equal");
+        assert!(updates.is_empty() && !more);
+        assert_eq!(buffer.0.len(), 1);
+        assert_eq!(buffer.0[0].len(), 8192);
+        buffer.0[0][0] ^= 1;
+        send_manifest(&mut buffer, &Manifest::new(), 42).expect("inconsistent");
+        assert!(exchange_frames(&mut buffer, false, &docs, 1).is_err());
+    }
+
+    #[test]
+    fn empty_and_same_length_edits() {
+        assert_eq!(
+            round(&mut Docs::new(), &mut Docs::new()).expect("empty"),
+            (0, 0, false)
+        );
+        let id = DraftId::default();
+        let a = Docs::from([(id, b"first".to_vec())]);
+        let b = Docs::from([(id, b"other".to_vec())]);
+        let left = manifest(&a).expect("left");
+        let right = manifest(&b).expect("right");
+        let (plan, pending) = batches(&left, &right, 0);
+        assert_eq!(plan.len(), 1);
+        assert!(!pending);
+    }
+
+    #[test]
+    fn page_boundaries_are_strict() {
+        let mut entries = Manifest::new();
+        for _ in 0..=PAGE {
+            entries.insert(
+                DraftId::default(),
+                Entry {
+                    len: 1,
+                    hash: [0; 32],
+                },
+            );
+        }
+        let mut buffer = Buffer::default();
+        send_manifest(&mut buffer, &entries, 847).expect("encode");
+        assert_eq!(buffer.0.len(), 2);
+        let pages = buffer.0.clone();
+        let (decoded, seed) = receive_manifest(&mut buffer).expect("two pages");
+        assert!(entries == decoded);
+        assert_eq!(seed, 847);
+        for bad in [0, 4, 8, HEADER] {
+            buffer.0.clone_from(&pages);
+            buffer.0[1][bad] = b'x';
+            assert!(receive_manifest(&mut buffer).is_err());
+        }
+        buffer.0.clone_from(&pages);
+        let first = pages[0][HEADER..HEADER + RECORD].to_vec();
+        buffer.0[1][HEADER..].copy_from_slice(&first);
+        assert!(receive_manifest(&mut buffer).is_err());
+        buffer.0 = pages;
+        buffer.0.pop_back();
+        assert!(receive_manifest(&mut buffer).is_err());
+    }
+
+    #[test]
+    fn frame_fragmentation_and_corruption() {
+        let mut doc = Automerge::new();
+        let id = DraftId::default();
+        let mut payload = vec![0; MAX_FRAME + 20];
+        getrandom::fill(&mut payload).expect("incompressible fixture");
+        let mut tx = doc.transaction();
+        tx.put(ROOT, "id", id.to_string()).expect("id");
+        tx.put(ROOT, "bytes", payload).expect("bytes");
+        tx.commit();
+        let docs = Docs::from([(id, doc.save())]);
+        let entries = manifest(&docs).expect("manifest");
+        let (batches, more) = batches(&entries, &Manifest::new(), 0);
+        assert!(!more);
+        let mut buffer = Buffer::default();
+        let batch = &batches[0];
+        send_batch(&mut buffer, batch, &docs).expect("send");
+        assert_eq!(buffer.0.len(), 2);
+        let original = buffer.0.clone();
+        let mut incoming = Docs::new();
+        receive_batch(&mut buffer, batch, &mut incoming).expect("reassemble");
+        assert_eq!(incoming, docs);
+        for index in 0..2 {
+            let mut pages = original.clone();
+            pages[index].pop();
+            assert!(receive_batch(&mut Buffer(pages), batch, &mut Docs::new()).is_err());
+        }
+        buffer.0 = original;
+        buffer.0[1][0] ^= 1;
+        assert!(receive_batch(&mut buffer, batch, &mut Docs::new()).is_err());
         let mut swapped = batch.clone();
         swapped[0].0 = DraftId::default();
         assert!(unpack(&swapped, &docs[&id], &mut Docs::new()).is_err());
-        let mut bytes = docs[&id].clone();
-        bytes.push(1);
-        assert!(unpack(&batch, &bytes, &mut Docs::new()).is_err());
-        bytes.pop();
-        bytes[0] ^= 1;
-        assert!(unpack(&batch, &bytes, &mut Docs::new()).is_err());
-        assert!(unpack(&batch, &[], &mut Docs::new()).is_err());
-        let bad = manifest(&Docs::from([(id, vec![1])]))?;
-        let invalid = batches(&bad, &Manifest::new())?
-            .pop()
-            .context("missing batch")?;
+        assert!(unpack(batch, &[], &mut Docs::new()).is_err());
+        let invalid = vec![(
+            id,
+            Entry {
+                len: 1,
+                hash: Sha256::digest([1]).into(),
+            },
+        )];
         assert!(unpack(&invalid, &[1], &mut Docs::new()).is_err());
-        Ok(())
     }
 
     #[test]
-    #[allow(
-        clippy::panic_in_result_fn,
-        reason = "test assertions with fallible fixture setup"
-    )]
-    fn limits_before_transfer() -> Result<()> {
-        let id = DraftId::default();
-        assert!(validate(id, 0).is_err());
-        assert!(validate(id, MAX_FRAME + 1).is_err());
+    fn ordinary_updates_fit_while_large_docs_are_pending() {
         let mut entries = Manifest::new();
-        let full = Entry {
-            len: MAX_FRAME,
-            hash: [0; 32],
-        };
-        for _ in 0..MAX_TRANSFER / MAX_FRAME {
-            entries.insert(DraftId::default(), full);
+        let small = DraftId::default();
+        entries.insert(
+            small,
+            Entry {
+                len: 1,
+                hash: [0; 32],
+            },
+        );
+        for len in [MAX_DOCUMENT, MAX_DOCUMENT, MAX_DOCUMENT + 1] {
+            entries.insert(DraftId::default(), Entry { len, hash: [0; 32] });
         }
-        assert_eq!(batches(&entries, &Manifest::new())?.len(), entries.len());
-        entries.insert(id, full);
-        assert!(batches(&entries, &Manifest::new()).is_err());
-        Ok(())
+        for seed in 0..4 {
+            let (plan, more) = batches(&entries, &Manifest::new(), seed);
+            assert!(more);
+            assert_eq!(plan.len(), 2);
+            assert_eq!(plan[0][0].0, small);
+            assert_eq!(plan[1][0].1.len, MAX_DOCUMENT);
+        }
+        assert!(validate(small, 0).is_err());
+        assert!(batches(&entries, &entries, 0).0.is_empty());
+    }
+
+    #[test]
+    #[ignore = "large in-memory Automerge workload, run with --ignored --nocapture"]
+    fn large_library_round() {
+        let now = std::time::Instant::now();
+        let mut a = library(100_000).expect("sample library");
+        let setup = now.elapsed();
+        let mut b = a.clone();
+        b.extend(library(42).expect("offline additions"));
+        let start = std::time::Instant::now();
+        let received = round(&mut a, &mut b).expect("receive");
+        let elapsed = start.elapsed();
+        assert_eq!(received, (42, 0, false));
+        let start = std::time::Instant::now();
+        assert_eq!(round(&mut a, &mut b).expect("replay"), (0, 0, false));
+        eprintln!(
+            "100k drafts, seed {setup:?}, receive 42 {elapsed:?}, unchanged replay {:?}",
+            start.elapsed()
+        );
     }
 }

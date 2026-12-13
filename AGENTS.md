@@ -20,6 +20,8 @@ Favor reusing and composing existing tags over creating new ones. Let people com
 
 Apply the [Omarchy acceptance criteria](README.md#omarchy-acceptance-criteria) to every desktop change. Keep Rust and GPUI. Check keyboard access, focus, recovery, live desktop preferences and idle behavior. Exercise a standalone desktop too. Preserve user configuration on install, upgrade and removal. Run the relevant integration checks below the criteria and report any gaps.
 
+Keep existing Dashtext installations on the latest validated build without a separate preview track. Back up each library first, preserve local settings and report any skipped devices. Use disposable libraries for network tests and set `DASHTEXT_SYNC_OFF=1` in unrelated desktop tests.
+
 ## Development Commands
 
 ```bash

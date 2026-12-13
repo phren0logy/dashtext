@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 /// Stable identity of a draft.
 ///
-/// Identifiers are UUIDv7, so they sort by creation time and can be generated
-/// on any device without coordination, which keeps sync possible later.
+/// New drafts use UUIDv7, so they sort by creation time and can be generated
+/// on any device without coordination. Recovered copies use deterministic `UUIDv8`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DraftId(Uuid);
 
@@ -16,6 +16,10 @@ impl DraftId {
     #[must_use]
     pub(crate) fn new() -> Self {
         Self(Uuid::now_v7())
+    }
+
+    pub(crate) fn recovered(bytes: [u8; 16]) -> Self {
+        Self(uuid::Builder::from_custom_bytes(bytes).into_uuid())
     }
 
     #[must_use]

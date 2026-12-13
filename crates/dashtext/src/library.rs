@@ -60,10 +60,6 @@ impl Library {
                 store,
                 counts: OnceCell::new(),
             };
-            #[cfg(target_os = "linux")]
-            if crate::sync::available() {
-                return library;
-            }
             library.purge_old_trash(cx);
             // The app may run for weeks; keep emptying the trash while it does.
             cx.spawn(async move |this, cx| {
@@ -472,6 +468,18 @@ impl Library {
     ) -> anyhow::Result<()> {
         edit.apply(&mut self.store)?;
         if edit.visible() {
+            self.reload(cx);
+        }
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn sync_delete(
+        &mut self,
+        id: DraftId,
+        digest: [u8; 32],
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        if self.store.sync_delete(id, digest)? {
             self.reload(cx);
         }
         Ok(())

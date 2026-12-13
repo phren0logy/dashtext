@@ -8,11 +8,11 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 ## Desktop integration
 
-The Linux desktop preview uses profile `sync-preview` under the normal data and runtime directories. It has its own database, policy and instance socket. Only processes started with `DASHTEXT_SYNC_PREVIEW=1` participate. Both peers need Tailscale IPv4, the Tailscale CLI, GNU timeout and access to TCP 49374 on their Tailscale interfaces. The application never changes the tailnet policy.
+Native Linux builds use the regular library and store preferences in `sync.json` beside it. The desktop uses protocol `dashtext/2`. Both peers need Tailscale IPv4, the Tailscale CLI, GNU timeout and access to TCP 49374 on their Tailscale interfaces. The application never changes the tailnet policy.
 
-The lower stable node ID initiates. Discovery retries after five seconds, then roughly every 30 seconds. The listener stays open during refreshes. On connection both sides compare UUIDs and SHA-256 hashes. They exchange only changed or missing Automerge documents, including their history. This is a document-level transfer, not a per-keystroke delta. Limits are 20,000 drafts, 2 MiB per document and 64 MiB of changed documents per direction. An oversized batch or a reused UUID without common history can prevent a success receipt.
+The lower stable node ID initiates. Discovery retries after five seconds, then roughly every 30 seconds. The listener stays open during refreshes. On connection both sides compare UUIDs and SHA-256 hashes. They exchange only changed or missing Automerge documents, including their history. This is a document-level transfer, not a per-keystroke delta. Up to 250,000 drafts can participate. A round carries up to 512 documents or 64 MiB each way in frames of at most 2 MiB. Larger batches continue in later rounds. A document over 32 MiB remains pending. A partial round never advances the last successful sync time.
 
-The network worker reads snapshots and sends proposed edits to the UI writer. Each draft and its checkpoint commit together after checking the previous draft and checkpoint. Both sides acknowledge committed exchanges. Lost receipts are safe to retry. Source attribution, workspace settings and active Scratchpad contents are local. Do not restore a real library into this test profile.
+The network worker reads snapshots and sends proposed edits to the UI writer. Each draft and its checkpoint commit together after checking the previous draft and checkpoint. Both sides acknowledge committed exchanges. Lost receipts are safe to retry. Source attribution, workspace settings and active Scratchpad contents are local.
 
 To run a disposable two-machine desktop check, run the command below from the project root on each machine. Use `left` on one and `right` on the other. Replace the peer ID with the other device’s stable Tailscale ID. The script restricts discovery to that peer and uses a private headless Sway session.
 
@@ -23,7 +23,9 @@ DASHTEXT_TEST_SYNC_SIDE=left DASHTEXT_TEST_SYNC_PEER=PEER_ID \
 
 ### Desktop results, December 13, 2026
 
-Strix and the XPS each created a tagged draft in a private Sway session. The packaged desktop apps discovered each other and received both drafts. With the apps stopped, one machine prepended text and the other appended text to the same draft. Both reopened with the complete merged text, two drafts, a fresh receipt and a clean SQLite integrity check. The test limited discovery to those two machines. It did not exercise a large tailnet.
+Strix and the XPS each created a tagged draft in a private Sway session. The packaged desktop apps discovered each other and received both drafts. With the apps stopped, one machine prepended text and the other appended text to the same draft. Both reopened with the complete merged text, two drafts, a fresh receipt and a clean SQLite integrity check. In the regular-library run, one machine also purged the second draft while the other edited it offline. Both retained exactly one tagged recovery copy in the Inbox and retired the old ID. The test limited discovery to those two machines. It did not exercise a large tailnet.
+
+A separate optimized, in-memory test seeded 100,000 synthetic Automerge drafts in 5.28 s. Transferring 42 additions took 43 ms and replay took 29 ms with no documents resent. Each peer sends an 8 KiB summary to identify changed buckets before sending manifests. These timings exclude SQLite, Tailscale and the UI. The three-peer test also used in-memory transport.
 
 A separate Strix check with the listener active and no visible peers recorded zero CPU ticks over seven idle seconds after startup. This short sample excludes discovery and transfer costs. GPUI keyboard tests covered opening review, cancellation and a failed local save. The regular profile passed the standalone Wayland suite and 96 theme and scale checks.
 
@@ -80,6 +82,8 @@ The Omatags durable reconnect experiments informed the transaction boundary and 
 
 A writer exiting before commit left no partial journal, history or draft after reopening. Failure on the last tag rolled back local and remote changes. A delayed dependency survived restart, and an external edit blocked stale projection.
 
-## Production boundary
+## Recovery and retention
 
-The regular profile has no sync listener. The standalone experiments remain reproducible without enabling the desktop profile. Production use still needs a retention and permanent deletion protocol, bounded history, recovery for unrelated copies of the same UUID, and larger cross-device trials. The preview adds a checkpoint table and deletion guards only in its isolated database.
+Before exchanging drafts, peers compare permanent deletions by UUID and fingerprint. The retired IDs stay in SQLite to prevent resurrection. A divergent offline edit gets a new Inbox identity. Replays preserve edits to that copy. Review unresolved Trash conflicts before permanent deletion.
+
+A document with one head and no unresolved review can start a fresh checkpoint at 4,096 changes or 16 MiB. Each checkpoint remembers up to 512 ancestor hashes. If two histories cannot prove common ancestry, Dashtext preserves both versions under separate IDs. Local revision history remains separate.

@@ -24,21 +24,24 @@ use tailnet_sync::discover;
 use super::Conflict;
 use super::Device;
 use super::Edit;
+use super::Mutation;
 use super::Request;
 use super::Runtime;
 use super::exchange;
+use super::merge;
 use super::runtime;
+use super::tombstones;
 
 const PORT: u16 = 49374;
-const APP: &str = "dashtext-preview/1";
+const APP: &str = "dashtext/2";
 const INTERVAL: Duration = Duration::from_secs(30);
 type Docs = BTreeMap<DraftId, Vec<u8>>;
 
-fn commit(sender: &Sender<Request>, edit: Edit, session: &Session) -> Result<()> {
+fn commit(sender: &Sender<Request>, edit: impl Into<Mutation>, session: &Session) -> Result<()> {
     let (reply, rx) = std::sync::mpsc::channel();
     sender
         .send_blocking(Request {
-            edit,
+            edit: edit.into(),
             reply,
             scope: session.tailnet().to_owned(),
             peer: session.peer().id.clone(),
@@ -47,7 +50,8 @@ fn commit(sender: &Sender<Request>, edit: Edit, session: &Session) -> Result<()>
     rx.recv()?
 }
 
-fn snapshot(store: &Store, mut apply: impl FnMut(Edit) -> Result<()>) -> Result<Docs> {
+fn snapshot(store: &Store, mut apply: impl FnMut(Edit) -> Result<()>) -> Result<(Docs, bool)> {
+    let mut pending = false;
     let pad = store.setting("scratchpad.id")?;
     let mut docs = Docs::new();
     for draft in store.sync_drafts()? {
@@ -58,14 +62,24 @@ fn snapshot(store: &Store, mut apply: impl FnMut(Edit) -> Result<()>) -> Result<
         if let Some(state) = store.sync_state(id)?
             && state.draft == draft
         {
+            if state.bytes.len() > merge::MAX_DOCUMENT {
+                pending = true;
+                continue;
+            }
             docs.insert(id, state.bytes);
         } else {
-            let edit = Edit::build(store, id, None, None)?;
+            let edit = match Edit::build(store, id, None, None) {
+                Err(err) if err.is::<merge::HistoryLimit>() => {
+                    pending = true;
+                    continue;
+                }
+                other => other?,
+            };
             docs.insert(id, edit.next.bytes.clone());
             apply(edit)?;
         }
     }
-    Ok(docs)
+    Ok((docs, pending))
 }
 
 fn conflicts(store: &Store) -> Result<Vec<Conflict>> {
@@ -85,6 +99,53 @@ fn conflicts(store: &Store) -> Result<Vec<Conflict>> {
     Ok(conflicts)
 }
 
+fn receive(
+    store: &Store,
+    id: DraftId,
+    bytes: &[u8],
+    mut apply: impl FnMut(Edit) -> Result<()>,
+) -> Result<()> {
+    ensure!(
+        store.setting("scratchpad.id")?.as_deref() != Some(&id.to_string()),
+        "private scratchpad"
+    );
+    let local = store.sync_draft(id)?;
+    let previous = store.sync_state(id)?;
+    let next = match merge::merge(local.as_ref(), previous.as_ref(), Some(bytes), None) {
+        Ok(next) => next,
+        Err(err) => {
+            let Some(ref draft) = local else {
+                return Err(err);
+            };
+            let Some((winner, copy)) = merge::recover(draft, previous.as_ref(), bytes)? else {
+                return Err(err);
+            };
+            let key = copy.draft.id;
+            ensure!(
+                winner.draft.id == id && key != id,
+                "wrong recovery identity"
+            );
+            if !store.sync_is_deleted(key)? && store.sync_draft(key)?.is_none() {
+                apply(Edit {
+                    local: None,
+                    previous: None,
+                    next: copy,
+                })?;
+            }
+            winner
+        }
+    };
+    ensure!(next.draft.id == id, "wrong document");
+    if previous.as_ref() != Some(&next) {
+        apply(Edit {
+            local,
+            previous,
+            next,
+        })?;
+    }
+    Ok(())
+}
+
 fn transfer(
     rt: &Runtime,
     store: &Store,
@@ -92,32 +153,52 @@ fn transfer(
     mut session: Session,
     initiator: bool,
 ) -> Result<()> {
-    let docs = snapshot(store, |e| commit(sender, e, &session))?;
-    let incoming = exchange::exchange(&mut session, initiator, &docs)?;
-    let mut skipped = false;
-    for (id, bytes) in incoming {
-        // An independently seeded UUID must never overwrite unrelated text.
-        // Allow other drafts to make progress and withhold the success receipt.
-        let Ok(edit) = Edit::build(store, id, Some(&bytes), None) else {
-            skipped = true;
-            continue;
-        };
-        if edit.previous.as_ref() != Some(&edit.next) {
+    let retired = store.sync_tombstones()?;
+    let mut partial = false;
+    for (id, digest) in tombstones::exchange(&mut session, initiator, &retired)? {
+        if commit(sender, Mutation::Delete(id, digest), &session).is_err() {
             ensure!(
                 Policy::load(&rt.policy)?.allows(session.tailnet(), &session.peer().id),
                 "sync paused"
             );
-            commit(sender, edit, &session)?;
+            partial = true;
         }
     }
-    ensure!(!skipped, "unmergeable draft");
-    // A transfer only counts as successful once both writers have committed.
-    if initiator {
-        session.send(b"committed")?;
+    let (docs, skipped) = snapshot(store, |e| commit(sender, e, &session))?;
+    let (incoming, pending) = exchange::exchange(&mut session, initiator, &docs)?;
+    partial |= pending || skipped;
+    for (id, bytes) in incoming {
+        if store.sync_is_deleted(id)? {
+            partial = true;
+            continue;
+        }
+        if receive(store, id, &bytes, |edit| commit(sender, edit, &session)).is_err() {
+            ensure!(
+                Policy::load(&rt.policy)?.allows(session.tailnet(), &session.peer().id),
+                "sync paused"
+            );
+            partial = true;
+        }
     }
-    ensure!(session.receive()? == b"committed", "receipt missing");
+    let receipt: &[u8] = if partial { b"partial" } else { b"committed" };
+    if initiator {
+        session.send(receipt)?;
+    }
+    let remote = session.receive()?;
+    ensure!(
+        remote == b"committed" || remote == b"partial",
+        "receipt missing"
+    );
     if !initiator {
-        session.send(b"committed")?;
+        session.send(receipt)?;
+    }
+    if partial || remote == b"partial" {
+        let list = conflicts(store)?;
+        rt.show(|s| {
+            s.message = "partial".into();
+            s.conflicts = list;
+        });
+        return Ok(());
     }
     let id = session.peer().id.clone();
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
@@ -178,7 +259,7 @@ fn discover_peers(rt: &Runtime) -> Result<Network> {
                     .unwrap_or_default(),
             })
             .collect();
-        if s.message != "active" {
+        if s.message != "active" && s.message != "partial" {
             s.message.clear();
         }
     });
@@ -303,7 +384,7 @@ mod tests {
             .create_draft("draft", Folder::Inbox, false)
             .expect("create")
             .id();
-        let docs = snapshot(&reader, |edit| edit.apply(&mut a)).expect("seed");
+        let (docs, _) = snapshot(&reader, |edit| edit.apply(&mut a)).expect("seed");
         assert_eq!(docs.len(), 1);
         assert!(!docs.contains_key(&pad.id()));
         Edit::build(&b, id, Some(&docs[&id]), None)
@@ -312,7 +393,7 @@ mod tests {
             .expect("persist");
         a.move_to(id, Folder::Trash).expect("trash");
         b.extend_draft(id, "offline", false).expect("edit");
-        let docs = snapshot(&reader, |edit| edit.apply(&mut a)).expect("offline");
+        let (docs, _) = snapshot(&reader, |edit| edit.apply(&mut a)).expect("offline");
         Edit::build(&b, id, Some(&docs[&id]), None)
             .expect("merge")
             .apply(&mut b)
@@ -347,6 +428,7 @@ mod tests {
         assert_eq!(
             snapshot(&reader, |_| anyhow::bail!("unexpected replay"))
                 .expect("reopen")
+                .0
                 .len(),
             1
         );

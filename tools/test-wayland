@@ -24,7 +24,7 @@ trap 'exit 130' INT TERM
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
 export HOME=$sandbox XDG_RUNTIME_DIR=$sandbox/run XDG_DATA_HOME=$sandbox/data
 export XDG_CONFIG_HOME=$sandbox/config XDG_STATE_HOME=$sandbox/state XDG_CACHE_HOME=$sandbox/cache
-unset DASHTEXT_SYNC_PREVIEW
+export DASHTEXT_SYNC_OFF=1
 export DASHTEXT_ALLOW_EMULATED_GPU=1
 mkdir "$XDG_RUNTIME_DIR"
 db=$XDG_DATA_HOME/dashtext/library.db
@@ -81,7 +81,7 @@ if [[ -n ${DASHTEXT_TEST_SYNC_PEER:-} ]]; then
         left|right) ;;
         *) exit 2 ;;
     esac
-    export DASHTEXT_SYNC_PREVIEW=1
+    unset DASHTEXT_SYNC_OFF
     export REAL_TS
     REAL_TS=$(command -v tailscale)
     cat >"$sandbox/tailscale" <<'PY'
@@ -100,9 +100,8 @@ PY
     chmod +x "$sandbox/tailscale"
     export PATH="$sandbox:$PATH"
     tailscale status --json >/dev/null
-    db=$XDG_DATA_HOME/dashtext/sync-preview/library.db
     "$bin" new --tags pilot "Sample $DASHTEXT_TEST_SYNC_SIDE" >/dev/null
-    [[ -f $db && ! -f $XDG_DATA_HOME/dashtext/library.db ]]
+    [[ -f $db ]]
     since=0
     wait_sync() {
         for ((i=0;i<140;i++)); do
@@ -126,10 +125,15 @@ PY
     wait "$app"
     unset app
     id=$(sql "SELECT id FROM drafts WHERE content='Sample left'")
+    retired=$(sql "SELECT id FROM drafts WHERE content='Sample right'")
+    [[ -n $retired ]]
     if [[ $DASHTEXT_TEST_SYNC_SIDE == left ]]; then
+        # Exercise the normal startup purge while the other machine is offline.
+        sql "UPDATE drafts SET folder='trash',trashed_at=1 WHERE id='$retired'"
         "$bin" append "$id" --prepend Before
     else
         "$bin" append "$id" After
+        "$bin" append "$retired" Recovered
     fi
     since=$(date +%s)
     sleep 2
@@ -137,7 +141,11 @@ PY
     wait_sync "SELECT count(*) FROM draft_sync WHERE content LIKE 'Before%Sample left%After'"
     expect "SELECT count(*) FROM drafts" 2
     expect "PRAGMA integrity_check" ok
-    echo "Offline edits merged after desktop restart."
+    expect "SELECT count(*) FROM draft_tombstones WHERE draft_id='$retired'" 1
+    expect "SELECT count(*) FROM drafts WHERE id='$retired'" 0
+    expect "SELECT count(*) FROM drafts WHERE folder='inbox' AND content LIKE 'Sample right%Recovered'" 1
+    expect "SELECT count(*) FROM draft_tags WHERE tag='pilot'" 2
+    echo "Offline edits merged and one recovery copy preserved after permanent deletion."
     press -M ctrl -k q -m ctrl
     wait "$app"
     unset app

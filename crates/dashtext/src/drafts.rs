@@ -242,6 +242,11 @@ impl DraftsWindow {
         self.editor.update(cx, DraftEditor::finish)
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn flush_for_sync(&self, id: DraftId, cx: &mut Context<Self>) -> bool {
+        self.editor.read(cx).draft_id() != Some(id) || self.save_pending(cx)
+    }
+
     fn save_pending(&self, cx: &mut Context<Self>) -> bool {
         self.editor.update(cx, DraftEditor::save);
         self.editor.read(cx).error().is_none()

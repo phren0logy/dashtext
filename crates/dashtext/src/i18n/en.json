@@ -373,6 +373,7 @@
   "Save your edits before resolving this draft.": "Save your edits before resolving this draft.",
   "Excluding a device stops direct sync. Other devices may still share copies.": "Excluding a device stops direct sync. Other devices may still share copies.",
   "Sync is off.": "Sync is off.",
+  "Some drafts are still pending. Retrying…": "Some drafts are still pending. Retrying…",
   "Sync complete.": "Sync complete.",
   "Sync interrupted. Retrying…": "Sync interrupted. Retrying…",
   "Sync paused. Check Tailscale.": "Sync paused. Check Tailscale.",

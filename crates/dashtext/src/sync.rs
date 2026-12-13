@@ -1,7 +1,7 @@
-//! Opt into an isolated desktop profile. Only this profile participates in
-//! automatic sync. SQLite remains authoritative for unsent edits on restart.
+//! SQLite remains authoritative for unsent edits on restart.
 mod exchange;
 mod merge;
+mod tombstones;
 mod worker;
 
 use std::path::PathBuf;
@@ -25,7 +25,9 @@ use crate::i18n::tr;
 use crate::library::Library;
 
 pub fn available() -> bool {
-    std::env::var("DASHTEXT_SYNC_PREVIEW").as_deref() == Ok("1")
+    std::env::var("DASHTEXT_SYNC_OFF").as_deref() != Ok("1")
+        && std::env::var_os("FLATPAK_ID").is_none()
+        && !std::path::Path::new("/.flatpak-info").exists()
 }
 
 #[derive(Clone)]
@@ -94,6 +96,7 @@ pub fn status() -> Result<Status> {
     let message = tr(if view.enabled {
         match view.message.as_str() {
             "active" => "Sync complete.",
+            "partial" => "Some drafts are still pending. Retrying…",
             "failed" => "Sync interrupted. Retrying…",
             "paused" => "Sync paused. Check Tailscale.",
             "changed" => "Sync paused. Tailnet changed.",
@@ -170,14 +173,43 @@ pub fn resolve(id: DraftId, folder: Folder, version: &[u8], cx: &mut App) -> Res
     Ok(())
 }
 
+enum Mutation {
+    Draft(Box<Edit>),
+    Delete(DraftId, [u8; 32]),
+}
+impl From<Edit> for Mutation {
+    fn from(edit: Edit) -> Self {
+        Self::Draft(Box::new(edit))
+    }
+}
+
 struct Request {
     scope: String,
     peer: String,
-    edit: Edit,
+    edit: Mutation,
     reply: std::sync::mpsc::Sender<Result<()>>,
 }
+fn inherit_preferences(path: &std::path::Path) -> Result<()> {
+    let old = path.with_file_name("sync-preview").join("sync.json");
+    if !path.try_exists()? && old.try_exists()? {
+        let mut previous = Policy::load(&old)?;
+        previous.last_sync.clear();
+        Policy::update(path, |policy| {
+            if !path.try_exists()? {
+                *policy = previous;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
 pub fn start(path: PathBuf, cx: &mut App) {
     let policy = path.with_file_name("sync.json");
+    if inherit_preferences(&policy).is_err() {
+        log::warn!("Sync paused. Could not read previous sync preferences.");
+        return;
+    }
     let enabled = Policy::load(&policy).is_ok_and(|p| p.enabled);
     let rt = Runtime {
         policy,
@@ -198,7 +230,17 @@ pub fn start(path: PathBuf, cx: &mut App) {
                     Policy::load(&runtime()?.policy)?.allows(&req.scope, &req.peer),
                     "sync paused"
                 );
-                Library::global(cx).update(cx, |l, c| l.apply_sync(&req.edit, c))
+                let target = match &req.edit {
+                    Mutation::Draft(e) => e.visible().then_some(e.next.draft.id),
+                    Mutation::Delete(id, _) => Some(*id),
+                };
+                if let Some(id) = target {
+                    ensure!(crate::app::flush_for_sync(id, cx), "pending edits");
+                }
+                Library::global(cx).update(cx, |l, c| match &req.edit {
+                    Mutation::Draft(e) => l.apply_sync(e, c),
+                    Mutation::Delete(id, digest) => l.sync_delete(*id, *digest, c),
+                })
             });
             _ = req.reply.send(result);
         }
@@ -210,5 +252,40 @@ pub fn start(path: PathBuf, cx: &mut App) {
         .is_err()
     {
         log::warn!("Could not start sync worker");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inherit_only_preferences_once() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("sync.json");
+        let legacy = dir.path().join("sync-preview/sync.json");
+        Policy::update(&legacy, |p| {
+            p.pin("home")?;
+            p.enabled = false;
+            p.excluded.insert("skip".into());
+            p.last_sync.insert("other".into(), 42);
+            Ok(())
+        })?;
+        inherit_preferences(&path)?;
+        let p = Policy::load(&path)?;
+        ensure!(!p.enabled);
+        ensure!(p.excluded.contains("skip"));
+        ensure!(p.tailnet.as_deref() == Some("home"));
+        ensure!(p.last_sync.is_empty());
+        Policy::update(&path, |p| {
+            p.enabled = true;
+            Ok(())
+        })?;
+        std::fs::write(&legacy, b"broken")?;
+        inherit_preferences(&path)?;
+        ensure!(Policy::load(&path)?.enabled);
+        std::fs::remove_file(&path)?;
+        ensure!(inherit_preferences(&path).is_err());
+        Ok(())
     }
 }

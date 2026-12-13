@@ -18,7 +18,7 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
-- Try automatic Tailscale sync in an isolated Linux preview library. Review conflicting Trash moves from the keyboard.
+- Sync regular drafts automatically over Tailscale on native Linux. Review Trash conflicts from the keyboard and recover offline edits after permanent deletion.
 
 - Navigate Markdown table cells with Tab and Shift+Tab.
 - Press G for local tags or O for Omatags while processing the Inbox.

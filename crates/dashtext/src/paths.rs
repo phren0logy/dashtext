@@ -52,14 +52,10 @@ impl Paths {
             runtime_dir
         };
         #[cfg(target_os = "linux")]
-        let (data_dir, runtime_dir) = if crate::sync::available() {
-            (
-                data_dir.join("sync-preview"),
-                runtime_dir.join("sync-preview"),
-            )
-        } else {
-            (data_dir, runtime_dir)
-        };
+        anyhow::ensure!(
+            std::env::var("DASHTEXT_SYNC_PREVIEW").as_deref() != Ok("1"),
+            "The isolated sync preview has ended. Remove DASHTEXT_SYNC_PREVIEW to open the regular library."
+        );
         Ok(Self {
             data_dir,
             runtime_dir,

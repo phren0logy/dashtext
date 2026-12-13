@@ -111,6 +111,7 @@ def test(browser, home, url):
         "PATH": os.environ["PATH"],
         "DISPLAY": os.environ["DISPLAY"],
         "XAUTHORITY": os.environ["XAUTHORITY"],
+        "DASHTEXT_SYNC_OFF": "1",
         "XDG_DATA_HOME": str(home / "data"),
         "XDG_CONFIG_HOME": str(home / "config"),
         "XDG_RUNTIME_DIR": str(home / "run"),

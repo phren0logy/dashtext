@@ -373,6 +373,7 @@
   "Save your edits before resolving this draft.": "Enregistrez vos modifications avant de résoudre ce conflit.",
   "Excluding a device stops direct sync. Other devices may still share copies.": "Exclure un appareil arrête la synchronisation directe. D’autres appareils peuvent toujours partager des copies.",
   "Sync is off.": "Synchronisation désactivée.",
+  "Some drafts are still pending. Retrying…": "Certains brouillons sont en attente. Nouvelle tentative…",
   "Sync complete.": "Synchronisation terminée.",
   "Sync interrupted. Retrying…": "Synchronisation interrompue. Nouvel essai…",
   "Sync paused. Check Tailscale.": "Synchronisation suspendue. Vérifiez Tailscale.",

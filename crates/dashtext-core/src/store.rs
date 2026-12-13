@@ -1,5 +1,6 @@
 mod backup;
 mod capture;
+mod deletion;
 mod import;
 mod ingestion;
 mod organize;
@@ -566,24 +567,18 @@ impl Store {
 
     /// Permanently deletes a draft.
     pub fn delete(&self, id: DraftId) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM drafts WHERE id = ?1", [id.to_string()])?;
+        self.remove_matching("id = ?1", [id.to_string()])?;
         Ok(())
     }
 
     /// Permanently deletes every draft in the trash.
     pub fn empty_trash(&self) -> Result<usize> {
-        Ok(self
-            .conn
-            .execute("DELETE FROM drafts WHERE folder = 'trash'", [])?)
+        self.remove_matching("folder = 'trash'", [])
     }
 
     /// Permanently deletes drafts that entered the trash before `cutoff`.
     pub fn purge_trash(&self, cutoff: Timestamp) -> Result<usize> {
-        Ok(self.conn.execute(
-            "DELETE FROM drafts WHERE folder = 'trash' AND trashed_at < ?1",
-            [cutoff.as_millis()],
-        )?)
+        self.remove_matching("folder = 'trash' AND trashed_at < ?1", [cutoff.as_millis()])
     }
 
     /// Returns the first workspace, creating the default one on first use.

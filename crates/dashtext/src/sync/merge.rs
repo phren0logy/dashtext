@@ -1,5 +1,6 @@
 //! One Automerge document per draft. The caller owns the `SQLite` transaction.
 //! A saved projection is the base for local edits, never a replacement for them.
+mod checkpoint;
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::ensure;
@@ -13,6 +14,9 @@ use automerge::ReadDoc;
 use automerge::Span;
 use automerge::Value;
 use automerge::transaction::Transactable;
+pub use checkpoint::HistoryLimit;
+pub use checkpoint::MAX_DOCUMENT;
+pub use checkpoint::recover;
 use dashtext_core::DraftId;
 use dashtext_core::Folder;
 use dashtext_core::SyncDraft;
@@ -33,7 +37,7 @@ fn canonical(draft: &SyncDraft) -> Result<()> {
 // Seeding the same backup independently must create the same text operations.
 // Different initial metadata is a second change so it can merge separately.
 // Only seed changes use deterministic actors. Future edits get fresh actors.
-fn seed(draft: &SyncDraft) -> Result<AutoCommit> {
+fn seed(draft: &SyncDraft, checkpoint: Option<&str>, pending: bool) -> Result<AutoCommit> {
     let mut doc = AutoCommit::new().with_actor(ActorId::from(draft.id.as_uuid().as_bytes()));
     doc.put(ROOT, "id", draft.id.to_string())?;
     let body = doc.put_object(ROOT, "body", ObjType::Text)?;
@@ -41,6 +45,9 @@ fn seed(draft: &SyncDraft) -> Result<AutoCommit> {
     let tags = doc.put_object(ROOT, "tags", ObjType::Map)?;
     doc.put(ROOT, "flagged", false)?;
     doc.put(ROOT, "archived", false)?;
+    if let Some(marker) = checkpoint {
+        doc.put(ROOT, "checkpoint", marker)?;
+    }
     doc.commit();
 
     let metadata = serde_json::to_vec(&(
@@ -49,7 +56,11 @@ fn seed(draft: &SyncDraft) -> Result<AutoCommit> {
         draft.folder == Folder::Archive,
         draft.folder == Folder::Trash,
     ))?;
-    doc.set_actor(ActorId::from(Sha256::digest(metadata).as_slice()));
+    let mut actor = Sha256::new().chain_update(metadata);
+    if pending {
+        actor.update(b"review");
+    }
+    doc.set_actor(ActorId::from(actor.finalize().as_slice()));
     for tag in &draft.tags {
         doc.put(&tags, tag.as_str(), true)?;
     }
@@ -59,7 +70,7 @@ fn seed(draft: &SyncDraft) -> Result<AutoCommit> {
     if draft.folder == Folder::Archive {
         doc.put(ROOT, "archived", true)?;
     }
-    mark(&mut doc, draft.folder, false)?;
+    mark(&mut doc, draft.folder, pending)?;
     doc.set_actor(ActorId::random());
     Ok(doc)
 }
@@ -101,7 +112,10 @@ fn boolean(doc: &AutoCommit, key: &str) -> Result<bool> {
 }
 
 fn project(doc: &AutoCommit) -> Result<(SyncDraft, bool)> {
-    ensure!(doc.length(ROOT) == 6, "invalid draft fields");
+    ensure!(
+        doc.length(ROOT) == 6 + usize::from(doc.get(ROOT, "checkpoint")?.is_some()),
+        "invalid draft fields"
+    );
     let ids = doc.get_all(ROOT, "id")?;
     let [(value, _)] = ids.as_slice() else {
         anyhow::bail!("missing or ambiguous draft UUID")
@@ -212,12 +226,14 @@ fn origin(doc: &mut AutoCommit) -> Result<ChangeHash> {
 }
 
 fn load(bytes: &[u8]) -> Result<AutoCommit> {
+    ensure!(bytes.len() <= MAX_DOCUMENT, HistoryLimit);
     let mut doc = AutoCommit::load(bytes)?;
     ensure!(
         doc.get_missing_deps(&[]).is_empty(),
         "incomplete draft history"
     );
     let root = origin(&mut doc)?;
+    checkpoint::validate(&doc, root)?;
     // Body and tags are edited in place. Replacing either object would
     // silently detach edits made on another replica of the original.
     for key in ["id", "body", "tags"] {
@@ -283,7 +299,7 @@ pub fn merge(
             edit(&mut doc, base, current)?;
             doc
         }
-        (Some(current), None) => seed(current)?,
+        (Some(current), None) => seed(current, None, false)?,
         (None, None) => remote.take().context("missing draft")?,
         (None, Some(_)) => anyhow::bail!("local draft disappeared"),
     };
@@ -293,12 +309,17 @@ pub fn merge(
             local.is_some_and(|d| d.id == peer.id),
             "remote draft UUID mismatch"
         );
-        ensure!(
-            origin(&mut doc)? == origin(&mut other)?,
-            "draft copies have no common origin"
-        );
         let before = doc.get_heads();
-        reconcile(&mut doc, &mut other)?;
+        if origin(&mut doc)? == origin(&mut other)? {
+            reconcile(&mut doc, &mut other)?;
+        } else if checkpoint::covers(&other, &mut doc)? {
+            doc = other;
+        } else {
+            ensure!(
+                checkpoint::covers(&doc, &mut other)?,
+                "draft copies have no common origin"
+            );
+        }
         ensure!(
             resolution.is_none() || before == doc.get_heads(),
             "draft changed during review"
@@ -313,12 +334,7 @@ pub fn merge(
         doc.put(ROOT, "archived", false)?;
         mark(&mut doc, choice, false)?;
     }
-    let (draft, conflict) = project(&doc)?;
-    Ok(SyncState {
-        draft,
-        conflict,
-        bytes: doc.save(),
-    })
+    checkpoint::finish(&mut doc)
 }
 
 #[cfg(test)]

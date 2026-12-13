@@ -86,6 +86,7 @@ impl Store {
                 }
             }
         }
+        let tracked = self.conn.table_exists(None, "draft_tombstones")?;
         let mut ids = HashMap::new();
         // Process identified notes first so their plain copies are skipped
         // regardless of the lexical order of filenames.
@@ -100,6 +101,9 @@ impl Store {
                 None
             } else if let Some(&prior) = ids.get(&draft.id) {
                 Some(prior == text)
+            } else if tracked && self.sync_is_deleted(draft.id)? {
+                // Explicit Keep Both recovery must allocate a fresh identity.
+                Some(false)
             } else {
                 // A matching draft in Trash still needs an active copy to recover.
                 self.draft(draft.id)?.map(|existing| {

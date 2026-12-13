@@ -349,18 +349,20 @@ Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
 - Flathub distribution
 - Signed browser extension distribution
-- **0.9 draft sync** — [test the Linux desktop preview](#draft-sync-preview) before we enable sync for regular libraries.
+- **0.9 draft sync** — [automatic Linux desktop sync](#draft-sync) and larger multi-device trials.
 - Mobile apps later
 
-## Draft sync preview
+## Draft sync
 
-On two Linux machines running the preview build, launch `DASHTEXT_SYNC_PREVIEW=1 dashtext inbox`. Each opens a separate, initially empty library. Use test drafts only. Ordinary launches still use your regular library and never start sync.
+On native Linux, open Dashtext on two devices on the same Tailscale network. **Sync is on by default** while the app is running. Every eligible device running a compatible Dashtext build can receive your drafts. Use a personal tailnet where you trust those devices. Tailscale handles device trust and encryption without another login.
 
-Leave both apps open. Sync starts automatically for eligible devices running this preview on the same tailnet. Tailscale handles device trust and encryption. There is no extra login or pairing code. Use a personal tailnet where you trust every participating device.
+To keep a first launch offline, run `DASHTEXT_SYNC_OFF=1 dashtext inbox` before opening any other Dashtext window. This affects that process only. Flatpak has no network access.
 
 In **Settings → Draft sync…**, turn sync off, exclude a device, refresh the last sync time or review a conflict. Exclusion stops direct exchange. Other devices can still relay copies. A tailnet change pauses sync.
 
-Text, local tags, flags, Archive and Trash sync. The active Scratchpad, unsaved captures, Omatags bindings, settings and local revision lists stay on each device. Synced documents include Automerge edit history. When a draft is edited and trashed offline, both choices keep the edited text. Permanent deletion of synced drafts is blocked in this preview.
+Text, local tags, flags, Archive and Trash sync. The active Scratchpad, unsaved captures, Omatags bindings, settings and local revision lists stay on each device. Synced documents include Automerge edit history. When a draft is edited and trashed offline, both choices keep the edited text. Trash empties after 30 days. Permanent deletion syncs too. If another device edited a deleted draft offline, its changed version returns to the Inbox as a new draft. Unrelated versions of the same draft also get separate copies.
+
+The old test library stays in `sync-preview/`. Dashtext carries over its sync preferences without importing test drafts or device timestamps.
 
 See the [limits and two-machine tests](tools/sync-pilot/README.md).
 

@@ -49,6 +49,15 @@ struct Windows {
 
 impl Global for Windows {}
 
+#[cfg(target_os = "linux")]
+pub fn flush_for_sync(id: dashtext_core::DraftId, cx: &mut App) -> bool {
+    cx.global::<Windows>()
+        .drafts
+        .as_ref()
+        .and_then(|(_, view)| view.upgrade())
+        .is_none_or(|view| view.update(cx, |w, c| w.flush_for_sync(id, c)))
+}
+
 pub fn init(cx: &mut App) {
     cx.set_global(Windows::default());
 

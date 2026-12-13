@@ -93,7 +93,7 @@ def test(binary, home):
 
         GLib.io_add_watch(listener, GLib.PRIORITY_DEFAULT, GLib.IO_IN, receive)
         env = {key: os.environ[key] for key in ("PATH", "DBUS_SESSION_BUS_ADDRESS")}
-        env.update(HOME=str(home), XDG_DATA_HOME=str(home / "data"), XDG_RUNTIME_DIR=str(home))
+        env.update(DASHTEXT_SYNC_OFF="1", HOME=str(home), XDG_DATA_HOME=str(home / "data"), XDG_RUNTIME_DIR=str(home))
         process = subprocess.Popen([binary, "shortcuts"], env=env)
         GLib.timeout_add(10000, loop.quit)
         GLib.timeout_add(50, lambda: True if process.poll() is None else loop.quit())
