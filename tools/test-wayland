@@ -115,6 +115,19 @@ if [[ ${DASHTEXT_TEST_THEMES:-} == 1 ]]; then
     DASHTEXT_TEST_HOME="$sandbox" python3 tools/test-theme.py
     exit
 fi
+# Never invoke a real desktop picker. Record what crosses the app boundary.
+cat >"$sandbox/omatags" <<'STUB'
+#!/bin/sh
+if [ "$1" = api ]; then
+    cat >/dev/null
+    echo '{"version":2,"ok":true,"features":["draft_review"]}'
+else
+    echo "$@" >"$HOME/args"
+    cat >"$HOME/input"
+fi
+STUB
+chmod +x "$sandbox/omatags"
+export PATH="$sandbox:$PATH"
 launch
 swaymsg output '*' resolution 640x480 >/dev/null
 sleep .5
@@ -129,6 +142,9 @@ expect "SELECT count(*) FROM drafts WHERE content='Saturday'" 1
 sql 'DROP TRIGGER fail'
 press -M ctrl -k s -m ctrl
 expect "SELECT count(*) FROM drafts WHERE content='Saturday market'" 1
+press -M ctrl -M alt -M shift -k t -m shift -m alt -m ctrl
+[[ $(<"$sandbox/args") == "summon draft "*' --review' ]]
+[[ $(<"$sandbox/input") == '{"context":{"text":"Saturday market"}}' ]]
 press -M ctrl -k a -m ctrl -k BackSpace -M ctrl -k n -m ctrl
 expect "SELECT content FROM drafts WHERE folder='trash'" 'Saturday market'
 
@@ -168,7 +184,10 @@ kill -KILL "$app"
 wait "$app" 2>/dev/null || true
 unset app
 "$bin" new "Newer draft"
+sql "INSERT OR REPLACE INTO settings(key,value) VALUES('preferences','{\"draft_suggestions\":\"Off\"}')"
 launch open
+press -M ctrl -M alt -M shift -k t -m shift -m alt -m ctrl
+[[ $(<"$sandbox/args") == "summon draft "* && $(<"$sandbox/args") != *--review* && ! -s $sandbox/input ]]
 press -d 35 ' resumed'
 expect "SELECT count(*) FROM drafts WHERE content LIKE '%Session marker resumed'" 1
 press -M ctrl -k q -m ctrl

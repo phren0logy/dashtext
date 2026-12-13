@@ -32,17 +32,32 @@ fn request_with(mut command: Command, request: &Value) -> Result<Value> {
 }
 
 fn execute(command: &mut Command) -> Result<(bool, Vec<u8>)> {
+    run(command, None, Duration::from_secs(5))
+}
+
+fn run(
+    command: &mut Command,
+    context: Option<Vec<u8>>,
+    timeout: Duration,
+) -> Result<(bool, Vec<u8>)> {
     let mut output = tempfile::tempfile()?;
     let mut child = command
         .stdout(output.try_clone()?)
         .stderr(Stdio::null())
         .spawn()?;
+    // Keep draft text out of temporary files and argv. A stalled reader
+    // must not block the timeout, even with JSON escaping on small pipes.
+    let writer = child
+        .stdin
+        .take()
+        .zip(context)
+        .map(|(mut stdin, bytes)| std::thread::spawn(move || stdin.write_all(&bytes)));
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        if start.elapsed() > Duration::from_secs(5) {
+        if start.elapsed() > timeout {
             _ = child.kill();
             _ = child.wait();
             anyhow::bail!("Omatags timed out");
@@ -50,6 +65,11 @@ fn execute(command: &mut Command) -> Result<(bool, Vec<u8>)> {
         std::thread::sleep(Duration::from_millis(10));
     };
 
+    if let Some(writer) = writer {
+        writer
+            .join()
+            .map_err(|_panic| anyhow::anyhow!("Omatags input failed"))??;
+    }
     ensure!(
         output.metadata()?.len() <= 4 * 1024 * 1024,
         "Omatags response too large"
@@ -150,6 +170,72 @@ fn choices(reply: &Value, query: &str) -> Result<Choices> {
     })
 }
 
+pub fn excerpt(text: &str) -> String {
+    let text = text.trim();
+    text[..text.floor_char_boundary(2048)].to_owned()
+}
+
+fn review_payload(text: &str, seed: &str) -> Option<Value> {
+    let mut payload = json!({});
+    if !text.is_empty() {
+        payload["context"] = json!({"text": text});
+    }
+    let names = seed
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>();
+    if !names.is_empty() {
+        payload["prefill"] = json!(names);
+    }
+    (payload != json!({})).then_some(payload)
+}
+
+pub fn summon(id: DraftId, text: &str, seed: &str) -> Result<()> {
+    summon_with(|| Command::new("omatags"), id, text, seed)
+}
+
+fn summon_with(make: impl Fn() -> Command, id: DraftId, text: &str, seed: &str) -> Result<()> {
+    let payload = review_payload(text, seed);
+    let mut command = make();
+    command.args(["summon", "draft", &id.to_string()]);
+    let (ok, _) = if let Some(payload) = payload
+        && supports_review(make())
+    {
+        let bytes = serde_json::to_vec(&payload)?;
+        ensure!(bytes.len() <= 65536, "Review too large");
+        run(
+            command.arg("--review").stdin(Stdio::piped()),
+            Some(bytes),
+            Duration::from_secs(105),
+        )?
+    } else {
+        // Older overlays cannot stage Quick Capture names. Keep them
+        // visible for review in the compatibility editor instead.
+        ensure!(seed.trim().is_empty(), "Prefill unsupported");
+        execute(command.stdin(Stdio::null()))?
+    };
+    ensure!(ok, "Overlay unavailable");
+    Ok(())
+}
+
+fn supports_review(command: Command) -> bool {
+    request_with(command, &json!({"version":2,"op":"capabilities"})).is_ok_and(|reply| {
+        reply["features"]
+            .as_array()
+            .is_some_and(|features| features.iter().any(|f| f == "draft_review"))
+    })
+}
+
+pub fn summon_browser() -> bool {
+    execute(
+        Command::new("omatags")
+            .args(["summon", "browse"])
+            .stdin(Stdio::null()),
+    )
+    .is_ok_and(|(ok, _)| ok)
+}
+
 pub fn suggest(query: &str) -> Result<Choices> {
     match api(&json!({"version":2,"op":"suggest","query":query,"limit":LIMIT})) {
         Ok(reply) => choices(&reply, query),
@@ -245,6 +331,148 @@ pub fn apply(request: &Value) -> Result<()> {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[cfg(unix)]
+    fn executable(path: &std::path::Path, body: &str) {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::write(path, body).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn review_negotiates_before_sending_context_only_on_stdin() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("omatags");
+        let record = dir.path().join("record");
+        executable(
+            &bin,
+            r#"#!/bin/sh
+if [ "$1" = api ]; then
+    cat >/dev/null
+    echo '{"version":2,"ok":true,"features":["draft_review"]}'
+else
+    echo "$@" >record
+    cat >>record
+fi
+"#,
+        );
+        let make = || {
+            let mut cmd = Command::new(&bin);
+            cmd.current_dir(dir.path());
+            cmd
+        };
+        let id = DraftId::default();
+        summon_with(make, id, "private", "Work").unwrap();
+        let data = std::fs::read_to_string(&record).unwrap();
+        let (args, input) = data.split_once('\n').unwrap();
+        assert_eq!(args, format!("summon draft {id} --review"));
+        assert_eq!(
+            serde_json::from_str::<Value>(input).unwrap(),
+            json!({"context":{"text":"private"},"prefill":["Work"]})
+        );
+        summon_with(make, id, "", "").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&record).unwrap(),
+            format!("summon draft {id}\n")
+        );
+        executable(
+            &bin,
+            "#!/bin/sh\nif [ \"$1\" = api ]; then exit 1; fi\necho \"$@\" >record\ncat >>record\n",
+        );
+        summon_with(make, id, "private", "").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&record).unwrap(),
+            format!("summon draft {id}\n")
+        );
+        assert!(summon_with(make, id, "private", "Work").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "requires OMATAGS_TEST_BIN with draft_review and enabled local model"]
+    fn shared_review_round_trip() {
+        let bin = std::env::var_os("OMATAGS_TEST_BIN").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let record = dir.path().join("record");
+        executable(
+            &dir.path().join("omarchy-shell"),
+            r#"#!/bin/sh
+printf '%s' "$4" > "$RECORD"
+echo ok
+"#,
+        );
+        let make = || {
+            let mut cmd = Command::new(&bin);
+            cmd.env("OMATAGS_DB", dir.path().join("library.db"))
+                .env("PATH", dir.path())
+                .env("RECORD", &record);
+            cmd
+        };
+        assert!(make().arg("init").output().unwrap().status.success());
+        assert!(supports_review(make()));
+        let seed = edit(false,DraftId::default(),&[],"home/kitchen/renovation, home/garden, finance/taxes, inbox, personal/vehicle/maintenance").unwrap();
+        request_with(make(), &seed).unwrap();
+        let id = DraftId::default();
+        // The launcher hands labels to the shell on a one-use socket.
+        // Only this isolated contract test impersonates the receiving shell.
+        let labels = std::thread::scope(|scope| {
+            let launch = scope.spawn(|| {
+                summon_with(
+                    make,
+                    id,
+                    "Estimate\nReplacement cabinets and countertops",
+                    "inbox",
+                )
+            });
+            let start = Instant::now();
+            let payload: Value = loop {
+                if let Some(payload) = std::fs::read(&record)
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                {
+                    break payload;
+                }
+                assert!(
+                    !launch.is_finished() && start.elapsed() < Duration::from_secs(106),
+                    "No review ticket"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            };
+            assert_eq!(payload["target"], format!("default:{id}"));
+            assert!(!payload.to_string().contains("cabinets"));
+            let ticket = payload["ticket"].as_str().unwrap();
+            assert!(ticket.starts_with("omatags-review-") && !ticket.contains('/'));
+            let socket =
+                std::os::unix::net::UnixStream::connect(format!("/tmp/{ticket}/labels")).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(6)))
+                .unwrap();
+            let labels: Value = serde_json::from_reader(socket).unwrap();
+            launch.join().unwrap().unwrap();
+            labels
+        });
+        assert_eq!(labels["names"], json!(["home/kitchen/renovation"]));
+        assert_eq!(labels["prefill"], json!(["inbox"]));
+        assert!(!labels.to_string().contains("cabinets"));
+        let get = json!({"version":2,"op":"get","kind":"draft","target":format!("default:{id}")});
+        assert_eq!(request_with(make(), &get).unwrap()["tags"], json!([]));
+    }
+
+    #[test]
+    fn excerpt_respects_utf8_and_budget() {
+        let text = format!("  {}🦀private", "x".repeat(2047));
+        assert_eq!(super::excerpt(&text), "x".repeat(2047));
+        assert_eq!(super::review_payload("", ""), None);
+        assert_eq!(
+            super::review_payload("", " work, travel, "),
+            Some(json!({"prefill":["work","travel"]}))
+        );
+        assert_eq!(
+            super::review_payload("Example", ""),
+            Some(json!({"context":{"text":"Example"}}))
+        );
+    }
 
     #[test]
     fn fallback_is_only_for_reads_rejected_by_v1() {

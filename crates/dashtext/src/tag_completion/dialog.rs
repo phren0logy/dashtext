@@ -142,10 +142,23 @@ impl DialogSuggestions {
             self.names(&state, cx)
         };
         let count = names.len();
+        let input = self.input.clone();
+        let tab = Rc::clone(&self.state);
+        let option = names
+            .get(state.selected.unwrap_or_default())
+            .map(|tag| (*tag).clone());
         let up = Rc::clone(&self.state);
         let down = Rc::clone(&self.state);
         v_flex()
             .gap_1()
+            .capture_action(move |_: &gpui_kit::component::input::IndentInline, w, c| {
+                if let Some(name) = &option
+                    && (tab.borrow().selected.is_some() || !super::query(&input, c).is_empty())
+                {
+                    c.stop_propagation();
+                    super::complete(&input, name, w, c);
+                }
+            })
             .capture_action(move |_: &MoveUp, w, c| step(&up, count, false, w, c))
             .capture_action(move |_: &MoveDown, w, c| step(&down, count, true, w, c))
             .child(Input::new(&self.input).disabled(disabled))
@@ -155,11 +168,9 @@ impl DialogSuggestions {
                     names,
                     state.selected,
                 )))
-                .child(
-                    div()
-                        .text_xs()
-                        .child(tr("↑ ↓ choose · Enter completes the tag")),
-                )
+                .child(div().text_xs().child(tr(
+                    "↑ ↓ choose · Tab completes · Enter adds selection or saves",
+                )))
             })
     }
 }
@@ -210,7 +221,7 @@ mod tests {
         })
         .expect("open current draft");
         cx.run_until_parked();
-        for key in ["secondary-shift-t", "work/", "up", "enter"] {
+        for key in ["secondary-shift-t", "work/", "up", "enter", "work/", "tab"] {
             cx.update_window(window.into(), |_, w, c| {
                 if key == "work/" {
                     w.input(key, c);
@@ -236,6 +247,6 @@ mod tests {
         cx.update_window(window.into(), |_, w, c| w.press("enter", c))
             .expect("save");
         cx.run_until_parked();
-        assert_eq!(tags(cx), ["existing", "work/notes"]);
+        assert_eq!(tags(cx), ["existing", "work/calls", "work/notes"]);
     }
 }

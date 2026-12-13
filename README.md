@@ -24,7 +24,7 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 - Dashtext follows Omarchy’s language, shell font size and Hyprland corner rounding. The main controls support German, Spanish and French. Other languages fall back to English. Some messages and tools remain in English.
 - The Quickshell widget refreshes on changes, unlock, return from idle and menu open. It no longer polls. If an outside tool changes the database silently, open the menu to refresh.
 - In Quick Capture, press `Ctrl+Alt+T` to save to Inbox and review system tags. Confirm to assign them in Omatags. Canceling leaves the local draft intact. Use `Ctrl+Enter` for a local save as usual.
-- In the drafts window, press `Ctrl+Alt+Shift+T` to edit the saved draft’s system tags. Use `Ctrl+Alt+Y` to browse Omatags. Enter a tag and press Enter, or choose a suggestion. Use the arrows and Enter to open a draft or copy a file path or URL. Dashtext shows 50 matches per page. Use Page Up and Page Down to browse. Dashtext skips unavailable items and Trash. Enabling Omatags suggestions in Settings also adds a sidebar entry and a Quick Capture button.
+- In the drafts window, press `Ctrl+Alt+Shift+T` to edit the saved draft’s system tags. Use `Ctrl+Alt+Y` to browse Omatags. Both commands use the shared Omatags picker when available. Enabling Omatags suggestions in Settings also adds a sidebar entry and a Quick Capture button.
 - Open **Format → Draft Outline…** with `Ctrl+Shift+O`. Type part of a Markdown heading, select it with the arrow keys and press Enter to jump there. Numbered task lists now support checkbox toggling.
 - In the action picker, press `F2` to star an action. Type `*` to see favorites. Assign a shortcut with `Ctrl+1` through `Ctrl+9` and run it later with `Ctrl+Alt` and that number. [Action shortcuts](resources/actions.md#favorites-and-shortcuts) stay in your library.
 
@@ -221,11 +221,17 @@ Choose **Library → Process Inbox** or press `Ctrl+Alt+I`. Use `J` and `K` to m
 
 ### Tagging without a mouse
 
-In Quick Capture, press `Ctrl+Shift+T` to switch between text and Tags. Type a prefix, use ↑ or ↓ to choose a match and press `Enter` to complete it. Save from either field with `Ctrl+Enter`. Use `Ctrl+Alt+D` to append the capture and its tags to Today’s Note.
+In Quick Capture, press `Ctrl+Shift+T` to switch between text and Tags. Type a prefix and press `Tab` to complete a match, or use ↑ or ↓ and `Enter`. Keep typing to combine existing tags. Save from either field with `Ctrl+Enter`. Use `Ctrl+Alt+D` to append the capture and its tags to Today’s Note.
 
 **Optional Omatags integration** requires `omatags` on your desktop’s PATH and an initialized library (`omatags init`). Choose **Settings → Capture tags → Omatags suggestions** to include system names after recent Dashtext tags. Quick Capture saves these as local Dashtext tags.
 
-To change system tags on a saved draft, press `Ctrl+Shift+T` and choose **Edit in Omatags…**. Enter comma-separated names and save. This updates Omatags independently of the local Tags dialog. Omatags receives the draft ID and tag changes. With API v2, it also receives the tag prefix you type and returns up to 12 suggestions. Draft text stays in Dashtext. The v1 pilot still works by loading the full tag list.
+Prefer combining existing tags before creating a new one. In the local Tags dialog, type a prefix and press `Tab` to complete it. Use ↑ or ↓ and `Enter` to add a different match. Press `Enter` without a selection to save.
+
+Press `Ctrl+Alt+Shift+T` to edit a saved draft’s system tags. Omatags handles the picker and confirmation. System tags stay separate from Dashtext tags.
+
+**Settings → Draft suggestions** is on by default. When you open system tagging, Dashtext can send up to 2,048 UTF-8 bytes of the saved draft to local Omatags through standard input. Choose **Off** to share no draft text. Typing and ordinary saves never request analysis. Suggestions require an Omatags version with draft review and an enabled local model.
+
+If the shared picker is unavailable, Dashtext offers a manual editor. It uses the draft ID, tag changes and typed prefixes. Older versions without draft review receive no draft text.
 
 ### Keyboard shortcuts
 
@@ -374,6 +380,12 @@ With `omatags` on PATH, run the optional integration tests against a new tempora
 sandbox=$(mktemp -d) || exit 1
 OMATAGS_DB="$sandbox/library.db" OMATAGS_TEST_BIN="$(command -v omatags)" \
   cargo test -p dashtext -- --ignored disposable_library system_tag_editor_round_trip
+```
+
+To test local suggestions, use an Omatags build with draft review and an enabled model. The test creates a temporary library and substitutes a recording shell for the live desktop.
+
+```bash
+OMATAGS_TEST_BIN="$(command -v omatags)" cargo test -p dashtext -- --ignored shared_review_round_trip
 ```
 
 ### Desktop verification

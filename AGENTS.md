@@ -12,6 +12,10 @@ Follow [Drafts](https://docs.getdrafts.com/) for terminology, workflows, and key
 
 For example, keep `Ctrl+Shift+P` for the action picker on Linux, matching the [Drafts command palette](https://docs.getdrafts.com/docs/drafts/command-palette) with the platform modifier. Keep `Super+D` for [quick capture](https://docs.getdrafts.com/docs/extensions/capture-window) on Omarchy because `Super+Shift+2` moves a window to workspace 2.
 
+## Tagging
+
+Favor reusing and composing existing tags over creating new ones. Let people combine several tags from the keyboard. Use the shared Omatags picker for system tags when available. Respect the draft suggestions setting and send an excerpt only when the user opens system tagging. Never apply a recommendation without confirmation.
+
 ## Desktop acceptance
 
 Apply the [Omarchy acceptance criteria](README.md#omarchy-acceptance-criteria) to every desktop change. Keep Rust and GPUI. Check keyboard access, focus, recovery, live desktop preferences and idle behavior. Exercise a standalone desktop too. Preserve user configuration on install, upgrade and removal. Run the relevant integration checks below the criteria and report any gaps.

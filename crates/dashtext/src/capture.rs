@@ -476,6 +476,17 @@ impl CaptureWindow {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .capture_action(cx.listener(
+                        |this, _: &gpui_kit::component::input::IndentInline, w, c| {
+                            let (names, index) = this.tag_suggestions(c);
+                            if let Some(name) = names.get(index)
+                                && !crate::tag_completion::query(&this.tags, c).is_empty()
+                            {
+                                c.stop_propagation();
+                                crate::tag_completion::complete(&this.tags, name, w, c);
+                            }
+                        },
+                    ))
                     .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
                         this.move_tag_selection(false, cx);
                     }))

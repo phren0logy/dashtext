@@ -342,12 +342,16 @@
   "Action Log": "Journal des actions",
   "Last 25 runs on this draft, newest first.": "Les 25 dernières exécutions sur ce brouillon, de la plus récente à la plus ancienne.",
   "Review to Run Again": "Vérifier avant de relancer",
-  "↑ ↓ choose · Enter completes the tag": "↑ ↓ choisir · Entrée complète l’étiquette",
   "Previous page": "Page précédente",
   "Next page": "Page suivante",
   "Page %1 · Page Up / Page Down": "Page %1 · Page précédente / suivante",
   "Scratchpad": "Bloc-notes",
   "Send to Inbox": "Envoyer à la boîte de réception",
   "Write something before sending to Inbox.": "Écrivez quelque chose avant l’envoi à la boîte de réception.",
-  "Couldn’t send the scratchpad to Inbox. Your text is kept here.": "Échec de l’envoi du bloc-notes à la boîte de réception. Votre texte reste ici."
+  "Couldn’t send the scratchpad to Inbox. Your text is kept here.": "Échec de l’envoi du bloc-notes à la boîte de réception. Votre texte reste ici.",
+  "↑ ↓ choose · Tab completes · Enter adds selection or saves": "↑ ↓ choisir · Tab complète · Entrée ajoute la sélection ou enregistre",
+  "Draft suggestions": "Suggestions pour le brouillon",
+  "Use draft text": "Utiliser le texte du brouillon",
+  "Off": "Désactivées",
+  "Opening Omatags with local draft suggestions…": "Ouverture d’Omatags avec suggestions locales…"
 }

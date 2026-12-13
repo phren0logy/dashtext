@@ -18,6 +18,7 @@ struct Controls {
     resident: Choice,
     backups: Choice,
     omatags: Choice,
+    suggestions: Choice,
     minutes: Entity<InputState>,
 }
 
@@ -77,6 +78,12 @@ impl Controls {
                 window,
                 cx,
             ),
+            suggestions: choice(
+                vec![tr("Use draft text"), tr("Off")],
+                usize::from(p.draft_suggestions == crate::preferences::DraftSuggestions::Off),
+                window,
+                cx,
+            ),
             omatags: choice(
                 vec![tr("Dashtext only"), tr("Omatags suggestions")],
                 p.tag_source,
@@ -109,6 +116,11 @@ impl Controls {
             writing_width: selected(&self.width, cx),
             reduce_motion: selected(&self.motion, cx) == 1,
             resident: selected(&self.resident, cx) == 1,
+            draft_suggestions: if selected(&self.suggestions, cx) == 0 {
+                crate::preferences::DraftSuggestions::Local
+            } else {
+                crate::preferences::DraftSuggestions::Off
+            },
             tag_source: selected(&self.omatags, cx),
             disable_backups: selected(&self.backups, cx) == 1,
             away_minutes,
@@ -202,16 +214,12 @@ impl DraftsWindow {
                                         .flex_1()
                                         .child(tr("New draft after minutes away (0 disables)")),
                                 )
-                                .child(div().w_20().child(Input::new(&controls.minutes)))
-                                .child(
-                                    v_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_1()
-                                        .child(tr("Capture tags"))
-                                        .child(Select::new(&controls.omatags)),
-                                ),
+                                .child(div().w_20().child(Input::new(&controls.minutes))),
                         )
+                        .child(pair(
+                            (tr("Capture tags"), &controls.omatags),
+                            (tr("Draft suggestions"), &controls.suggestions),
+                        ))
                         .child(
                             div()
                                 .text_xs()

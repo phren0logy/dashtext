@@ -1,4 +1,4 @@
-//! Persisted desktop preferences. Missing fields inherit the original behavior.
+//! Persisted desktop preferences. Missing fields inherit the defaults.
 use gpui_kit::App;
 use gpui_kit::Global;
 use serde::Deserialize;
@@ -17,8 +17,16 @@ pub struct Preferences {
     pub writing_width: usize,
     pub reduce_motion: bool,
     pub tag_source: usize,
+    pub draft_suggestions: DraftSuggestions,
     pub disable_backups: bool,
     pub away_minutes: u32,
+}
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum DraftSuggestions {
+    #[default]
+    Local,
+    Off,
 }
 
 impl Global for Preferences {}
@@ -44,5 +52,24 @@ impl Preferences {
         crate::theme::sync_motion(cx);
         cx.refresh_windows();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn draft_suggestions_default_to_local_and_respect_opt_out() {
+        let mut prefs: Preferences =
+            serde_json::from_str(r#"{"tag_source":0}"#).expect("older settings");
+        assert!(prefs.draft_suggestions == DraftSuggestions::Local);
+        prefs.draft_suggestions = DraftSuggestions::Off;
+        let saved = serde_json::to_string(&prefs).expect("serialize");
+        assert!(
+            serde_json::from_str::<Preferences>(&saved)
+                .expect("restore")
+                .draft_suggestions
+                == DraftSuggestions::Off
+        );
     }
 }

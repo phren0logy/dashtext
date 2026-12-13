@@ -342,12 +342,16 @@
   "Action Log": "Action Log",
   "Last 25 runs on this draft, newest first.": "Last 25 runs on this draft, newest first.",
   "Review to Run Again": "Review to Run Again",
-  "↑ ↓ choose · Enter completes the tag": "↑ ↓ choose · Enter completes the tag",
   "Previous page": "Previous page",
   "Next page": "Next page",
   "Page %1 · Page Up / Page Down": "Page %1 · Page Up / Page Down",
   "Scratchpad": "Scratchpad",
   "Send to Inbox": "Send to Inbox",
   "Write something before sending to Inbox.": "Write something before sending to Inbox.",
-  "Couldn’t send the scratchpad to Inbox. Your text is kept here.": "Couldn’t send the scratchpad to Inbox. Your text is kept here."
+  "Couldn’t send the scratchpad to Inbox. Your text is kept here.": "Couldn’t send the scratchpad to Inbox. Your text is kept here.",
+  "↑ ↓ choose · Tab completes · Enter adds selection or saves": "↑ ↓ choose · Tab completes · Enter adds selection or saves",
+  "Draft suggestions": "Draft suggestions",
+  "Use draft text": "Use draft text",
+  "Off": "Off",
+  "Opening Omatags with local draft suggestions…": "Opening Omatags with local draft suggestions…"
 }

@@ -27,6 +27,9 @@ pub(super) fn edit_current(
     window: &mut Window,
     cx: &mut Context<DraftsWindow>,
 ) {
+    if !owner.save_pending(cx) {
+        return;
+    }
     if let Some(draft) = owner
         .current_draft(cx)
         .filter(|d| d.folder() != Folder::Trash)
@@ -44,6 +47,44 @@ pub(crate) fn after_capture(id: DraftId, names: String, window: &mut Window, cx:
 }
 
 fn show(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
+    // Test windows must never dispatch into the user's running desktop.
+    if cfg!(test) {
+        compatibility_editor(id, seed, window, cx);
+        return;
+    }
+    let text = if crate::preferences::Preferences::current(cx).draft_suggestions
+        == crate::preferences::DraftSuggestions::Off
+    {
+        String::new()
+    } else {
+        Library::global(cx)
+            .read(cx)
+            .draft(id)
+            .ok()
+            .flatten()
+            .map(|draft| omatags::excerpt(draft.content()))
+            .unwrap_or_default()
+    };
+    if !text.is_empty() {
+        window.push_notification(
+            Notification::info(tr("Opening Omatags with local draft suggestions…")),
+            cx,
+        );
+    }
+    let names = seed.clone().unwrap_or_default();
+    window
+        .spawn(cx, async move |cx| {
+            let opened = cx
+                .background_spawn(async move { omatags::summon(id, &text, &names).is_ok() })
+                .await;
+            if !opened {
+                _ = cx.update(|w, c| compatibility_editor(id, seed, w, c));
+            }
+        })
+        .detach();
+}
+
+fn compatibility_editor(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
     let title = if seed.is_some() {
         tr("Saved to Inbox · Omatags")
     } else {

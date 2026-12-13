@@ -342,12 +342,16 @@
   "Action Log": "Registro de acciones",
   "Last 25 runs on this draft, newest first.": "Últimas 25 ejecuciones en este borrador, de la más reciente a la más antigua.",
   "Review to Run Again": "Revisar para volver a ejecutar",
-  "↑ ↓ choose · Enter completes the tag": "↑ ↓ elegir · Enter completa la etiqueta",
   "Previous page": "Página anterior",
   "Next page": "Página siguiente",
   "Page %1 · Page Up / Page Down": "Página %1 · Re Pág / Av Pág",
   "Scratchpad": "Bloc de notas",
   "Send to Inbox": "Enviar a la bandeja de entrada",
   "Write something before sending to Inbox.": "Escribe algo antes de enviarlo a la bandeja de entrada.",
-  "Couldn’t send the scratchpad to Inbox. Your text is kept here.": "No se pudo enviar el bloc de notas a la bandeja de entrada. Tu texto sigue aquí."
+  "Couldn’t send the scratchpad to Inbox. Your text is kept here.": "No se pudo enviar el bloc de notas a la bandeja de entrada. Tu texto sigue aquí.",
+  "↑ ↓ choose · Tab completes · Enter adds selection or saves": "↑ ↓ elegir · Tab completa · Enter agrega la selección o guarda",
+  "Draft suggestions": "Sugerencias para borradores",
+  "Use draft text": "Usar texto del borrador",
+  "Off": "Desactivadas",
+  "Opening Omatags with local draft suggestions…": "Abriendo Omatags con sugerencias locales…"
 }
