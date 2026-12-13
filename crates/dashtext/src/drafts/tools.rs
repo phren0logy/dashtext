@@ -268,6 +268,13 @@ impl DraftsWindow {
                 .child("Separate tags with commas. Use / for nested tags.")
                 .child(Input::new(&tags))
                 .child(h_flex().flex_wrap().children(suggestions))
+                .child(
+                    Button::new("system-tags")
+                        .small()
+                        .ghost()
+                        .label("Edit in Omatags…")
+                        .on_click(move |_, w, c| super::system_tags::open(id, w, c)),
+                )
                 .footer(buttons("Save"))
                 .on_ok(move |_, w, c| {
                     let value = input.read(c).value();

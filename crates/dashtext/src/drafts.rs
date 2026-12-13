@@ -8,6 +8,7 @@ mod list;
 mod navigation;
 mod processing;
 mod recovery;
+mod system_tags;
 mod tools;
 mod transfer;
 mod welcome;
@@ -1387,6 +1388,76 @@ mod tests {
         // Let the autosave debounce elapse.
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    #[ignore = "requires a new OMATAGS_DB path and omatags on PATH"]
+    fn system_tag_editor_round_trip(cx: &mut TestAppContext) {
+        let path = std::path::PathBuf::from(
+            std::env::var_os("OMATAGS_DB").expect("temporary library path"),
+        );
+        assert!(path.is_absolute() && !path.exists());
+        assert!(
+            std::process::Command::new("omatags")
+                .arg("init")
+                .output()
+                .expect("init")
+                .status
+                .success()
+        );
+        let _library = test_support::init(cx, &["Local only"]);
+        let (window, drafts) = open_drafts(cx);
+        let id = cx.update(|cx| drafts.read(cx).current_draft(cx).expect("draft").id());
+        type_keys(cx, window, &["secondary-shift-t"]);
+        cx.update_window(window.into(), |_, w, c| super::system_tags::open(id, w, c))
+            .expect("open");
+        cx.run_until_parked();
+        type_keys(cx, window, &["text:Work, Travel"]);
+        type_keys(cx, window, &["enter"]);
+        let mut tags = crate::omatags::get(id).expect("system tags");
+        tags.sort();
+        assert_eq!(tags, ["Travel", "Work"]);
+        type_keys(cx, window, &["text:Local"]);
+        type_keys(cx, window, &["enter"]);
+        cx.update(|cx| {
+            assert_eq!(
+                drafts.read(cx).current_draft(cx).expect("draft").tags(),
+                ["local"]
+            );
+            cx.set_global(crate::preferences::Preferences {
+                tag_source: 1,
+                ..Default::default()
+            });
+        });
+        let (capture, _) = test_support::open(cx, |window, cx| {
+            cx.new(|cx| crate::capture::CaptureWindow::new(window, cx))
+        });
+        for key in [
+            "text:Journey",
+            "secondary-shift-t",
+            "text:tra",
+            "enter",
+            "secondary-enter",
+        ] {
+            type_keys(cx, capture, &[key]);
+        }
+        let saved = cx.update(|cx| {
+            drafts
+                .read(cx)
+                .library
+                .read(cx)
+                .drafts(Scope::Inbox, dashtext_core::Sort::default())
+                .expect("inbox")
+                .into_iter()
+                .find(|draft| draft.content() == "Journey")
+                .expect("capture")
+        });
+        assert_eq!(saved.tags(), ["travel"]);
+        assert!(
+            crate::omatags::get(saved.id())
+                .expect("system tags")
+                .is_empty()
+        );
     }
 
     #[gpui_kit::test]

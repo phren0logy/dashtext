@@ -137,8 +137,8 @@ impl DraftEditor {
     }
 
     #[cfg(unix)]
-    pub fn selection(&self, cx: &gpui_kit::App) -> String {
-        self.input.read(cx).selected_value().to_string()
+    pub fn selection(&self, cx: &gpui_kit::App) -> std::ops::Range<usize> {
+        self.input.read(cx).selected_range()
     }
 
     pub fn draft(&self) -> Option<&Draft> {

@@ -33,6 +33,8 @@ use gpui_kit::component::h_flex;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::MoveDown;
+use gpui_kit::component::input::MoveUp;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::notification::Notification;
@@ -63,6 +65,7 @@ pub struct CaptureWindow {
     input: Entity<TextareaState>,
     tags: Entity<InputState>,
     recent_tags: Option<Vec<String>>,
+    selected_tag: usize,
     flagged: bool,
     stash_task: Task<()>,
     focus_handle: FocusHandle,
@@ -90,16 +93,25 @@ impl CaptureWindow {
         let tags = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(saved_tags)
-                .placeholder("Tags")
+                .placeholder(if cfg!(target_os = "macos") {
+                    "Tags · ⇧⌘T"
+                } else {
+                    "Tags · Ctrl+Shift+T"
+                })
         });
         let subscriptions = vec![
             cx.subscribe_in(&tags, window, |this, _, event, window, cx| {
                 match event {
                     InputEvent::Focus | InputEvent::Change => {
-                        this.recent_tags.get_or_insert_with(|| {
-                            this.library.read(cx).tags().unwrap_or_default()
-                        });
+                        if this.recent_tags.is_none() {
+                            this.recent_tags =
+                                Some(this.library.read(cx).tags().unwrap_or_default());
+                            if crate::preferences::Preferences::current(cx).tag_source == 1 {
+                                Self::load_omatags(cx);
+                            }
+                        }
                         if matches!(event, InputEvent::Change) {
+                            this.selected_tag = 0;
                             this.schedule_stash(window, cx);
                         }
                     }
@@ -108,12 +120,10 @@ impl CaptureWindow {
                         secondary: false,
                         shift: false,
                     } => {
-                        crate::tag_completion::accept_first(
-                            &this.tags,
-                            this.recent_tags.as_deref().unwrap_or_default(),
-                            window,
-                            cx,
-                        );
+                        let (suggestions, selected) = this.tag_suggestions(cx);
+                        if let Some(tag) = suggestions.get(selected) {
+                            crate::tag_completion::complete(&this.tags, tag, window, cx);
+                        }
                     }
                     InputEvent::PressEnter { .. } => return,
                 }
@@ -148,6 +158,7 @@ impl CaptureWindow {
             input,
             tags,
             recent_tags: None,
+            selected_tag: 0,
             flagged,
             stash_task: Task::ready(()),
             focus_handle: cx.focus_handle(),
@@ -158,6 +169,59 @@ impl CaptureWindow {
     /// Focuses the text, for when the window is shown again.
     pub fn focus_input(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    fn load_omatags(cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let Ok(names) = cx
+                .background_spawn(async {
+                    crate::omatags::vocabulary()
+                        .map(|names| dashtext_core::parse_tags(&names.join(",")))
+                })
+                .await
+            else {
+                return;
+            };
+            _ = this.update(cx, |this, cx| {
+                if let Some(tags) = &mut this.recent_tags {
+                    let existing = tags
+                        .iter()
+                        .cloned()
+                        .collect::<std::collections::HashSet<_>>();
+                    tags.extend(names.into_iter().filter(|name| !existing.contains(name)));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    fn tag_suggestions(&self, cx: &gpui_kit::App) -> (Vec<&String>, usize) {
+        let suggestions = crate::tag_completion::suggestions(
+            &self.tags,
+            self.recent_tags.as_deref().unwrap_or_default(),
+            cx,
+        );
+        // Moving the caret to a different token can shorten the list without a change event.
+        let selected = if self.selected_tag < suggestions.len() {
+            self.selected_tag
+        } else {
+            0
+        };
+        (suggestions, selected)
+    }
+
+    fn move_tag_selection(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let (suggestions, current) = self.tag_suggestions(cx);
+        let count = suggestions.len();
+        if count == 0 {
+            return;
+        }
+        cx.stop_propagation();
+        let next = (current + if forward { 1 } else { count - 1 }) % count;
+        if self.selected_tag != next {
+            self.selected_tag = next;
+            cx.notify();
+        }
     }
 
     fn text(&self, cx: &gpui_kit::App) -> String {
@@ -380,7 +444,13 @@ impl CaptureWindow {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(Input::new(&self.tags).small()),
+                    .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                        this.move_tag_selection(false, cx);
+                    }))
+                    .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                        this.move_tag_selection(true, cx);
+                    }))
+                    .child(Input::new(&self.tags).small().aria_label("Tags")),
             )
             .child(Self::target_buttons(empty))
             .child(
@@ -441,11 +511,9 @@ impl Focusable for CaptureWindow {
 impl Render for CaptureWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let empty = self.text(cx).trim().is_empty();
-        let tags = crate::tag_completion::buttons(
-            &self.tags,
-            self.recent_tags.as_deref().unwrap_or_default(),
-            cx,
-        );
+        let (suggestions, selected) = self.tag_suggestions(cx);
+        let tags =
+            crate::tag_completion::suggestion_buttons(&self.tags, suggestions, Some(selected));
 
         v_flex()
             .key_context(CAPTURE_CONTEXT)
@@ -477,6 +545,13 @@ impl Render for CaptureWindow {
             )
             .on_action(cx.listener(|this, _: &commands::CloseWindow, window, cx| {
                 this.dismiss(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &commands::EditTags, window, cx| {
+                if this.tags.focus_handle(cx).is_focused(window) {
+                    this.focus_input(window, cx);
+                } else {
+                    this.tags.update(cx, |input, cx| input.focus(window, cx));
+                }
             }))
             .on_action(cx.listener(|this, _: &commands::ToggleFlag, window, cx| {
                 this.toggle_flag(window, cx);
@@ -548,6 +623,63 @@ mod tests {
             })
             .expect("apply suggestion");
         }
+    }
+
+    #[gpui_kit::test]
+    fn tags_shortcut_toggles_focus_and_arrows_cycle_matches(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &[]);
+        cx.update(|cx| {
+            crate::library::Library::global(cx).update(cx, |library, cx| {
+                library
+                    .create_tagged("First", false, "work/calls, work/next, work/today", cx)
+                    .expect("tagged");
+            });
+        });
+        let (window, view) = open_capture(cx);
+        cx.update_window(window.into(), |_, window, cx| {
+            window.input("Remember", cx);
+            window.press("secondary-shift-t", cx);
+        })
+        .expect("focus tags");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| {
+            window.input("café, #WO", cx);
+        })
+        .expect("type prefix");
+        cx.run_until_parked();
+        for (key, expected) in [
+            ("up", 2),
+            ("down", 0),
+            ("down", 1),
+            ("enter", 0),
+            ("secondary-shift-t", 0),
+        ] {
+            cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
+                .expect("navigate tags");
+            cx.run_until_parked();
+            assert_eq!(cx.update(|cx| view.read(cx).selected_tag), expected);
+        }
+        cx.update_window(window.into(), |_, window, cx| {
+            window.input(" this", cx);
+            assert_eq!(
+                view.read(cx).tags.read(cx).value().as_ref(),
+                "café, work/next, "
+            );
+            assert_eq!(
+                view.read(cx).input.read(cx).value().as_ref(),
+                "Remember this"
+            );
+            window.press("secondary-shift-t", cx);
+        })
+        .expect("back to text");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| {
+            window.press("secondary-enter", cx);
+        })
+        .expect("save from tags");
+        cx.run_until_parked();
+        assert!(cx.update(|cx| cx.windows().is_empty()));
+        assert!(test_support::contents(cx, Scope::Inbox).contains(&"Remember this".to_owned()));
     }
 
     #[gpui_kit::test]

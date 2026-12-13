@@ -71,7 +71,11 @@ impl Action {
     pub(super) fn validate_destination(&self) -> anyhow::Result<()> {
         if self.destination().is_some() {
             ensure!(
-                !self.archive && !self.steps.iter().any(|s| matches!(s, Step::Replace { .. })),
+                !self.archive
+                    && !self
+                        .steps
+                        .iter()
+                        .any(|s| matches!(s, Step::Replace { .. } | Step::Transform { .. })),
                 "an action writing to another draft cannot also replace or archive its source"
             );
             ensure!(

@@ -16,7 +16,6 @@ use super::Result;
 use super::Store;
 use super::StoreError;
 use super::TAGS;
-use super::count_at;
 use super::draft_from_row;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -134,9 +133,20 @@ impl Store {
             row??;
             drafts += 1;
         }
-        let revisions = self
+        // SQLite's integrity check accepts invalid UTF-8 in TEXT columns.
+        // Borrow each body so checking history needs no additional copy.
+        let mut revisions = 0;
+        let mut history = self
             .conn
-            .query_row("SELECT count(*) FROM revisions", [], |r| count_at(r, 0))?;
+            .prepare("SELECT revision, content FROM revisions")?;
+        let mut rows = history.query([])?;
+        while let Some(row) = rows.next()? {
+            let revision: i64 = row.get(0)?;
+            row.get_ref(1)?
+                .as_str()
+                .map_err(|error| StoreError::Corrupt(format!("revision {revision}: {error}")))?;
+            revisions += 1;
+        }
         let workspaces = self.workspaces()?.len();
         if self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM workspaces WHERE NOT json_valid(view))",
@@ -272,6 +282,39 @@ mod tests {
             Some("unsaved")
         );
         assert!(restored.capture_clients().expect("clients").is_empty());
+    }
+
+    #[test]
+    fn unreadable_history_prevents_verification_recovery_and_publication() {
+        let dir = tempfile::tempdir().expect("dir");
+        let src = dir.path().join("live.db");
+        let dst = dir.path().join("backup.db");
+        let store = Store::open(&src).expect("open");
+        let draft = store
+            .create_draft("first", Folder::Inbox, false)
+            .expect("draft");
+        store.update_content(draft.id(), "second").expect("edit");
+        store.update_content(draft.id(), "third").expect("edit");
+        store
+            .conn
+            .execute(
+                "UPDATE revisions SET content = CAST(x'ff' AS TEXT)
+                 WHERE revision = (SELECT max(revision) FROM revisions)",
+                [],
+            )
+            .expect("damage one revision");
+        assert!(store.history(draft.id()).is_err());
+        assert!(matches!(
+            Store::verify_library(&src),
+            Err(StoreError::Corrupt(message)) if message.contains("revision 2")
+        ));
+        assert!(Store::recovery_drafts(&src).is_err());
+        assert!(Store::backup_library(&src, &dst).is_err());
+        assert!(!dst.exists());
+        assert_eq!(
+            store.existing_draft(draft.id()).expect("live").content(),
+            "third"
+        );
     }
 
     #[test]

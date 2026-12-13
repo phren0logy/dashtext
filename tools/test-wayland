@@ -73,7 +73,7 @@ launch() {
 }
 
 "$bin" new --tags garden "Saturday"
-"$bin" new "Sunday"
+"$bin" new --tags "trip,travel" "Sunday"
 if [[ ${DASHTEXT_BENCHMARK:-} == 1 ]]; then
     python3 tools/benchmark-desktop.py "$bin"
     exit
@@ -106,6 +106,11 @@ expect "SELECT content FROM drafts WHERE folder='trash'" 'Saturday market'
 timeout 8 "$bin" capture
 sleep .8
 press -d 30 'Keep both spaces  '
+press -M ctrl -M shift -k t -m shift -m ctrl
+press -d 30 'tr'
+press -k Down
+press -k Return
+press -M ctrl -M shift -k t -m shift -m ctrl
 press -M ctrl -M shift -k l -m shift -m ctrl
 press -k Escape
 expect "SELECT value FROM settings WHERE key='capture.buffer'" 'Keep both spaces  '
@@ -120,6 +125,7 @@ press -M ctrl -k q -m ctrl
 sql 'DROP TRIGGER fail'
 press -M ctrl -k Return -m ctrl
 expect "SELECT content FROM drafts WHERE flagged=1" 'Keep both spaces  '
+expect "SELECT tag FROM draft_tags JOIN drafts ON id=draft_id WHERE flagged=1" trip
 expect "SELECT count(*) FROM settings WHERE key LIKE 'capture.%'" 0
 expect 'PRAGMA integrity_check' ok
 # Kill only the isolated test process. A newer Inbox draft must not

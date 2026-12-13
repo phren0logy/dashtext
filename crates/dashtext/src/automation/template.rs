@@ -7,16 +7,48 @@ use chrono::DateTime;
 use chrono::Local;
 use dashtext_core::Draft;
 
+use super::lines::Transform;
+
 #[derive(Clone)]
 pub struct Snapshot {
     pub draft: Draft,
     pub answers: std::collections::HashMap<String, String>,
     pub target: Option<(dashtext_core::DraftId, String)>,
-    pub selection: String,
+    pub selection: std::ops::Range<usize>,
     pub now: DateTime<Local>,
 }
 
 impl Snapshot {
+    fn selected_text(&self) -> anyhow::Result<&str> {
+        self.draft
+            .content()
+            .get(self.selection.clone())
+            .context("selection outside saved draft")
+    }
+
+    pub(super) fn transformed_part(&self, filter: Transform) -> anyhow::Result<String> {
+        let selected = self.selected_text()?;
+        transform(
+            filter,
+            if selected.is_empty() {
+                self.draft.content()
+            } else {
+                selected
+            },
+        )
+    }
+
+    pub(super) fn transformed(&self, filter: Transform) -> anyhow::Result<String> {
+        let part = self.transformed_part(filter)?;
+        if self.selection.is_empty() {
+            return Ok(part);
+        }
+        // The range is validated against this immutable snapshot by transformed_part.
+        let mut content = self.draft.content().to_owned();
+        content.replace_range(self.selection.clone(), &part);
+        Ok(content)
+    }
+
     pub fn render(&self, template: &str, result: &str) -> anyhow::Result<String> {
         expand(template, Some(self), result, &[])
     }
@@ -29,6 +61,11 @@ pub(super) fn validate(template: &str, prompts: &[super::Prompt]) -> anyhow::Res
 // Do not let repeated [[result]] references double memory indefinitely in a chain.
 const MAX_RENDERED: usize = 8 * 1024 * 1024;
 
+fn transform(filter: Transform, text: &str) -> anyhow::Result<String> {
+    ensure!(text.len() <= MAX_RENDERED, "transformation exceeds 8 MiB");
+    Ok(filter.apply(text))
+}
+
 // Parse the same way for validation and execution, without reinterpreting substituted text.
 fn expand(
     mut template: &str,
@@ -39,6 +76,7 @@ fn expand(
     let now = snapshot.map_or_else(Local::now, |s| s.now);
     let draft = snapshot.map(|s| &s.draft);
     let content = draft.map_or("", Draft::content);
+    let selected = snapshot.map(Snapshot::selected_text).transpose()?;
     let mut text = String::new();
     while let Some((literal, rest)) = template.split_once("[[") {
         push_checked(&mut text, literal)?;
@@ -59,13 +97,12 @@ fn expand(
                     None => bail!("undeclared prompt {id}"),
                 }
             }
-            "selected_or_draft" => snapshot
-                .map(|s| &s.selection)
+            "selected_or_draft" => selected
                 .filter(|text| !text.trim().is_empty())
-                .cloned()
-                .unwrap_or_else(|| content.to_owned()),
+                .unwrap_or(content)
+                .to_owned(),
             "draft" | "content" => content.to_owned(),
-            "selection" => snapshot.map(|s| s.selection.clone()).unwrap_or_default(),
+            "selection" => selected.unwrap_or_default().to_owned(),
             "first_line" => content.lines().next().unwrap_or_default().to_owned(),
             "title" => draft.map_or("", Draft::title).to_owned(),
             "body" => content
@@ -111,6 +148,9 @@ fn expand(
                 "markdown_quote" => markdown_lines(&value, "> "),
                 "markdown_bullets" => markdown_lines(&value, "- "),
                 "markdown_tasks" => markdown_lines(&value, "- [ ] "),
+                "toggle_tasks" => transform(Transform::ToggleTasks, &value)?,
+                "sort_lines" => transform(Transform::SortLines, &value)?,
+                "unique_lines" => transform(Transform::UniqueLines, &value)?,
                 "trim" => value.trim().to_owned(),
                 "uppercase" => value.to_uppercase(),
                 "lowercase" => value.to_lowercase(),

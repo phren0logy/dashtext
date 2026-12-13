@@ -16,6 +16,7 @@ struct Controls {
     motion: Choice,
     resident: Choice,
     backups: Choice,
+    omatags: Choice,
     minutes: Entity<InputState>,
 }
 
@@ -60,6 +61,12 @@ impl Controls {
                 window,
                 cx,
             ),
+            omatags: choice(
+                vec!["Dashtext only", "Omatags suggestions"],
+                p.tag_source,
+                window,
+                cx,
+            ),
             backups: choice(
                 vec!["Daily backups", "Manual only"],
                 usize::from(p.disable_backups),
@@ -83,6 +90,7 @@ impl Controls {
             writing_width: selected(&self.width, cx),
             reduce_motion: selected(&self.motion, cx) == 1,
             resident: selected(&self.resident, cx) == 1,
+            tag_source: selected(&self.omatags, cx),
             disable_backups: selected(&self.backups, cx) == 1,
             away_minutes,
         };
@@ -175,7 +183,15 @@ impl DraftsWindow {
                                         .flex_1()
                                         .child("New draft after minutes away (0 disables)"),
                                 )
-                                .child(div().w_20().child(Input::new(&controls.minutes))),
+                                .child(div().w_20().child(Input::new(&controls.minutes)))
+                                .child(
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_1()
+                                        .child("Capture tags")
+                                        .child(Select::new(&controls.omatags)),
+                                ),
                         )
                         .child(
                             div()

@@ -11,6 +11,8 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 async-channel.workspace = true
+caseless = "0.2.2"
+unicode-normalization = "0.1"
 chrono.workspace = true
 clap.workspace = true
 dashtext-core.workspace = true

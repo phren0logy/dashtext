@@ -61,6 +61,14 @@ impl Action {
                     }
                     (format!("HTTP {method}"), lines.join("\n"))
                 }
+                Step::Transform { filter } => {
+                    let title = if snapshot.selection.is_empty() {
+                        "Replace Draft"
+                    } else {
+                        "Replace Selection"
+                    };
+                    (title.into(), snapshot.transformed_part(*filter)?)
+                }
                 Step::Replace { text } => ("Replace Draft".into(), render(text)?),
             };
             if matches!(step, Step::Http { .. } | Step::Script { .. }) {

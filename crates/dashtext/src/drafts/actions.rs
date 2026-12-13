@@ -515,8 +515,9 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp");
         let scripts = all_scripts(dir.path(), |_| {}).expect("discover");
         let query = |text: &str| scripts.iter().filter(|s| matches_query(s, text)).count();
-        assert_eq!(query("@mark"), 3);
-        assert_eq!(query("@markdown/check"), 1);
+        assert_eq!(query("@mark"), 4);
+        assert_eq!(query("@markdown/check"), 2);
+        assert_eq!(query("@text"), 2);
         assert_eq!(query("@drafts/prepend"), 1);
         assert_eq!(query("@append"), 0);
     }

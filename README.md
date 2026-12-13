@@ -203,7 +203,13 @@ Press `Ctrl+Enter` to preview steps before running them. Actions can write files
 
 Choose **Library → Process Inbox** or press `Ctrl+Alt+I`. Use `J` and `K` to move between drafts, `F` to toggle the flag, `A` to archive or `T` to move to Trash. Moving a draft advances to its neighbor. Press `Z` to undo the latest move. Press `Enter` to edit or `Esc` to exit. Single-letter commands only work while the processing bar has focus.
 
-In Quick Capture, select the Tags field for suggestions from recently edited drafts. Type a prefix and press `Enter` to accept the first match, or click a suggestion. Press `Ctrl+Alt+D` to append the capture and its tags to Today’s Note in Dashtext.
+### Tagging without a mouse
+
+In Quick Capture, press `Ctrl+Shift+T` to switch between text and Tags. Type a prefix, use ↑ or ↓ to choose a match and press `Enter` to complete it. Save from either field with `Ctrl+Enter`. Use `Ctrl+Alt+D` to append the capture and its tags to Today’s Note.
+
+**Optional Omatags integration** requires `omatags` on your desktop’s PATH and an initialized library (`omatags init`). Choose **Settings → Capture tags → Omatags suggestions** to include system names after recent Dashtext tags. Quick Capture saves these as local Dashtext tags.
+
+To change system tags on a saved draft, press `Ctrl+Shift+T` and choose **Edit in Omatags…**. Enter comma-separated names and save. This updates Omatags independently of the local Tags dialog. Dashtext sends the draft ID and tag changes only. Draft text stays in Dashtext.
 
 ### Keyboard shortcuts
 
@@ -332,6 +338,14 @@ The toolchains and tools come from [devenv](https://devenv.sh/), so you need [Ni
 
 Run `just` to see the development commands (`just test`, `just clippy`, `just fmt`), and `devenv test` to run everything CI checks.
 
+With `omatags` on PATH, run the optional integration tests against a new temporary library. These check concurrent tag changes and the keyboard flow from Quick Capture to a saved draft.
+
+```bash
+sandbox=$(mktemp -d) || exit 1
+OMATAGS_DB="$sandbox/library.db" OMATAGS_TEST_BIN="$(command -v omatags)" \
+  cargo test -p dashtext -- --ignored disposable_library system_tag_editor_round_trip
+```
+
 ### Desktop verification
 
 `tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to a mapped Quick Capture window, windowless resident memory and five seconds of idle CPU. Software rendering results can differ from a hardware session.
@@ -342,7 +356,7 @@ Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10
 
 On Linux, build with `just build --profile release-fast --locked` and run `just test-wayland`. To check a packaged build, pass its extracted binary as the argument to `just test-wayland`. The test needs Sway, wtype, the SQLite CLI and a Vulkan driver. Mesa lavapipe works on machines without a GPU.
 
-The test creates its own headless compositor, home directory, library and runtime sockets. It checks keyboard search in a narrow tile, forces database write failures, retries a save, recovers erased text from Trash and verifies that a flagged capture survives a restart. The temporary directory is removed when the test exits.
+The test creates its own headless compositor, home directory, library and runtime sockets. It checks keyboard search in a narrow tile, forces database write failures, retries a save, recovers erased text from Trash and verifies that a flagged capture with a keyboard-completed tag survives a restart. The temporary directory is removed when the test exits.
 
 ## License
 

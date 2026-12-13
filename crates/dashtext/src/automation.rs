@@ -3,6 +3,8 @@ mod collection;
 pub use collection::Collection;
 pub use collection::read_file;
 mod chain;
+mod lines;
+use lines::Transform;
 mod preview;
 pub use preview::Preview;
 pub use preview::excerpt;
@@ -86,6 +88,9 @@ enum Step {
         #[serde(default)]
         headers: request::Headers,
     },
+    Transform {
+        filter: Transform,
+    },
     Replace {
         text: String,
     },
@@ -142,6 +147,7 @@ pub fn parse(bytes: &[u8]) -> anyhow::Result<Action> {
             template::validate(s, &action.prompts).with_context(|| format!("step {}", index + 1))
         };
         match step {
+            Step::Transform { .. } => {}
             Step::Copy { text }
             | Step::Template { text }
             | Step::AppendDraft { text, .. }
@@ -277,6 +283,30 @@ impl Action {
                 "Make Bullet List",
                 transform("markdown_bullets"),
             ),
+            (
+                "toggle-tasks",
+                "Markdown",
+                "Toggle Checklist",
+                Step::Transform {
+                    filter: Transform::ToggleTasks,
+                },
+            ),
+            (
+                "sort-lines",
+                "Text",
+                "Sort Lines",
+                Step::Transform {
+                    filter: Transform::SortLines,
+                },
+            ),
+            (
+                "unique-lines",
+                "Text",
+                "Remove Duplicate Lines",
+                Step::Transform {
+                    filter: Transform::UniqueLines,
+                },
+            ),
         ]
         .into_iter()
         .map(|(id, group, name, step)| {
@@ -352,6 +382,11 @@ impl Action {
                             "expected a regular script"
                         );
                         return invoke(&mut Command::new(path), &render(text)?, true).map(Some);
+                    }
+                    Step::Transform { filter } => {
+                        let new = snapshot.transformed(*filter)?;
+                        ensure!(!new.trim().is_empty(), "refusing to erase draft");
+                        outcome.replacement = Some(new);
                     }
                     Step::Replace { text } => {
                         let new = render(text)?;

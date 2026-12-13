@@ -11,7 +11,7 @@ fn fixture(text: &str) -> Snapshot {
         draft: store
             .create_tagged(text, Folder::Inbox, true, "work, home")
             .expect("draft"),
-        selection: "café + β".into(),
+        selection: 0..0,
         now: chrono::Local::now(),
         answers: std::collections::HashMap::new(),
         target: None,
@@ -20,14 +20,15 @@ fn fixture(text: &str) -> Snapshot {
 
 #[test]
 fn template_values_are_literal_and_filters_compose() {
-    let snap = fixture("# Title\n[[selection]]\"");
+    let mut snap = fixture("# Title café + β\n[[selection]]\"");
+    snap.selection = 8..8 + "café + β".len();
     assert_eq!(
         snap.render(
             "[[title]] [[body]] [[selection|uppercase|truncate:4]] [[tags]]",
             ""
         )
         .expect("render"),
-        "Title [[selection]]\" CAFÉ home, work"
+        "Title café + β [[selection]]\" CAFÉ home, work"
     );
     assert_eq!(
         snap.render("[[selection|url_encode]]", "").expect("url"),
@@ -156,7 +157,9 @@ fn preview_does_not_run_steps_or_disclose_request_credentials() {
             {"type":"http","url":"https://example.org/?key=private","headers":{"X-Key":"private"},"body":"[[selection]]"},
             {"type":"replace","text":"[[result|uppercase]]"}
         ]})).expect("json")).expect("action");
-    let rows = action.preview(&fixture("# Test")).expect("preview");
+    let mut snap = fixture("# Test\ncafé");
+    snap.selection = 7..12;
+    let rows = action.preview(&snap).expect("preview");
     assert_eq!(rows.len(), 4);
     assert_eq!(rows.first().expect("first").detail, "Test");
     assert!(rows.iter().any(|r| r.detail.contains("café")));
@@ -296,6 +299,7 @@ fn markdown_keeps_indentation_line_breaks_and_completed_tasks() {
 #[test]
 fn destination_action_stages_selection_and_refuses_the_source() {
     let mut snap = fixture("Source");
+    snap.selection = 1..4;
     let action=parse(br#"{"name":"insert","steps":[{"type":"append_draft","prepend":true,"text":"[[selected_or_draft]]"}]}"#).expect("parse");
     snap.target = Some((snap.draft.id(), "Source".into()));
     assert!(action.run(Path::new("."), &snap).is_err());
@@ -303,11 +307,100 @@ fn destination_action_stages_selection_and_refuses_the_source() {
     snap.target = Some((other, "Target".into()));
     assert_eq!(
         action.run(Path::new("."), &snap).expect("run").insertion,
-        Some((other, snap.selection.clone(), true))
+        Some((other, "our".into(), true))
     );
-    snap.selection.clear();
+    snap.selection = 0..0;
     assert_eq!(
         action.run(Path::new("."), &snap).expect("run").insertion,
         Some((other, "Source".into(), true))
+    );
+}
+
+#[test]
+fn transforms_preview_and_replace_only_the_selected_occurrence() {
+    let prefix = "📌 β\na\n";
+    let selected = "β\na";
+    let mut snap = fixture(&format!("{prefix}{selected} end"));
+    snap.selection = prefix.len()..prefix.len() + selected.len();
+    let (_, action) = Action::builtins()
+        .find(|(id, _)| *id == "sort-lines")
+        .expect("built-in");
+    let preview = action.preview(&snap).expect("preview");
+    assert_eq!(preview[0].title, "Replace Selection");
+    assert_eq!(preview[0].detail, "a\nβ");
+    let run = |snap: &Snapshot| action.run(Path::new("."), snap);
+    assert_eq!(
+        run(&snap).expect("sort").replacement.as_deref(),
+        Some("📌 β\na\na\nβ end")
+    );
+
+    snap.selection = 1..4;
+    assert!(action.preview(&snap).is_err());
+    assert!(run(&snap).is_err());
+    snap.selection = "📌".len().."📌 ".len();
+    assert_eq!(
+        run(&snap).expect("space").replacement.as_deref(),
+        Some(snap.draft.content())
+    );
+}
+
+#[test]
+fn line_filters_preserve_blocks_spacing_and_final_newline() {
+    let snap = fixture("z\r\na\r\nz\r\n \t\nβ\na\na\nA\na \nβ");
+    assert_eq!(
+        snap.render("[[draft|sort_lines]]", "").expect("sort"),
+        "a\r\nz\r\nz\r\n \t\nA\na\na\na \nβ\nβ"
+    );
+    let expected = "z\r\na\r\n \t\nβ\na\nA\na ";
+    assert_eq!(
+        snap.render("[[draft|unique_lines]]", "").expect("unique"),
+        expected
+    );
+    let action =
+        parse(br#"{"name":"dedup","steps":[{"type":"transform","filter":"unique_lines"}]}"#)
+            .expect("parse");
+    assert_eq!(
+        action
+            .run(Path::new("."), &snap)
+            .expect("dedup")
+            .replacement
+            .as_deref(),
+        Some(expected)
+    );
+    assert_eq!(
+        fixture("b\nb\n")
+            .render("[[draft|unique_lines]]", "")
+            .expect("final LF"),
+        "b\n"
+    );
+    for invalid in [
+        r#"{"name":"unknown","steps":[{"type":"transform","filter":"typo"}]}"#,
+        r#"{"name":"both","steps":[{"type":"transform","filter":"sort_lines"},{"type":"append_draft","text":"a"}]}"#,
+    ] {
+        assert!(parse(invalid.as_bytes()).is_err());
+    }
+}
+
+#[test]
+fn toggle_tasks_only_flips_markdown_list_checkboxes() {
+    let unchanged =
+        "[x] prose\n- [x](link)\n~~~md\n- [x] code\n~~~\n````\n```\n- [ ] nested\n````\n";
+    let snap = fixture(&format!(
+        "{unchanged}  +  [X] done\r\n*\t[ ] open\n1. [x] ✅\n2) [ ]"
+    ));
+    let expected = format!("{unchanged}  +  [ ] done\r\n*\t[x] open\n1. [ ] ✅\n2) [x]");
+    assert_eq!(
+        snap.render("[[draft|toggle_tasks]]", "").expect("toggle"),
+        expected
+    );
+    let (_, action) = Action::builtins()
+        .find(|(id, _)| *id == "toggle-tasks")
+        .expect("built-in");
+    assert_eq!(
+        action
+            .run(Path::new("."), &snap)
+            .expect("toggle")
+            .replacement,
+        Some(expected)
     );
 }

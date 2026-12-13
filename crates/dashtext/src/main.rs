@@ -15,6 +15,7 @@ mod drafts;
 mod instance;
 mod library;
 mod menus;
+mod omatags;
 mod paths;
 mod picker;
 mod preferences;

@@ -130,6 +130,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-shift-i", ImportFolder, drafts),
         KeyBinding::new("secondary-shift-e", ExportView, drafts),
         KeyBinding::new("secondary-shift-t", EditTags, drafts),
+        KeyBinding::new("secondary-shift-t", EditTags, capture),
         KeyBinding::new("secondary-p", Preview, drafts),
         KeyBinding::new("secondary-shift-h", History, drafts),
         KeyBinding::new("secondary-,", Settings, drafts),

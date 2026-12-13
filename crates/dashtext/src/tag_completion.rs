@@ -4,6 +4,7 @@ use gpui_kit::Entity;
 use gpui_kit::EntityInputHandler as _;
 use gpui_kit::SharedString;
 use gpui_kit::Window;
+use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::button::ButtonVariants as _;
@@ -34,7 +35,7 @@ fn matches<'a>(
         .take(5)
 }
 
-fn complete(input: &Entity<InputState>, tag: &str, window: &mut Window, cx: &mut App) {
+pub fn complete(input: &Entity<InputState>, tag: &str, window: &mut Window, cx: &mut App) {
     input.update(cx, |state, cx| {
         let value = state.value();
         let range = token(&value, state.cursor());
@@ -46,31 +47,57 @@ fn complete(input: &Entity<InputState>, tag: &str, window: &mut Window, cx: &mut
     });
 }
 
-pub fn accept_first(
+pub fn suggestions<'a>(
     input: &Entity<InputState>,
-    known: &[String],
-    window: &mut Window,
-    cx: &mut App,
-) {
+    known: &'a [String],
+    cx: &App,
+) -> Vec<&'a String> {
     let state = input.read(cx);
-    if let Some(tag) = matches(&state.value(), state.cursor(), known).next() {
-        complete(input, tag, window, cx);
-    }
+    matches(&state.value(), state.cursor(), known).collect()
 }
 
 pub fn buttons(input: &Entity<InputState>, known: &[String], cx: &App) -> Vec<Button> {
-    let state = input.read(cx);
-    matches(&state.value(), state.cursor(), known)
-        .map(|tag| {
+    suggestion_buttons(input, suggestions(input, known, cx), None)
+}
+
+pub fn suggestion_buttons(
+    input: &Entity<InputState>,
+    suggestions: Vec<&String>,
+    selected: Option<usize>,
+) -> Vec<Button> {
+    suggestions
+        .into_iter()
+        .enumerate()
+        .map(|(index, tag)| {
             let input = input.clone();
             let tag = tag.clone();
             Button::new(SharedString::from(tag.clone()))
                 .small()
                 .ghost()
+                .selected(selected == Some(index))
                 .label(tag.clone())
                 .on_click(move |_, w, c| complete(&input, &tag, w, c))
         })
         .collect()
+}
+
+pub fn system_buttons(input: &Entity<InputState>, known: &[String], cx: &App) -> Vec<Button> {
+    let state = input.read(cx);
+    let value = state.value();
+    let prefix = crate::omatags::key(value.get(token(&value, state.cursor())).unwrap_or_default());
+    let active = value
+        .split(',')
+        .map(crate::omatags::key)
+        .collect::<std::collections::HashSet<_>>();
+    let suggestions = known
+        .iter()
+        .filter(|name| {
+            let key = crate::omatags::key(name);
+            key.starts_with(&prefix) && !active.contains(&key)
+        })
+        .take(5)
+        .collect();
+    suggestion_buttons(input, suggestions, None)
 }
 
 #[cfg(test)]

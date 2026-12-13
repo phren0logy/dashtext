@@ -16,6 +16,7 @@ pub struct Preferences {
     pub resident: bool,
     pub writing_width: usize,
     pub reduce_motion: bool,
+    pub tag_source: usize,
     pub disable_backups: bool,
     pub away_minutes: u32,
 }

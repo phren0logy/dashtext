@@ -18,6 +18,12 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Switch between Quick Capture text and tags with `Ctrl+Shift+T`. Use the arrows and Enter to complete a tag.
+- Suggest Omatags names during capture and edit a saved draft’s system tags separately.
+- Toggle checkboxes, sort lines or remove duplicates in a selection or whole draft.
+- Give draft titles more room and show how many labels are hidden. Screen readers get the full list.
+- Reject backups with unreadable revision text before publishing or restoring them.
+
 ### Dashtext for Omarchy 0.5
 
 - Find pinned and recent drafts, follow links, create daily notes and reuse templates.

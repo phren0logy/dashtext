@@ -37,6 +37,8 @@ use crate::time_format;
 
 /// Longest preview shown under a draft's title, in characters.
 const PREVIEW_CHARS: usize = 160;
+/// Reserve space for the modification date even with a long list of tags.
+const VISIBLE_LABELS: usize = 2;
 
 /// Presents the drafts of one scope, filtered by the search field.
 ///
@@ -62,12 +64,14 @@ struct Row {
     preview: SharedString,
     date: SharedString,
     labels: Vec<SharedString>,
+    more_labels: Option<SharedString>,
     /// Lowercased content, so search does not fold every draft per keystroke.
     search_text: String,
 }
 
 impl Row {
     fn new(draft: Draft) -> Self {
+        let label_count = draft.tags().len() + usize::from(draft.source().is_some());
         Self {
             labels: draft
                 .source()
@@ -79,13 +83,77 @@ impl Row {
                         .iter()
                         .map(|name| SharedString::from(format!("#{name}"))),
                 )
+                .take(VISIBLE_LABELS)
                 .collect(),
+            more_labels: (label_count > VISIBLE_LABELS)
+                .then(|| format!("+{}", label_count - VISIBLE_LABELS).into()),
             title: draft.title().to_owned().into(),
             preview: draft.preview(PREVIEW_CHARS).into(),
             date: time_format::short(draft.modified_at()).into(),
             search_text: draft.content().to_lowercase(),
             draft,
         }
+    }
+
+    fn display_title(&self) -> SharedString {
+        if self.title.is_empty() {
+            "Empty draft".into()
+        } else {
+            self.title.clone()
+        }
+    }
+
+    // GPUI does not derive a list item's accessible name from its children.
+    // Include the pin state at render time since it can change without a new draft.
+    fn accessible_name(&self, pinned: bool) -> String {
+        let mut name = self.display_title().to_string();
+        if pinned {
+            name.push_str(", pinned");
+        }
+        if self.draft.is_flagged() {
+            name.push_str(", flagged");
+        }
+        if let Some(source) = self.draft.source() {
+            name.push_str(", from ");
+            name.push_str(source);
+        }
+        for tag in self.draft.tags() {
+            name.push_str(", #");
+            name.push_str(tag);
+        }
+        name.push_str(", modified ");
+        name.push_str(&self.date);
+        name
+    }
+
+    fn render_footer(&self, detail: gpui_kit::Hsla, cx: &App) -> impl IntoElement {
+        let theme = cx.theme();
+        h_flex()
+            .w_full()
+            .gap_1()
+            .text_xs()
+            .text_color(detail)
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1()
+                    .overflow_hidden()
+                    .children(self.labels.iter().map(|label| {
+                        div()
+                            .min_w_0()
+                            .px_1p5()
+                            .rounded_sm()
+                            .bg(theme.accent)
+                            .text_color(theme.accent_foreground)
+                            .truncate()
+                            .child(label.clone())
+                    })),
+            )
+            .when_some(self.more_labels.clone(), |el, count| {
+                el.child(div().flex_none().child(count))
+            })
+            .child(div().flex_none().pl_1().child(self.date.clone()))
     }
 }
 
@@ -186,18 +254,65 @@ impl DraftList {
             .collect();
     }
 
-    fn render_row(&self, row: &Row, selected: bool, cx: &App) -> impl IntoElement {
+    fn render_row(&self, row: &Row, selected: bool, pinned: bool, cx: &App) -> impl IntoElement {
         let theme = cx.theme();
         let has_preview = !self.hide_previews && !row.preview.is_empty();
+        let detail = if selected {
+            theme.foreground
+        } else {
+            theme.muted_foreground
+        };
 
-        // Every row has the same height (the list measures one row). A draft
-        // without body text lets its title use the second line instead.
+        // The virtual list measures one row for the entire workspace. Give the
+        // title a second line only when the preview slot would otherwise be empty.
+        let title = div()
+            .flex_1()
+            .min_w_0()
+            .font_weight(if selected {
+                FontWeight::BOLD
+            } else {
+                FontWeight::SEMIBOLD
+            })
+            .when(row.title.is_empty(), |el| el.text_color(detail))
+            .map(|el| {
+                if self.hide_previews || has_preview {
+                    el.truncate()
+                } else {
+                    el.line_clamp(2).text_ellipsis()
+                }
+            })
+            .child(row.display_title());
+
+        let heading = h_flex().w_full().gap_1().items_start().child(title).when(
+            pinned || row.draft.is_flagged(),
+            |el| {
+                el.child(
+                    h_flex()
+                        .flex_none()
+                        .gap_1()
+                        .h_6()
+                        .when(pinned, |icons| {
+                            icons.child(Icon::new(IconName::Pin).xsmall().text_color(theme.primary))
+                        })
+                        .when(row.draft.is_flagged(), |icons| {
+                            icons
+                                .child(Icon::new(IconName::Flag).xsmall().text_color(theme.warning))
+                        }),
+                )
+            },
+        );
+
         h_flex()
             .w_full()
-            .h_20()
+            .map(|el| {
+                if self.hide_previews {
+                    el.h_12()
+                } else {
+                    el.h_20()
+                }
+            })
             .my_1()
             .gap_2()
-            .items_start()
             .overflow_hidden()
             .child(
                 div()
@@ -211,65 +326,20 @@ impl DraftList {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .w_full()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .map(|this| {
-                                if has_preview || !row.labels.is_empty() {
-                                    this.truncate()
-                                } else {
-                                    this.line_clamp(2).text_ellipsis()
-                                }
-                            })
-                            .map(|this| {
-                                if row.title.is_empty() {
-                                    this.text_color(theme.muted_foreground).child("Empty draft")
-                                } else {
-                                    this.child(row.title.clone())
-                                }
-                            }),
-                    )
-                    .when(has_preview, |this| {
-                        this.child(
+                    .h_full()
+                    .justify_between()
+                    .child(heading)
+                    .when(has_preview, |el| {
+                        el.child(
                             div()
                                 .w_full()
                                 .truncate()
                                 .text_sm()
-                                .text_color(theme.muted_foreground)
+                                .text_color(detail)
                                 .child(row.preview.clone()),
                         )
                     })
-                    .when(!row.labels.is_empty(), |el| {
-                        el.child(h_flex().w_full().gap_1().overflow_hidden().children(
-                            row.labels.iter().map(|tag| {
-                                div()
-                                    .px_1p5()
-                                    .rounded_sm()
-                                    .bg(theme.accent)
-                                    .text_color(theme.foreground)
-                                    .text_xs()
-                                    .whitespace_nowrap()
-                                    .child(tag.clone())
-                            }),
-                        ))
-                    }),
-            )
-            .child(
-                h_flex()
-                    .flex_none()
-                    .h_6()
-                    .gap_1()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .when(self.pins.contains(&row.draft.id()), |this| {
-                        this.child(Icon::new(IconName::Pin).xsmall().text_color(theme.primary))
-                    })
-                    .when(row.draft.is_flagged(), |this| {
-                        this.child(Icon::new(IconName::Flag).xsmall().text_color(theme.warning))
-                    })
-                    .child(row.date.clone()),
+                    .child(row.render_footer(detail, cx)),
             )
     }
 }
@@ -319,10 +389,12 @@ impl ListDelegate for DraftList {
         cx: &mut Context<ListState<Self>>,
     ) -> Option<Self::Item> {
         let row = self.row_at(ix)?;
+        let pinned = self.pins.contains(&row.draft.id());
         Some(
             ListItem::new(ElementId::Uuid(row.draft.id().as_uuid()))
                 .rounded(cx.theme().radius)
-                .child(self.render_row(row, self.selected == Some(ix), cx)),
+                .accessibility_label(row.accessible_name(pinned))
+                .child(self.render_row(row, self.selected == Some(ix), pinned, cx)),
         )
     }
 
@@ -396,5 +468,51 @@ impl ListDelegate for DraftList {
         _: &mut Context<ListState<Self>>,
     ) {
         self.selected = ix;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dashtext_core::Folder;
+    use dashtext_core::Store;
+
+    use super::*;
+
+    #[test]
+    fn visible_labels_are_bounded_but_accessible_name_includes_every_tag() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Store::open(&dir.path().join("library.db")).expect("library");
+        let draft = store
+            .create_tagged(
+                "# Quote\nDo not read the body",
+                Folder::Inbox,
+                true,
+                "a, b, c, d",
+            )
+            .expect("draft");
+        let row = Row::new(draft);
+        assert_eq!(row.labels.len(), 2);
+        assert_eq!(row.more_labels.as_deref(), Some("+2"));
+        assert_eq!(
+            row.accessible_name(true),
+            format!(
+                "Quote, pinned, flagged, #a, #b, #c, #d, modified {}",
+                row.date
+            )
+        );
+        assert!(!row.accessible_name(false).contains("pinned"));
+    }
+
+    #[test]
+    fn empty_draft_has_a_spoken_title_and_no_extra_label_count() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Store::open(&dir.path().join("library.db")).expect("library");
+        let row = Row::new(store.create_draft("", Folder::Inbox, false).expect("draft"));
+        assert_eq!(row.display_title(), "Empty draft");
+        assert!(
+            row.accessible_name(false)
+                .starts_with("Empty draft, modified ")
+        );
+        assert!(row.more_labels.is_none());
     }
 }

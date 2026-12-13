@@ -8,6 +8,10 @@ Open a saved draft and press **Ctrl+Shift+P** on Linux or **Cmd+Shift+P** on mac
 
 **Quote Draft**, **Make Checklist** and **Make Bullet List** operate on the entire draft. Preview the result first when working with complex Markdown. These transformations work line by line, including inside code blocks. They preserve indentation and line endings. List transformations keep completed checklist items checked. Use Version History to recover the earlier text.
 
+**Toggle Checklist**, **Sort Lines** and **Remove Duplicate Lines** work on the selected text or the whole draft if nothing is selected. Toggle Checklist flips Markdown checkboxes and skips fenced code within the selection. Sorting is case-sensitive. Removing duplicates keeps the first occurrence of each exact line. Blank lines separate independent lists for both operations.
+
+Use `{"type":"transform","filter":"sort_lines"}` as an action step. The filters `sort_lines`, `unique_lines` and `toggle_tasks` also work in templates such as `[[selected_or_draft|unique_lines]]`.
+
 ## Install and edit actions
 
 **Draft → Manage Actions…** creates a starter action, opens an existing definition in the default editor or reveals the actions folder. Save the file and reopen the picker to see changes. The folder is `$XDG_CONFIG_HOME/dashtext/actions` (usually `~/.config/dashtext/actions`) on Linux and `~/Library/Application Support/app.dashtext.Dashtext/actions/` on macOS.
