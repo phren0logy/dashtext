@@ -91,18 +91,7 @@ impl CaptureWindow {
 
     pub(super) fn apply_suggestion(&self, window: &mut Window, cx: &mut Context<Self>) {
         match self.suggestion(cx) {
-            Some(Suggestion::Paste) => {
-                if let Some(text) = cx
-                    .read_from_clipboard()
-                    .and_then(|item| item.text())
-                    .filter(|text| !text.trim().is_empty())
-                {
-                    self.append(&text, window, cx);
-                } else {
-                    window
-                        .push_notification(Notification::info(tr("No text on the clipboard.")), cx);
-                }
-            }
+            Some(Suggestion::Paste) => self.append_clipboard(window, cx),
             Some(Suggestion::Tag(tag)) => {
                 self.tags.update(cx, |state, cx| {
                     let value = state.value();
@@ -126,6 +115,18 @@ impl CaptureWindow {
                 });
             }
             None => {}
+        }
+    }
+
+    pub(crate) fn append_clipboard(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .filter(|text| !text.trim().is_empty())
+        {
+            self.append(&text, window, cx);
+        } else {
+            window.push_notification(Notification::info(tr("No text on the clipboard.")), cx);
         }
     }
 

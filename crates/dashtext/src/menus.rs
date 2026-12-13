@@ -28,6 +28,26 @@ pub fn install(state: MenuState, menu_bar: &Entity<AppMenuBar>, cx: &mut App) {
     menu_bar.update(cx, AppMenuBar::reload);
 }
 
+/// Native menus must also work when Dashtext starts with only a capture panel.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn install_mac(cx: &App) {
+    cx.set_menus(build(MenuState {
+        draft: None,
+        trash_is_empty: true,
+    }));
+    cx.set_dock_menu(vec![
+        MenuItem::action(tr("Quick Capture…"), commands::QuickCapture),
+        clipboard_item(),
+        MenuItem::separator(),
+        MenuItem::action(tr("Search"), commands::FocusSearch),
+    ]);
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn clipboard_item() -> MenuItem {
+    MenuItem::action(tr("Capture from Clipboard…"), commands::CaptureClipboard)
+}
+
 pub(crate) fn build(state: MenuState) -> Vec<Menu> {
     let folder = state.draft.map(|(folder, _)| folder);
     let flagged = state.draft.is_some_and(|(_, flagged)| flagged);
@@ -144,6 +164,8 @@ fn file_menu() -> Menu {
         MenuItem::action(tr("New Draft"), commands::NewDraft),
         MenuItem::action(tr("Save Draft"), commands::SaveDraft),
         MenuItem::action(tr("Quick Capture…"), commands::QuickCapture),
+        #[cfg(target_os = "macos")]
+        clipboard_item(),
         MenuItem::separator(),
         MenuItem::action(tr("Back Up Library…"), commands::BackupLibrary),
         MenuItem::action(tr("Recover from Backup…"), commands::RecoverLibrary),

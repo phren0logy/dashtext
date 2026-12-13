@@ -93,6 +93,18 @@ The built-in **Sort and Remove Duplicate Lines** chains two steps. The first rem
 
 You can move the first step into another action and reuse it with `include`. The preview shows the replacement text. Dashtext refuses a whitespace-only selection before starting the chain and rejects a blank replacement.
 
+To copy the cleaned text without changing the draft, use this variation. Paste the result into another app. A clipboard manager may keep a copy.
+
+```json
+{
+  "name": "Copy cleaned list",
+  "steps": [
+    { "type": "template", "text": "[[selected_or_draft|unique_lines]]" },
+    { "type": "copy", "text": "[[result|sort_lines]]" }
+  ]
+}
+```
+
 ## Share a collection
 
 **Draft → Manage Actions… → Export All…** writes a timestamped `.actions.json` file to a folder you choose. **Import Collection…** validates the definitions and asks for confirmation. To share a single group from the terminal, run

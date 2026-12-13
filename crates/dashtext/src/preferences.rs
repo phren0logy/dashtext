@@ -14,6 +14,8 @@ pub struct Preferences {
     pub typeface: usize,
     pub spacing: usize,
     pub resident: bool,
+    #[cfg(windows)]
+    pub capture_shortcut: usize,
     pub writing_width: usize,
     pub reduce_motion: bool,
     pub tag_source: usize,

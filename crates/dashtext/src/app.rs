@@ -93,7 +93,10 @@ pub fn init(cx: &mut App) {
             cx.quit();
         });
     });
-    cx.on_action(|_: &commands::QuickCapture, cx| open_capture(cx));
+    // Native menu commands can target the window currently dispatching them.
+    cx.on_action(|_: &commands::QuickCapture, cx| cx.defer(open_capture));
+    #[cfg(target_os = "macos")]
+    init_mac(cx);
 
     // Decide on each close so changing the preference takes effect immediately.
     // Explicit Quit still flushes both windows via the handler above.
@@ -113,12 +116,45 @@ pub fn init(cx: &mut App) {
     }
 }
 
-/// Clicking the Dock icon with no windows open brings the drafts back.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
+fn init_mac(cx: &mut App) {
+    cx.on_action(|_: &commands::CaptureClipboard, cx| {
+        cx.defer(|cx| {
+            open_capture(cx);
+            if let Some((handle, view)) = cx.global::<Windows>().capture.clone() {
+                _ = cx.update_window(handle.into(), |_, window, cx| {
+                    if !window.has_active_dialog(cx) {
+                        _ = view.update(cx, |capture, cx| capture.append_clipboard(window, cx));
+                    }
+                });
+            }
+        });
+    });
+    // A focused drafts window handles Search itself. The Dock and View
+    // menus also need a handler while that window is closed.
+    cx.on_action(|_: &commands::FocusSearch, cx| {
+        cx.defer(|cx| {
+            handle(Request::Open, cx);
+            if let Some((handle, view)) = cx.global::<Windows>().drafts.clone() {
+                _ = cx.update_window(handle.into(), |_, window, cx| {
+                    // Run after the new window's initial editor focus.
+                    window.defer(cx, move |window, cx| {
+                        if !window.has_active_dialog(cx) {
+                            _ = view.update(cx, |drafts, cx| drafts.focus_library(window, cx));
+                        }
+                    });
+                });
+            }
+        });
+    });
+    crate::menus::install_mac(cx);
+}
+
+/// `AppKit` requests a reopen when no window is visible. A minimized
+/// drafts window still exists, so bring it back through the usual route.
+#[cfg(any(target_os = "macos", test))]
 pub fn reopen(cx: &mut App) {
-    if cx.windows().is_empty() {
-        open_drafts(None, cx);
-    }
+    handle(Request::Open, cx);
 }
 
 pub fn handle(request: Request, cx: &mut App) {
@@ -152,6 +188,10 @@ pub fn handle(request: Request, cx: &mut App) {
 }
 
 fn open_drafts(scope: Option<Scope>, cx: &mut App) {
+    // Forwarding an Inbox request to a nonactivating capture panel must
+    // activate the application as well as raising the drafts window.
+    #[cfg(target_os = "macos")]
+    cx.activate(true);
     if let Some((handle, view)) = cx.global::<Windows>().drafts.clone()
         && let Some(view) = view.upgrade()
         && handle
@@ -371,6 +411,62 @@ mod tests {
     use crate::instance::Request;
     use crate::library::Library;
     use crate::test_support;
+
+    #[gpui_kit::test]
+    fn mac_clipboard_capture_preserves_unfinished_text_until_save(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &[]);
+        cx.update(|cx| {
+            super::init(cx);
+            #[cfg(not(target_os = "macos"))]
+            super::init_mac(cx);
+            cx.dispatch_action(&crate::commands::QuickCapture);
+        });
+        cx.run_until_parked();
+        let capture = cx.update(|cx| cx.global::<Windows>().capture.as_ref().expect("capture").0);
+        cx.update_window(capture.into(), |_, window, cx| {
+            window.input("Unfinished", cx);
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("Addition".into()));
+            window.dispatch_action(Box::new(crate::commands::CaptureClipboard), cx);
+        })
+        .expect("clipboard command");
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+        assert!(test_support::contents(cx, Scope::Inbox).is_empty());
+        cx.update_window(capture.into(), |_, window, cx| {
+            window.press("secondary-enter", cx);
+        })
+        .expect("save");
+        cx.run_until_parked();
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["Unfinished\n\nAddition"]
+        );
+    }
+
+    #[gpui_kit::test]
+    fn mac_search_with_no_windows_focuses_library_and_reopen_reuses_it(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &["Original"]);
+        cx.update(|cx| {
+            cx.set_global(Windows::default());
+            super::init_mac(cx);
+            cx.dispatch_action(&crate::commands::FocusSearch);
+        });
+        cx.run_until_parked();
+        let drafts = cx.update(|cx| cx.global::<Windows>().drafts.as_ref().expect("drafts").0);
+        cx.update_window(drafts.into(), |_, window, cx| {
+            window.input("needle", cx);
+            window.press("secondary-w", cx);
+        })
+        .expect("search then close");
+        cx.run_until_parked();
+        assert!(cx.update(|cx| cx.windows().is_empty()));
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["Original"]);
+        cx.update(super::reopen);
+        cx.run_until_parked();
+        cx.update(super::reopen);
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    }
 
     #[gpui_kit::test]
     fn inbox_overrides_saved_scope_and_reuses_the_drafts_window(cx: &mut TestAppContext) {

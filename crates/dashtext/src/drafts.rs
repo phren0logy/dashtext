@@ -780,7 +780,7 @@ impl DraftsWindow {
         cx.notify();
     }
 
-    fn focus_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.save_pending(cx) {
             self.editor.update(cx, DraftEditor::leave_writing_mode);
             self.editor_only = false;

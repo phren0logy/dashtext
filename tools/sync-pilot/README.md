@@ -44,7 +44,15 @@ DASHTEXT_TEST_SYNC_SIDE=left DASHTEXT_TEST_SYNC_PEER=PEER_ID \
   timeout 320 tools/test-wayland target/release-fast/dashtext
 ```
 
+For a three-device check, start the following test on Linux, macOS and Windows within four minutes of each other. Set `DASHTEXT_TEST_SYNC_PEERS` to the other two stable device IDs separated by a comma without spaces. Leave `DASHTEXT_TEST_SYNC_PEER` unset. Each test uses a temporary library, a separate protocol name and TCP port 49376.
+
+```sh
+cargo test --locked -p dashtext --all-features three_device_sync -- --ignored --test-threads=1
+```
+
 ### Desktop results, December 13, 2026
+
+The three-device check passed on Linux, macOS and Windows together. Each device reopened its library and found the merged text, including the Unicode edit, the same tag, a permanent deletion and exactly one recovered copy. Every pair exchanged commit receipts.
 
 With v0.1.4, the MacBook Pro and Strix each received the other device’s test draft and recorded a sync receipt. The Mac listened on its Tailscale interface.
 

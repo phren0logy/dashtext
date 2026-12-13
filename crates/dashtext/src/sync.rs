@@ -257,25 +257,34 @@ pub fn start(path: PathBuf, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    use tailnet_sync::Network;
+
     use super::*;
 
-    #[gpui_kit::test]
-    #[ignore = "requires two devices with DASHTEXT_TEST_SYNC_PEER set to each other"]
-    fn paired_desktop_sync(cx: &mut gpui_kit::TestAppContext) {
-        // The real network worker wakes the GPUI executor from another thread.
+    pub(super) fn restrict_peers(mut net: Network) -> Result<Network> {
+        let one = std::env::var("DASHTEXT_TEST_SYNC_PEER");
+        let two = std::env::var("DASHTEXT_TEST_SYNC_PEERS");
+        match (one, two) {
+            (Ok(peer), Err(std::env::VarError::NotPresent)) => {
+                net.peers.retain(|p| p.id == peer);
+                ensure!(net.peers.len() == 1, "expected one test peer");
+            }
+            (Err(std::env::VarError::NotPresent), Ok(peers)) => {
+                let (a, b) = peers.split_once(',').context("expected two test IDs")?;
+                net.peers.retain(|p| p.id == a || p.id == b);
+                ensure!(net.peers.len() == 2, "expected two distinct eligible peers");
+            }
+            _ => anyhow::bail!("set exactly one test peer variable"),
+        }
+        Ok(net)
+    }
+
+    // Each test runs alone in a fresh process with a new policy. Only a
+    // completed exchange with every selected peer can populate all receipts.
+    fn reconnect(cx: &mut gpui_kit::TestAppContext, dir: &tempfile::TempDir, net: &Network) {
         cx.executor().allow_parking();
-        let peer = std::env::var("DASHTEXT_TEST_SYNC_PEER").expect("test peer");
-        let net = tailnet_sync::discover().expect("Tailscale");
-        assert!(net.peers.iter().any(|p| p.id == peer && p.online));
-        let (ours, theirs) = if net.me.id < peer {
-            ("left", "right")
-        } else {
-            ("right", "left")
-        };
-        let dir = crate::test_support::init(cx, &[ours]);
         let db = dir.path().join("library.db");
         let policy = dir.path().join("sync.json");
-        let reader = Store::open(&db).expect("test database");
         cx.update(|cx| {
             crate::app::init(cx);
             Library::global(cx)
@@ -285,26 +294,116 @@ mod tests {
                 .expect("sync tables");
             start(db, cx);
         });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_mins(2);
+        let deadline = std::time::Instant::now()
+            + std::time::Duration::from_mins(if net.peers.len() == 2 { 4 } else { 2 });
         loop {
             cx.run_until_parked();
-            if Policy::load(&policy)
-                .expect("policy")
-                .last_sync
-                .contains_key(&peer)
+            let p = Policy::load(&policy).expect("policy");
+            if net
+                .peers
+                .iter()
+                .all(|peer| p.last_sync.contains_key(&peer.id))
             {
-                let drafts = reader.sync_drafts().expect("drafts");
-                assert_eq!(drafts.len(), 2);
-                for content in [ours, theirs] {
-                    assert!(drafts.iter().any(|d| d.content == content));
-                }
                 return;
             }
             assert!(
                 std::time::Instant::now() < deadline,
-                "no paired sync receipt"
+                "only {} of {} peer receipts",
+                p.last_sync.len(),
+                net.peers.len()
             );
             std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    #[gpui_kit::test]
+    #[ignore = "requires two devices with DASHTEXT_TEST_SYNC_PEER set to each other"]
+    fn paired_desktop_sync(cx: &mut gpui_kit::TestAppContext) {
+        let net = restrict_peers(tailnet_sync::discover().expect("Tailscale")).expect("peer");
+        assert_eq!(net.peers.len(), 1);
+        assert!(net.peers[0].online);
+        let ours = if net.me.id < net.peers[0].id {
+            "left"
+        } else {
+            "right"
+        };
+        let dir = crate::test_support::init(cx, &[ours]);
+        reconnect(cx, &dir, &net);
+        let reader = Store::open(&dir.path().join("library.db")).expect("reopen");
+        let drafts = reader.sync_drafts().expect("drafts");
+        assert_eq!(drafts.len(), 2);
+        for content in ["left", "right"] {
+            assert!(drafts.iter().any(|d| d.content == content));
+        }
+    }
+
+    #[gpui_kit::test]
+    #[ignore = "requires three devices, each with DASHTEXT_TEST_SYNC_PEERS=OTHER_ID,OTHER_ID"]
+    fn three_device_sync(cx: &mut gpui_kit::TestAppContext) {
+        let net = restrict_peers(tailnet_sync::discover().expect("Tailscale")).expect("peers");
+        assert_eq!(net.peers.len(), 2);
+        assert!(net.peers.iter().all(|p| p.online));
+        let rank = net.peers.iter().filter(|p| p.id < net.me.id).count();
+        let dir = crate::test_support::init(cx, &[]);
+        let db = dir.path().join("library.db");
+        let live = "01923344-5566-7788-9911-aabbccddeeff".parse().expect("id");
+        let retired = "01923344-5566-7788-9911-aabbccddee00".parse().expect("id");
+        // Start from identical checkpoints, as if restoring the same backup.
+        // Close the offline writer before the real desktop worker takes over.
+        {
+            let mut store = Store::open(&db).expect("offline writer");
+            store.sync_init().expect("init");
+            for (id, content) in [(live, "one\ntwo\nthree"), (retired, "trip")] {
+                let draft = SyncDraft {
+                    id,
+                    content: content.into(),
+                    folder: Folder::Inbox,
+                    flagged: false,
+                    tags: vec![],
+                };
+                let state = merge::merge(Some(&draft), None, None, None).expect("seed");
+                store.sync_apply(None, None, &state).expect("checkpoint");
+            }
+            match rank {
+                0 => {
+                    store.extend_draft(live, "before", true).expect("prepend");
+                    store.delete(retired).expect("delete");
+                }
+                1 => {
+                    store
+                        .save_edit(live, "one\ntwo\nthree", "one\n☕\nthree")
+                        .expect("edit");
+                    store
+                        .extend_draft(retired, "Paris", false)
+                        .expect("offline edit");
+                }
+                _ => {
+                    store.extend_draft(live, "after", false).expect("append");
+                    store.set_tags(live, "travel").expect("tag");
+                }
+            }
+        }
+        reconnect(cx, &dir, &net);
+        let reader = Store::open(&db).expect("reopen");
+        assert!(reader.sync_is_deleted(retired).expect("tombstone"));
+        assert!(reader.sync_draft(retired).expect("retired").is_none());
+        assert!(reader.sync_conflicts().expect("conflicts").is_empty());
+        let drafts = reader.sync_drafts().expect("drafts");
+        assert_eq!(drafts.len(), 2);
+        assert!(drafts.iter().any(|draft| draft.id == live));
+        for draft in drafts {
+            assert_eq!(draft.folder, Folder::Inbox);
+            if draft.id == live {
+                assert_eq!(draft.content, "before\none\n☕\nthree\nafter");
+                assert_eq!(draft.tags, ["travel"]);
+            } else {
+                assert_eq!(draft.content, "trip\nParis");
+            }
+            let state = reader
+                .sync_state(draft.id)
+                .expect("read")
+                .expect("checkpoint");
+            assert_eq!(state.draft, draft);
         }
     }
 

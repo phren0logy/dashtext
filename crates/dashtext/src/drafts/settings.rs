@@ -16,6 +16,8 @@ struct Controls {
     width: Choice,
     motion: Choice,
     resident: Choice,
+    #[cfg(windows)]
+    capture_shortcut: Choice,
     backups: Choice,
     heddly: Choice,
     suggestions: Choice,
@@ -72,6 +74,13 @@ impl Controls {
                 window,
                 cx,
             ),
+            #[cfg(windows)]
+            capture_shortcut: choice(
+                crate::windows_shell::choices(),
+                p.capture_shortcut,
+                window,
+                cx,
+            ),
             resident: choice(
                 vec![tr("Quit on close"), tr("Stay ready")],
                 usize::from(p.resident),
@@ -100,6 +109,39 @@ impl Controls {
         }
     }
 
+    fn desktop_options(&self) -> impl IntoElement {
+        #[cfg(target_os = "macos")]
+        {
+            Select::new(&self.backups)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let row = pair(
+                (tr("Last window"), &self.resident),
+                (tr("Local backups"), &self.backups),
+            );
+            #[cfg(windows)]
+            {
+                v_flex().gap_3().child(row).child(
+                    h_flex()
+                        .gap_2()
+                        .text_sm()
+                        .child(div().flex_1().child(tr("Global Quick Capture")))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .child(Select::new(&self.capture_shortcut)),
+                        ),
+                )
+            }
+            #[cfg(not(windows))]
+            {
+                row
+            }
+        }
+    }
+
     fn save(&self, window: &mut Window, cx: &mut App) -> bool {
         let Ok(away_minutes) = self.minutes.read(cx).value().trim().parse::<u32>() else {
             window.push_notification(
@@ -115,6 +157,8 @@ impl Controls {
             spacing: selected(&self.spacing, cx),
             writing_width: selected(&self.width, cx),
             reduce_motion: selected(&self.motion, cx) == 1,
+            #[cfg(windows)]
+            capture_shortcut: selected(&self.capture_shortcut, cx),
             resident: selected(&self.resident, cx) == 1,
             draft_suggestions: if selected(&self.suggestions, cx) == 0 {
                 crate::preferences::DraftSuggestions::Heddly
@@ -125,7 +169,16 @@ impl Controls {
             disable_backups: selected(&self.backups, cx) == 1,
             away_minutes,
         };
+        #[cfg(windows)]
+        if let Err(message) = crate::windows_shell::configure(prefs, cx) {
+            window.push_notification(Notification::error(message), cx);
+            return false;
+        }
         if let Err(e) = prefs.save(cx) {
+            #[cfg(windows)]
+            if let Err(message) = crate::windows_shell::configure(Preferences::current(cx), cx) {
+                window.push_notification(Notification::error(message), cx);
+            }
             report(window, cx, tr("Couldn’t save preferences."), &e);
             return false;
         }
@@ -191,15 +244,7 @@ impl DraftsWindow {
                             (tr("Line spacing"), &controls.spacing),
                             (tr("Focus mode width"), &controls.width),
                         ))
-                        .when(cfg!(target_os = "macos"), |row| {
-                            row.child(Select::new(&controls.backups))
-                        })
-                        .when(!cfg!(target_os = "macos"), |row| {
-                            row.child(pair(
-                                (tr("Last window"), &controls.resident),
-                                (tr("Local backups"), &controls.backups),
-                            ))
-                        })
+                        .child(controls.desktop_options())
                         .child(
                             h_flex()
                                 .gap_2()

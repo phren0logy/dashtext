@@ -37,6 +37,8 @@ mod test_support;
 mod theme;
 mod time_format;
 mod widget;
+#[cfg(windows)]
+mod windows_shell;
 
 use std::process::ExitCode;
 
@@ -136,8 +138,10 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
         .detach();
 
         app::handle(request, cx);
+        #[cfg(windows)]
+        windows_shell::init(cx);
         // A Mac capture panel takes keyboard focus without activating the Inbox.
-        if !cfg!(target_os = "macos") || request != Request::Capture {
+        if !cfg!(target_os = "macos") || request == Request::Scratchpad {
             cx.activate(true);
         }
     });

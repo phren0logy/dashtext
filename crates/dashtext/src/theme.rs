@@ -4,6 +4,9 @@ use gpui_kit::App;
 use gpui_kit::Window;
 use gpui_kit::component::Theme;
 
+#[cfg(windows)]
+mod windows;
+
 pub fn sans(cx: &App) -> gpui_kit::SharedString {
     #[cfg(target_os = "linux")]
     if let Some(defaults) = cx.try_global::<omarchy::SystemThemes>() {
@@ -15,12 +18,18 @@ pub fn sync_motion(cx: &mut App) {
     let reduced = crate::preferences::Preferences::current(cx).reduce_motion;
     #[cfg(target_os = "linux")]
     let reduced = reduced || omarchy::motion_disabled();
+    #[cfg(windows)]
+    let reduced = reduced || windows::motion_disabled();
+    #[cfg(target_os = "macos")]
+    let reduced = reduced || macos::motion_disabled();
     cx.set_reduce_motion(reduced);
 }
 
 pub fn init(cx: &mut App) {
     sync_motion(cx);
     apply_preference(None, cx);
+    #[cfg(target_os = "macos")]
+    macos::observe_activation(cx);
     #[cfg(target_os = "linux")]
     omarchy::init(cx);
 }
@@ -30,6 +39,8 @@ pub fn sync_system_appearance(window: &mut Window, cx: &mut App) {
     if cx.has_global::<omarchy::SystemThemes>() {
         return;
     }
+    #[cfg(target_os = "macos")]
+    sync_motion(cx);
     apply_preference(Some(window), cx);
 }
 
@@ -40,7 +51,14 @@ fn apply_preference(window: Option<&mut Window>, cx: &mut App) {
         2 => Theme::change(ThemeMode::Dark, window, cx),
         _ => Theme::sync_system_appearance(window, cx),
     }
+    #[cfg(target_os = "macos")]
+    macos::apply_accent(cx);
+    #[cfg(windows)]
+    windows::apply(cx);
 }
+
+#[cfg(target_os = "macos")]
+mod macos;
 
 #[cfg(target_os = "linux")]
 mod desktop;

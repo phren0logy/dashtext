@@ -157,6 +157,15 @@ For backups while the app is closed, the Arch package also includes an independe
 
 The [Chromium and Firefox extension](resources/browser/README.md) saves selected text or a page title. Review the text and source URL before saving. The extension removes common tracking parameters. Choose **Original** to restore them or clear the URL to leave it out.
 
+For scripts, pipe text into `dashtext new --verbatim`. It prints the new draft ID. Use `dashtext get` to send the text back out. This shell example keeps both the original and a quoted copy.
+
+```sh
+id=$(git diff --stat | dashtext new --verbatim --tags review)
+dashtext get "$id" | sed 's/^/> /' | dashtext new --verbatim
+```
+
+To copy the original, use `dashtext get "$id" | wl-copy` on Wayland or `dashtext get "$id" | pbcopy` on macOS. For more examples, see [the CLI guide](resources/agents.md) and [selection-aware actions](resources/actions.md#reuse-a-template-on-a-selection).
+
 The [Linux share helper](resources/share/README.md) adds a file-manager action and a pipeline command. For example, `git diff | dashtext-share --tags review --tee | less` saves a copy and passes the original bytes to the pager. Use `dashtext new --verbatim` to keep trailing whitespace from standard input.
 
 Dashtext has an optional **local capture API**. The desktop works independently and starts no listener. Open **File → Capture API…** to create a named token, see activity or revoke access. The secret appears once. Anyone with it can add drafts while the service is running. Keep it out of documents, scripts and action files that you share.
@@ -381,6 +390,8 @@ The packager creates an ad-hoc signed app for local testing. It refuses to repla
 
 Press **Command+Shift+N** in Dashtext to open Quick Capture. **Command+Enter** saves. **Esc** keeps unfinished text. Use **Command+,** for Settings and **Command+Q** to quit. To open capture from a shortcut while the app is running, run `target/mac/Dashtext.app/Contents/MacOS/dashtext capture` using its absolute path.
 
+Right-click the Dock icon for **Quick Capture**, **Capture from Clipboard** or **Search**. Clipboard capture appends to any unfinished text and waits for you to save. The same commands are available in the File and View menus. Click the Dock icon to reopen the drafts window. Dashtext follows the system accent and Reduce Motion preference.
+
 Opening the app normally enables [draft sync](#draft-sync) by default. Tailscale can be in Applications or on your PATH. Use `python3 tools/test-agent.py target/mac/Dashtext.app/Contents/MacOS/dashtext` for a disposable offline test.
 
 ### Windows development build
@@ -401,7 +412,11 @@ $env:DASHTEXT_SYNC_OFF = '1'
 .\target\windows\DashtextDesktop.exe capture
 ```
 
-Press **Ctrl+Enter** to save or **Esc** to keep the capture for later. **Ctrl+Shift+N** opens Quick Capture in the app. **Ctrl+Q** exits. The build does not register global shortcuts or install a tray icon. Unix shell actions are unavailable on Windows.
+Press **Ctrl+Enter** to save or **Esc** to keep the capture for later. **Ctrl+Shift+N** opens Quick Capture in the app. **Ctrl+Q** exits. Unix shell actions are unavailable on Windows.
+
+In **Settings → Global Quick Capture**, choose **Ctrl+Alt+D** or **Ctrl+Shift+F10** to capture from another app while Dashtext is running. The default is **Off**. If another app owns the shortcut, choose a different one.
+
+Choose **Last window → Stay ready** to keep Dashtext running in the notification area. Click its icon to capture or right-click for Quick Capture, Inbox and Quit. The default is to quit when the last window closes. Dashtext uses Segoe UI and reads the Windows accent, contrast and animation settings.
 
 ## Troubleshooting
 

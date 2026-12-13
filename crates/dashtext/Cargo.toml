@@ -47,7 +47,12 @@ tailnet-sync = { path = "../../tools/tailnet-sync" }
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 sys-locale = "0.3"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSWorkspace", "NSColor", "NSColorSpace", "objc2-core-foundation", "NSAccessibility"] }
+
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["UI_ViewManagement"] }
+windows-sys = { version = "0.61.2", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 tokio = { version = "1", features = ["io-util", "macros"] }
 
 [dev-dependencies]

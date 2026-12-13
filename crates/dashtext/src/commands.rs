@@ -13,6 +13,9 @@ pub const CAPTURE_CONTEXT: &str = "CaptureWindow";
 /// Key context of the draft editor inside the drafts window.
 pub const EDITOR_CONTEXT: &str = "DraftEditor";
 
+#[cfg(any(target_os = "macos", test))]
+gpui_kit::actions!(dashtext, [CaptureClipboard]);
+
 gpui_kit::actions!(
     dashtext,
     [

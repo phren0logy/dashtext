@@ -32,13 +32,6 @@ use super::merge;
 use super::runtime;
 use super::tombstones;
 
-// A paired test must never join a running desktop's exchange.
-const PORT: u16 = if cfg!(test) { 49375 } else { 49374 };
-const APP: &str = if cfg!(test) {
-    "dashtext-test/2"
-} else {
-    "dashtext/2"
-};
 const INTERVAL: Duration = Duration::from_secs(30);
 type Docs = BTreeMap<DraftId, Vec<u8>>;
 
@@ -254,13 +247,7 @@ fn discover_peers(rt: &Runtime) -> Result<Network> {
     ensure!(p.enabled, "sync off");
     let net = discover()?;
     #[cfg(test)]
-    let net = {
-        let mut net = net;
-        let peer = std::env::var("DASHTEXT_TEST_SYNC_PEER")?;
-        net.peers.retain(|p| p.id == peer);
-        ensure!(net.peers.len() == 1, "expected one test peer");
-        net
-    };
+    let net = super::tests::restrict_peers(net)?;
     if p.tailnet.is_none() {
         rt.change(|p| p.pin(&net.tailnet))?;
     } else if p.tailnet.as_deref() != Some(&net.tailnet) {
@@ -311,13 +298,22 @@ fn discovery_due(until: Instant, wall_until: SystemTime, now: Instant, wall: Sys
 impl Scheduler {
     fn cycle(&mut self, rt: &Runtime, store: &Store, sender: &Sender<Request>) -> Result<()> {
         let net = discover_peers(rt)?;
+        // Never join a live desktop or a different test's exchange.
+        #[cfg(not(test))]
+        let (port, app) = (49374, "dashtext/2");
+        #[cfg(test)]
+        let (port, app) = if net.peers.len() == 2 {
+            (49376, "dashtext-three-test/2")
+        } else {
+            (49375, "dashtext-test/2")
+        };
         if self
             .socket
             .as_ref()
             .is_none_or(|s| !s.local_addr().is_ok_and(|a| a.ip() == net.me.ip))
         {
             self.socket = None;
-            let socket = tailnet_sync::listen(&net, PORT)?;
+            let socket = tailnet_sync::listen(&net, port)?;
             socket.set_nonblocking(true)?;
             self.socket = Some(socket);
         }
@@ -340,7 +336,7 @@ impl Scheduler {
         {
             match listener.accept() {
                 Ok((socket, _)) => {
-                    if let Ok(session) = Session::accept(socket, &net, APP, &rt.policy)
+                    if let Ok(session) = Session::accept(socket, &net, app, &rt.policy)
                         && transfer(rt, store, sender, session, false).is_err()
                     {
                         rt.show(|s| s.message = "failed".into());
@@ -356,7 +352,7 @@ impl Scheduler {
                         if !peer.online || net.me.id >= peer.id {
                             continue;
                         }
-                        if let Ok(session) = Session::connect(&net, peer, PORT, APP, &rt.policy)
+                        if let Ok(session) = Session::connect(&net, peer, port, app, &rt.policy)
                             && transfer(rt, store, sender, session, true).is_err()
                         {
                             rt.show(|s| s.message = "failed".into());
