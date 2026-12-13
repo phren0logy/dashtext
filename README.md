@@ -367,7 +367,14 @@ The package includes the desktop entry, icon, examples and optional Omarchy inte
 
 ### Other Linux distributions
 
-The [local Flatpak build](resources/flatpak/README.md) keeps its own library. Use a native build for the Omarchy widget or browser extension.
+[Download Dashtext 0.9.2 for Linux x86_64](https://github.com/phren0logy/dashtext/releases/download/v0.9.2/io.github.phren0logy.Dashtext.flatpak). With Flatpak installed, run these commands in your download folder.
+
+```sh
+flatpak install --user ./io.github.phren0logy.Dashtext.flatpak
+flatpak run io.github.phren0logy.Dashtext
+```
+
+The [standalone Flatpak](resources/flatpak/README.md) keeps its own offline library. Use the native build for Tailscale sync, the Omarchy widget or browser capture.
 
 For a native build, install [Rust](https://rustup.rs/) and the native libraries GPUI uses. On Debian or Ubuntu:
 

@@ -1,6 +1,20 @@
-# Build Dashtext as a Flatpak
+# Dashtext for Linux x86_64
 
-This is a local build. Dashtext is not listed on Flathub.
+Download the [Flatpak](https://github.com/phren0logy/dashtext/releases/download/v0.9.2/io.github.phren0logy.Dashtext.flatpak) and [SHA256SUMS](https://github.com/phren0logy/dashtext/releases/download/v0.9.2/SHA256SUMS) from the same release. With Flatpak installed, run these commands in the download folder. Proceed only if the checksum passes.
+
+```sh
+grep -F '  ./io.github.phren0logy.Dashtext.flatpak' SHA256SUMS | sha256sum -c -
+flatpak install --user ./io.github.phren0logy.Dashtext.flatpak
+flatpak run io.github.phren0logy.Dashtext
+```
+
+Dashtext is distributed on GitHub. Flatpak can fetch the Freedesktop 26.08 runtime from Flathub. To update the app, quit Dashtext and install the newer bundle from [Releases](https://github.com/phren0logy/dashtext/releases).
+
+The sandbox keeps a separate library at `~/.var/app/io.github.phren0logy.Dashtext/data/dashtext/library.db`. Use Markdown export and import to copy drafts between builds. Back up the library before upgrading.
+
+The app has no network or general home folder access. Use the native package for Tailscale sync, browser capture, Omarchy integration or actions that rely on host commands.
+
+## Build from source
 
 Install Flatpak, flatpak-builder and Cargo. With the Flathub remote configured, run these commands from the checkout.
 
@@ -13,11 +27,9 @@ flatpak run io.github.phren0logy.Dashtext capture
 
 Cargo downloads the locked dependencies first. The build then runs offline. To request desktop shortcuts, run `flatpak run io.github.phren0logy.Dashtext shortcuts` and leave it running.
 
-The sandbox keeps a separate library at `~/.var/app/io.github.phren0logy.Dashtext/data/dashtext/library.db`. Use Markdown export and import to copy drafts between builds. Back up the library before upgrading.
-
-The app has no network or general home folder access. Use the native package for browser capture, Omarchy integration or actions that rely on host commands.
-
 ## Prepare a release
+
+From the tagged source, run `tools/package-flatpak` and test the resulting bundle as described below. Include `io.github.phren0logy.Dashtext.flatpak` alongside the other GitHub release assets before generating `SHA256SUMS`. Check that the public download installs and opens. Update the versioned links here and in the main README.
 
 Run `tools/package-flatpak --prepare-flathub` with Python 3.11 or later and GNU tar. It writes a source archive with dependencies and a manifest with its SHA-256 checksum to `target/flatpak`. The manifest expects the archive on the matching GitHub release. The command uploads nothing. Test the manifest against the published archive before submitting it.
 
@@ -29,7 +41,7 @@ After preparing the archive, run `DASHTEXT_FLATHUB_DIR=target/flatpak just test-
 
 ## Verify the published release
 
-From the matching checkout, point both checks at the complete local release directory. For v0.9.2 this downloads about 180 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
+From the matching checkout, point both checks at the complete local release directory. For v0.9.2 this downloads about 200 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
 
 ```sh
 release=target/release-arch/dashtext-omarchy-0.9.2

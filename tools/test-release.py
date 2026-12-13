@@ -125,6 +125,7 @@ class PublishedRelease(unittest.TestCase):
             release = json.load(response)
         self.assertEqual(release["tag_name"], tag)
         self.assertFalse(release["draft"])
+        self.assertIn(f"{APP_ID}.flatpak", [asset["name"] for asset in release["assets"]])
 
         def download(name):
             return urlopen(f"{repository}/releases/download/{tag}/{name}", timeout=60)

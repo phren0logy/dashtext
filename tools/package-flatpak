@@ -46,4 +46,5 @@ PYTHON
 fi
 flatpak-builder --force-clean --sandbox --disable-download --jobs="${CARGO_BUILD_JOBS:-4}" \
     --state-dir="$out/state" --repo="$out/repo" "$out/app" "$stage/$id.json"
-flatpak build-bundle "$out/repo" "$out/$id.flatpak" "$id"
+flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+    "$out/repo" "$out/$id.flatpak" "$id"
