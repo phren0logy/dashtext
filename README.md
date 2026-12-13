@@ -12,10 +12,10 @@ If you use an iPhone, iPad, or Mac, please **[download Drafts](https://getdrafts
 
 The native build shares the original Dashtext library location, application ID, and `dashtext` command. The Arch package is named `dashtext-omarchy` and conflicts with the original package.
 
-It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Component](https://github.com/longbridge/gpui-component). Linux is the primary target. The [Mac port](#macos-development-build) is in development. Windows remains unverified.
+It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Component](https://github.com/longbridge/gpui-component). Linux is the primary target. The [Mac](#macos-development-build) and [Windows](#windows-development-build) ports are in development.
 
 > [!IMPORTANT]
-> **[Back up your library](#back-up-and-recover-a-library) before upgrading.** Native Linux and Mac development builds [sync drafts](#draft-sync) by default between eligible devices on your Tailscale account. To start offline, quit Dashtext and run `DASHTEXT_SYNC_OFF=1 dashtext inbox`. Keep your pre-upgrade backup for rollback. The old Tauri 0.3 database cannot be imported directly.
+> **[Back up your library](#back-up-and-recover-a-library) before upgrading.** Native Linux, Mac and Windows builds [sync drafts](#draft-sync) by default between eligible devices on your Tailscale account. To start offline, quit Dashtext and run `DASHTEXT_SYNC_OFF=1 dashtext inbox`. Keep your pre-upgrade backup for rollback. The old Tauri 0.3 database cannot be imported directly.
 
 ## What’s new in 0.9
 
@@ -383,6 +383,26 @@ Press **Command+Shift+N** in Dashtext to open Quick Capture. **Command+Enter** s
 
 Opening the app normally enables [draft sync](#draft-sync) by default. Tailscale can be in Applications or on your PATH. Use `python3 tools/test-agent.py target/mac/Dashtext.app/Contents/MacOS/dashtext` for a disposable offline test.
 
+### Windows development build
+
+Use a Windows PC with the MSVC Rust toolchain, Visual Studio C++ Build Tools, a Windows SDK and Python 3. From the repository root in PowerShell, build into a new folder and check the CLI with disposable drafts.
+
+```powershell
+python tools/package-windows.py target/windows
+python tools/test-agent.py target/windows/dashtext.exe
+```
+
+The portable build is unsigned. Open **DashtextDesktop.exe** for the Inbox or make a shortcut to **DashtextDesktop.exe** with the argument `capture`. A second launch sends the command to the running app. Use **dashtext.exe** in a terminal for scripts and agents. Both use the same Windows account’s library.
+
+[Draft sync](#draft-sync) is on by default. To test offline, quit Dashtext first, then use a fresh PowerShell window.
+
+```powershell
+$env:DASHTEXT_SYNC_OFF = '1'
+.\target\windows\DashtextDesktop.exe capture
+```
+
+Press **Ctrl+Enter** to save or **Esc** to keep the capture for later. **Ctrl+Shift+N** opens Quick Capture in the app. **Ctrl+Q** exits. The build does not register global shortcuts or install a tray icon. Unix shell actions are unavailable on Windows.
+
 ## Troubleshooting
 
 ### It feels slow
@@ -414,7 +434,7 @@ The CLI and portable skill cover local agent workflows. We’ll consider MCP if 
 
 ## Draft sync
 
-On native Linux and the Mac development build, **sync is on by default** while Dashtext is running. Open Dashtext on two untagged devices you own on the same tailnet. Both must use the same Tailscale account. Shared devices, tagged devices and other users’ devices are excluded.
+On native Linux, macOS and Windows, **sync is on by default** while Dashtext is running. Open Dashtext on two untagged devices you own on the same tailnet. Both must use the same Tailscale account. Shared devices, tagged devices and other users’ devices are excluded.
 
 Tailscale authenticates the device. Any process on an eligible device can claim to be Dashtext, so only use sync with devices you trust.
 

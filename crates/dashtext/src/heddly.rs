@@ -44,6 +44,9 @@ fn run(
     context: Option<Vec<u8>>,
     timeout: Duration,
 ) -> Result<(bool, Vec<u8>)> {
+    // A desktop tag lookup should not open a console for the CLI.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000);
     let mut output = tempfile::tempfile()?;
     let mut child = command
         .stdout(output.try_clone()?)

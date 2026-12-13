@@ -149,7 +149,7 @@ impl DraftsWindow {
     pub(in crate::drafts) fn settings(window: &mut Window, cx: &mut Context<Self>) {
         let controls = Controls::new(window, cx);
         let status = crate::snapshots::status(cx);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         let owner = cx.weak_entity();
         window.open_dialog(cx, move |dialog, _, cx| {
             let values = controls.clone();
@@ -168,7 +168,7 @@ impl DraftsWindow {
                         .label(tr("Recover drafts…"))
                         .on_click(|_, w, c| crate::drafts::recovery::choose(w, c)),
                 );
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             let buttons_row = buttons_row.when(crate::sync::available(), |row| {
                 row.child(crate::drafts::sync::button(owner.clone()))
             });

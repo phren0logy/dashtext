@@ -7,6 +7,8 @@ A local agent can save a handoff, find a previous decision or edit a draft you c
 - **Trusted agent.** Allow the agent to run Dashtext as your desktop user with access to the same library. It can read drafts and history and make changes through the CLI. No Dashtext token, background service or MCP server is required. Unrestricted shell access also exposes other files your account can read.
 - **Capture only.** Give the client a [write-only capture token](../README.md#capture-from-other-apps) and keep it isolated from your shell and library. A token cannot limit access the client already has through your account.
 
+On Windows, run `dashtext.exe` from the portable build for terminal commands. `DashtextDesktop.exe` launches the GUI without a console. Both use the same library for your Windows account.
+
 On Linux, check that the agent uses the same `HOME` and `XDG_DATA_HOME` as the desktop. A different profile can open an empty library. Flatpak uses its own sandbox. Changes to the regular library follow your [draft sync settings](../README.md#draft-sync).
 
 ## Install the skill

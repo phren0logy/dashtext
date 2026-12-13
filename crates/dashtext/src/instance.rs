@@ -1,11 +1,12 @@
 //! Single-instance coordination.
 //!
-//! The first Dashtext process listens on a Unix socket in the runtime
-//! directory. Later invocations (`dashtext`, `dashtext capture`, or a desktop
+//! The first Dashtext process listens on a local named pipe on Windows and a Unix
+//! socket on other desktops. Later invocations (`dashtext`, `dashtext capture`, or a desktop
 //! shortcut bound to them) connect, hand over their request and exit, so the
 //! capture window opens in the already running app within milliseconds.
 //!
-//! The protocol is one request line per connection, answered with `ok`.
+//! Each connection carries one request, newline-delimited on Unix or length-prefixed
+//! on Windows, answered with `ok`.
 
 use std::fmt;
 use std::str::FromStr;
@@ -239,7 +240,11 @@ mod platform {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+#[path = "instance/windows.rs"]
+mod platform;
+
+#[cfg(not(any(unix, windows)))]
 mod platform {
     use super::Claim;
     use super::Request;
@@ -263,8 +268,9 @@ mod platform {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::net::UnixListener;
 
     use super::*;
@@ -274,6 +280,7 @@ mod tests {
         Paths::in_dir(dir.path())
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_leftover_socket_is_taken_over() {
         let dir = tempfile::tempdir().expect("create temp dir");
@@ -287,6 +294,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_slow_instance_keeps_its_socket() {
         let dir = tempfile::tempdir().expect("create temp dir");
@@ -317,6 +325,36 @@ mod tests {
             Ok(Claim::Forwarded)
         ));
         assert_eq!(requests.recv_blocking(), Ok(Request::Capture));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_reuses_the_pipe_and_releases_it_on_exit() {
+        let dir = tempfile::tempdir().expect("test directory");
+        let paths = paths(&dir);
+        let listener = claim(&paths, Request::Open)
+            .expect("claim")
+            .into_primary()
+            .expect("primary");
+        let (sender, requests) = async_channel::unbounded();
+        let guard = listener.serve(sender).expect("serve");
+        for request in [
+            Request::Inbox,
+            Request::Capture,
+            Request::Scratchpad,
+            Request::Draft(dashtext_core::DraftId::default()),
+        ] {
+            let result = claim(&paths, request).expect("forward request");
+            assert!(matches!(result, Claim::Forwarded), "{request:?}");
+            assert_eq!(requests.try_recv(), Ok(request));
+        }
+        notify(&paths, Request::Reload);
+        assert_eq!(requests.try_recv(), Ok(Request::Reload));
+        drop(guard);
+        assert!(matches!(
+            claim(&paths, Request::Open),
+            Ok(Claim::Primary(_))
+        ));
     }
 
     #[test]

@@ -15,6 +15,11 @@ guide = (Path(__file__).resolve().parents[1] / "skills/dashtext/SKILL.md").read_
 with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None) as tmp:
     home = Path(tmp)
     env = dict(HOME=tmp, PATH=os.defpath, DASHTEXT_SYNC_OFF="1", XDG_RUNTIME_DIR=tmp)
+    install_args = []
+    if os.name == "nt":
+        env.update(SystemRoot=os.environ["SystemRoot"], TEMP=tmp, TMP=tmp,
+                   DASHTEXT_TEST_HOME=str(home / "library"))
+        install_args = ["--dir", str(home / ".agents/skills")]
     for key in ("DATA", "STATE", "CONFIG", "CACHE"):
         env[f"XDG_{key}_HOME"] = str(home / key.lower())
 
@@ -33,12 +38,14 @@ with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else Non
     assert b"skill" in run("--help")
     assert b"stdin" in run("append", "--help")
     assert run("skill") == guide
+    if os.name == "nt" and not (home / "library").is_dir():
+        raise SystemExit("This binary does not honor DASHTEXT_TEST_HOME")
     path = home / ".agents/skills/dashtext/SKILL.md"
     for _ in range(2):
-        run("skill", "install")
+        run("skill", "install", *install_args)
         assert path.read_bytes() == guide
     path.write_bytes(b"custom")
-    run("skill", "install", fail=True)
+    run("skill", "install", *install_args, fail=True)
     assert path.read_bytes() == b"custom"
     run("skill", "install", "--dir", "custom")
     assert (home / "custom/dashtext/SKILL.md").read_bytes() == guide
@@ -109,6 +116,8 @@ with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else Non
     assert annotated.read_bytes().startswith(b"---\n")
     assert annotated.read_bytes().endswith(b"---\n" + plain)
     env["XDG_DATA_HOME"] = str(home / "restored")
+    if os.name == "nt":
+        env["DASHTEXT_TEST_HOME"] = str(home / "restored")
     if sys.platform == "darwin":
         # ProjectDirs uses Application Support on macOS, ignoring XDG_DATA_HOME.
         (home / "restored").mkdir()

@@ -32,6 +32,20 @@ impl Paths {
     }
 
     pub fn resolve() -> anyhow::Result<Self> {
+        // Windows Known Folders ignore HOME and APPDATA overrides. Keep
+        // offline smoke tests out of the signed-in user's library.
+        #[cfg(windows)]
+        if let Some(home) = std::env::var_os("DASHTEXT_TEST_HOME") {
+            let dir = PathBuf::from(home);
+            anyhow::ensure!(
+                dir.is_absolute() && std::env::var("DASHTEXT_SYNC_OFF").as_deref() == Ok("1"),
+                "DASHTEXT_TEST_HOME requires an absolute path and DASHTEXT_SYNC_OFF=1"
+            );
+            return Ok(Self {
+                data_dir: dir.clone(),
+                runtime_dir: dir,
+            });
+        }
         let dirs = Self::project_dirs()?;
         let data_dir = dirs.data_dir().to_path_buf();
         // Without `$XDG_RUNTIME_DIR` (or off Linux) keep the socket beside

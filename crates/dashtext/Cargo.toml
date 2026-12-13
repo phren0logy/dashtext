@@ -8,6 +8,9 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+windows-gui = []
+
 [dependencies]
 anyhow.workspace = true
 async-channel.workspace = true
@@ -37,12 +40,15 @@ notify.workspace = true
 ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "global_shortcuts"] }
 futures-lite = "2"
 
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
 automerge = "=0.12.0"
 tailnet-sync = { path = "../../tools/tailnet-sync" }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 sys-locale = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+tokio = { version = "1", features = ["io-util", "macros"] }
 
 [dev-dependencies]
 rusqlite.workspace = true

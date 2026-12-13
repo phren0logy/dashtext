@@ -1,5 +1,10 @@
 //! Dashtext: quick capture for plain text, inspired by Drafts.
 
+#![cfg_attr(
+    all(windows, feature = "windows-gui", not(test)),
+    windows_subsystem = "windows"
+)]
+
 // gpui-fast's macros emit `gpui::` paths, where gpui-pre's emit `::gpui_kit::`.
 extern crate gpui_kit as gpui;
 
@@ -24,7 +29,7 @@ mod preferences;
 #[cfg(target_os = "linux")]
 mod shortcuts;
 mod snapshots;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod sync;
 mod tag_completion;
 #[cfg(test)]
@@ -91,7 +96,7 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
         )
     })?;
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     if sync::available() {
         store.sync_init()?;
     }
@@ -110,7 +115,7 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
         i18n::init(cx);
         theme::init(cx);
         app::init(cx);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         if sync::available() {
             sync::start(library_path, cx);
         }

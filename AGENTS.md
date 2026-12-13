@@ -73,7 +73,7 @@ crates/
     ├── main.rs      #   Bootstrap: CLI, single instance, trash purge, GPUI app
     ├── cli.rs       #   clap commands and headless dispatch
     ├── cli/          # Search, guarded edits, local tags and skill installation
-    ├── instance.rs  #   Single-instance Unix socket (`dashtext capture` → running app)
+    ├── instance.rs  #   Single-instance Unix socket or Windows named pipe (`dashtext capture` → running app)
     ├── paths.rs     #   XDG locations via `directories`
     ├── library.rs   #   Library entity: the only writer; emits LibraryEvent::{Saved, Deleted, Reloaded}
     ├── app.rs       #   Window management (one drafts window, one capture window)

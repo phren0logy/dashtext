@@ -460,7 +460,7 @@ impl Library {
         cx.notify();
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub(crate) fn apply_sync(
         &mut self,
         edit: &crate::sync::Edit,
@@ -472,7 +472,7 @@ impl Library {
         }
         Ok(())
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub(crate) fn sync_delete(
         &mut self,
         id: DraftId,
@@ -484,7 +484,7 @@ impl Library {
         }
         Ok(())
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub(crate) fn sync_reader(&self) -> &Store {
         &self.store
     }
