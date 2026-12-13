@@ -19,6 +19,8 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 
 ## What’s new in 0.9
 
+[Download the latest release](https://github.com/phren0logy/dashtext/releases/latest) · [Installation](#installation) · [Changelog](CHANGELOG.md)
+
 - Keep the app open on both devices to sync drafts, local tags, flags and folders. Use **Settings → Draft sync…** to turn sync off, exclude a device or review a Trash conflict. Flatpak stays offline.
 - Use Tab and Shift+Tab to move between Markdown table cells.
 - While processing the Inbox, press G for local tags or O for Omatags. If a save fails while unflagging a draft, the draft stays open for retry.
@@ -295,7 +297,9 @@ macOS uses `~/Library/Application Support/app.dashtext.Dashtext/` and Windows us
 
 ## Installation
 
-Download the [latest x86-64 Arch package](https://github.com/phren0logy/dashtext/releases/latest) and follow the checksum and installation instructions there. The optional [Omarchy bar widget](https://github.com/phren0logy/omarchy-dashtext) can be installed and updated independently. [Watch Quick Capture and Recent in 11 seconds](https://github.com/phren0logy/omarchy-dashtext/releases/download/v0.6.1/dashtext-demo.mp4).
+Download the [latest x86-64 Arch package](https://github.com/phren0logy/dashtext/releases/latest) and follow the checksum and installation instructions there. The [AUR packages](resources/arch/README.md#preview-aur-packages) are pending publication.
+
+The optional [Omarchy bar widget](https://github.com/phren0logy/omarchy-dashtext) can be installed and updated independently. [Watch Quick Capture and Recent in 11 seconds](https://github.com/phren0logy/omarchy-dashtext/releases/download/v0.6.1/dashtext-demo.mp4).
 
 To build locally on Omarchy or x86-64 Arch Linux, run these commands from this checkout with Rust, Git, `base-devel`, `clang`, `cmake`, `just` and the [runtime dependencies](resources/arch/PKGBUILD) installed.
 
