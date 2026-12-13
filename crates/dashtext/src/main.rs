@@ -22,6 +22,7 @@ mod heddly;
 mod i18n;
 mod instance;
 mod library;
+mod lines;
 mod menus;
 mod paths;
 mod picker;
@@ -65,6 +66,9 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("dashtext: {error:#}");
+            // Explorer's Send To target has no console for diagnostics.
+            #[cfg(all(windows, feature = "windows-gui", not(test)))]
+            windows_shell::report_launch_error(&error);
             ExitCode::FAILURE
         }
     }
@@ -72,11 +76,10 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> anyhow::Result<()> {
     let paths = Paths::resolve()?;
-    paths.ensure()?;
 
     match cli.run(&paths)? {
         Invocation::Done => Ok(()),
-        Invocation::Gui(request) => match instance::claim(&paths, request)? {
+        Invocation::Gui(request) => match instance::claim(&paths, &request)? {
             Claim::Forwarded => Ok(()),
             Claim::Primary(listener) => run_gui(&paths, listener, request),
         },
@@ -87,7 +90,7 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
     // Answer other launches right away; requests queue until the app runs.
     // Serving only after opening the library would let a slow open look like
     // a stale socket to a second launch.
-    let (sender, requests) = async_channel::unbounded();
+    let (sender, requests) = async_channel::bounded(16);
     let socket = listener.serve(sender)?;
 
     let library_path = paths.library();
@@ -137,11 +140,12 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
         })
         .detach();
 
+        let scratchpad = request == Request::Scratchpad;
         app::handle(request, cx);
         #[cfg(windows)]
         windows_shell::init(cx);
         // A Mac capture panel takes keyboard focus without activating the Inbox.
-        if !cfg!(target_os = "macos") || request == Request::Scratchpad {
+        if !cfg!(target_os = "macos") || scratchpad {
             cx.activate(true);
         }
     });

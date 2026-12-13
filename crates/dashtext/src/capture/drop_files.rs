@@ -12,7 +12,7 @@ use gpui_kit::component::notification::Notification;
 
 const LIMIT: usize = 1024 * 1024;
 
-fn read(files: &[PathBuf]) -> anyhow::Result<String> {
+pub(crate) fn read(files: &[PathBuf]) -> anyhow::Result<String> {
     anyhow::ensure!(
         (1..=16).contains(&files.len()),
         "Drop up to 16 text files at a time."

@@ -3,8 +3,6 @@ mod collection;
 pub use collection::Collection;
 pub use collection::read_file;
 mod chain;
-mod lines;
-use lines::Transform;
 mod preview;
 pub use preview::Preview;
 pub use preview::excerpt;
@@ -25,6 +23,7 @@ use anyhow::ensure;
 use serde::Deserialize;
 pub use template::Snapshot;
 
+use crate::lines::Transform;
 use crate::paths::Paths;
 
 pub fn has_tasks(text: &str) -> bool {

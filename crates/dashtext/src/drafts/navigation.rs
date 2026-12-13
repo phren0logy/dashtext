@@ -19,6 +19,26 @@ enum Mode {
     Templates,
 }
 
+// Preserve whitespace, including a selection made entirely of spaces. An
+// invalid selection must never cause more text to be copied than requested.
+pub(super) fn copy_source(text: &str, selection: std::ops::Range<usize>) -> &str {
+    if selection.is_empty() {
+        text
+    } else {
+        text.get(selection).unwrap_or_default()
+    }
+}
+
+pub(super) fn copy_text(text: &str, window: &mut Window, cx: &mut gpui_kit::App) {
+    let message = if text.is_empty() {
+        tr("Empty draft")
+    } else {
+        cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+        tr("Copied")
+    };
+    window.push_notification(Notification::info(message), cx);
+}
+
 impl DraftsWindow {
     pub(super) fn navigation_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &commands::QuickOpen, w, c| {
@@ -68,6 +88,16 @@ impl DraftsWindow {
                 Err(e) => report(w, c, tr("Couldn’t change pin."), &e),
             }
         }))
+        .on_action(
+            cx.listener(|this, _: &commands::CopySelectionOrDraft, w, c| {
+                let editor = this.editor.read(c);
+                copy_text(
+                    copy_source(&editor.action_text(c), editor.selection(c)),
+                    w,
+                    c,
+                );
+            }),
+        )
         .on_action(cx.listener(|this, _: &commands::CopyLink, w, c| {
             if !this.save_pending(c) {
                 return;
@@ -307,4 +337,48 @@ fn bulk_choice(window: &mut Window, cx: &mut gpui_kit::App) -> tools::Choice {
         window,
         cx,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
+
+    use super::*;
+    use crate::test_support;
+
+    #[gpui_kit::test]
+    fn clipboard_copy_uses_live_selection_or_draft_without_saving(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &[]);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        cx.update(|c| c.write_to_clipboard(ClipboardItem::new_string("unchanged".into())));
+        for (input, keys, expected) in [
+            ("", &[][..], "unchanged"),
+            ("Hello", &[][..], "Hello"),
+            (" β", &[][..], "Hello β"),
+            ("", &["shift-left"][..], "β"),
+            ("", &["left", "shift-left"][..], " "),
+        ] {
+            cx.update_window(window.into(), |_, w, c| {
+                if !input.is_empty() {
+                    w.input(input, c);
+                }
+                for key in keys {
+                    w.press(key, c);
+                }
+                w.dispatch_action(Box::new(commands::CopySelectionOrDraft), c);
+            })
+            .expect("copy");
+            cx.run_until_parked();
+            let copied = cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()));
+            assert_eq!(copied.as_deref(), Some(expected));
+        }
+        assert_eq!(
+            cx.update(|c| drafts.read(c).editor.read(c).action_text(c)),
+            "Hello β"
+        );
+        // The first keystroke creates a draft, subsequent edits are debounced.
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["Hello"]);
+    }
 }

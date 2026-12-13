@@ -28,6 +28,20 @@ const BINDINGS: [(&str, u32, u16); 2] = [
     ("Ctrl+Shift+F10", MOD_CONTROL | MOD_SHIFT, VK_F10),
 ];
 
+#[cfg(all(feature = "windows-gui", not(test)))]
+pub fn report_launch_error(error: &anyhow::Error) {
+    let message: Vec<u16> = format!("{error:#}").encode_utf16().chain([0]).collect();
+    // SAFETY: both strings are NUL-terminated and valid until the dialog closes.
+    unsafe {
+        MessageBoxW(
+            null_mut(),
+            message.as_ptr(),
+            w!("Dashtext"),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
 pub fn choices() -> Vec<&'static str> {
     let mut labels = vec![tr("Off")];
     labels.extend(BINDINGS.map(|(label, _, _)| label));

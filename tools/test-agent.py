@@ -37,6 +37,20 @@ with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else Non
 
     assert b"skill" in run("--help")
     assert b"stdin" in run("append", "--help")
+    # Filters must also work before the first library or instance directory exists.
+    assert run("filter", "sort-lines", data=b"z\r\na\r\n\r\nc\nb") == b"a\r\nz\r\n\r\nb\nc"
+    lines = "β\na  \nβ\n\na  \na  ".encode()
+    unique = run("filter", "unique-lines", data=lines)
+    assert unique == "β\na  \n\na  ".encode()
+    assert run("filter", "sort-lines", data=unique) == "a  \nβ\n\na  ".encode()
+    code = b"```md\r\n- [ ] example\r\n```\r\n"
+    tasks = b"- [ ] test\r\n" + code + b"  1. [X] ship"
+    assert run("filter", "toggle-tasks", data=tasks) == b"- [x] test\r\n" + code + b"  1. [ ] ship"
+    assert run("filter", "sort-lines") == b""
+    run("filter", "script", fail=True)
+    run("filter", "sort-lines", data=b"line\n\xff", fail=True)
+    run("filter", "unique-lines", data=b"a" * (8 * 1024 * 1024 + 1), fail=True)
+    assert not list(home.rglob("library.db"))
     assert run("skill") == guide
     if os.name == "nt" and not (home / "library").is_dir():
         raise SystemExit("This binary does not honor DASHTEXT_TEST_HOME")

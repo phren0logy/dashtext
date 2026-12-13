@@ -7,7 +7,8 @@ use chrono::DateTime;
 use chrono::Local;
 use dashtext_core::Draft;
 
-use super::lines::Transform;
+use crate::lines::MAX_RENDERED;
+use crate::lines::Transform;
 
 #[derive(Clone)]
 pub struct Snapshot {
@@ -60,9 +61,6 @@ impl Snapshot {
 pub(super) fn validate(template: &str, prompts: &[super::Prompt]) -> anyhow::Result<()> {
     expand(template, None, "", prompts).map(drop)
 }
-
-// Do not let repeated [[result]] references double memory indefinitely in a chain.
-const MAX_RENDERED: usize = 8 * 1024 * 1024;
 
 fn transform(filter: Transform, text: &str) -> anyhow::Result<String> {
     ensure!(text.len() <= MAX_RENDERED, "transformation exceeds 8 MiB");

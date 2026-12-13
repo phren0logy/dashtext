@@ -2,6 +2,7 @@
 # Run from the project root with a built Dashtext binary.
 set -euo pipefail
 umask 077
+export DASHTEXT_SYNC_OFF=1
 bin=$(realpath "${DASHTEXT_BIN:-target/release-fast/dashtext}")
 share=$(realpath "${DASHTEXT_SHARE:-resources/share/dashtext-share}")
 [[ -x $bin && -x $share ]]
@@ -40,4 +41,9 @@ if printf ' \n' | "$share" --tee >output 2>/dev/null; then exit 1; fi
 if printf '\xff' | "$share" 2>/dev/null; then exit 1; fi
 if "$share" --tee -- 'a file.md' 2>/dev/null; then exit 1; fi
 [[ $(sql 'SELECT count(*) FROM drafts') == 4 ]]
+for option in --tee --flag --tags=work; do
+    if "$share" --review "$option" <original 2>/dev/null; then exit 1; fi
+done
+if "$share" --review -- original 2>/dev/null; then exit 1; fi
+if "$share" --review < /dev/null 2>/dev/null; then exit 1; fi
 echo 'Linux sharing and pipeline checks passed.'

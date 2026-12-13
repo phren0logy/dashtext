@@ -155,6 +155,20 @@ For backups while the app is closed, the Arch package also includes an independe
 
 ### Capture from other apps
 
+The clipboard, review and filter commands below require a build newer than the 0.9.2 release.
+
+Choose **File → Capture from Clipboard…** to review text before saving. It appends to any unfinished capture. **Edit → Copy Selection or Draft** copies the selected text or, with no selection, the entire current draft. Normal Copy still works as usual. On Linux and macOS, search for `@clipboard` in Run Action.
+
+To review text from another program or combine files, use Quick Capture. If you already have a capture in progress, choose **Append** or **Cancel**.
+
+```sh
+git diff --stat | dashtext capture --stdin
+dashtext capture --files notes.md "Meeting notes.txt"
+dashtext get "$id" | dashtext filter unique-lines | dashtext filter sort-lines | dashtext capture --stdin
+```
+
+Review accepts up to 1 MiB of UTF-8. The filters also work independently, without opening a draft. See [sharing on Linux, macOS and Windows](resources/share/README.md) for setup and limits.
+
 The [Chromium and Firefox extension](resources/browser/README.md) saves selected text or a page title. Review the text and source URL before saving. The extension removes common tracking parameters. Choose **Original** to restore them or clear the URL to leave it out.
 
 For scripts, pipe text into `dashtext new --verbatim`. It prints the new draft ID. Use `dashtext get` to send the text back out. This shell example keeps both the original and a quoted copy.
@@ -166,7 +180,7 @@ dashtext get "$id" | sed 's/^/> /' | dashtext new --verbatim
 
 To copy the original, use `dashtext get "$id" | wl-copy` on Wayland or `dashtext get "$id" | pbcopy` on macOS. For more examples, see [the CLI guide](resources/agents.md) and [selection-aware actions](resources/actions.md#reuse-a-template-on-a-selection).
 
-The [Linux share helper](resources/share/README.md) adds a file-manager action and a pipeline command. For example, `git diff | dashtext-share --tags review --tee | less` saves a copy and passes the original bytes to the pager. Use `dashtext new --verbatim` to keep trailing whitespace from standard input.
+The Linux share helper also supports immediate saves. For example, `git diff | dashtext-share --tags review --tee | less` saves a copy and passes the original bytes to the pager. Use `dashtext new --verbatim` to keep trailing whitespace from standard input.
 
 Dashtext has an optional **local capture API**. The desktop works independently and starts no listener. Open **File → Capture API…** to create a named token, see activity or revoke access. The secret appears once. Anyone with it can add drafts while the service is running. Keep it out of documents, scripts and action files that you share.
 
@@ -415,6 +429,8 @@ $env:DASHTEXT_SYNC_OFF = '1'
 Press **Ctrl+Enter** to save or **Esc** to keep the capture for later. **Ctrl+Shift+N** opens Quick Capture in the app. **Ctrl+Q** exits. Unix shell actions are unavailable on Windows.
 
 In **Settings → Global Quick Capture**, choose **Ctrl+Alt+D** or **Ctrl+Shift+F10** to capture from another app while Dashtext is running. The default is **Off**. If another app owns the shortcut, choose a different one.
+
+With 64-bit Python, run `python tools/test-windows-shell.py target/windows` to check shortcuts and tray routing on a hidden desktop. The test uses a private taskbar stand-in and a temporary library.
 
 Choose **Last window → Stay ready** to keep Dashtext running in the notification area. Click its icon to capture or right-click for Quick Capture, Inbox and Quit. The default is to quit when the last window closes. Dashtext uses Segoe UI and reads the Windows accent, contrast and animation settings.
 

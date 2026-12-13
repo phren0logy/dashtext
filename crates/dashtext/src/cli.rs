@@ -4,6 +4,7 @@ mod skill;
 
 use std::io::IsTerminal as _;
 use std::io::Read as _;
+use std::io::Write as _;
 
 use anyhow::Context as _;
 use anyhow::bail;
@@ -29,6 +30,11 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Transform up to 8 MiB of UTF-8 stdin to stdout without opening the library.
+    Filter {
+        #[arg(value_enum)]
+        name: crate::lines::Transform,
+    },
     /// Print the bundled agent skill or install it for local use.
     Skill {
         #[command(subcommand)]
@@ -108,7 +114,14 @@ enum Command {
     ///
     /// Bind this to a global shortcut in your desktop environment for
     /// system-wide capture.
-    Capture,
+    Capture {
+        /// Review piped UTF-8 text (up to 1 MiB) before saving.
+        #[arg(long)]
+        stdin: bool,
+        /// Review up to 16 Markdown or text files together (1 MiB total).
+        #[arg(long, num_args = 1..=16, conflicts_with = "stdin", value_name = "PATH")]
+        files: Vec<std::path::PathBuf>,
+    },
     /// Save Wayland clipboard text directly to the inbox.
     #[cfg(target_os = "linux")]
     Clipboard {
@@ -203,7 +216,11 @@ pub enum Invocation {
 
 impl Cli {
     pub fn run(self, paths: &Paths) -> anyhow::Result<Invocation> {
+        if !matches!(self.command, Some(Command::Filter { .. })) {
+            paths.ensure()?;
+        }
         match self.command.unwrap_or(Command::Open { id: None }) {
+            Command::Filter { name } => filter(name),
             #[cfg(target_os = "linux")]
             Command::Shortcuts => {
                 crate::shortcuts::run(paths)?;
@@ -224,15 +241,7 @@ impl Cli {
                 println!("Verified {report} in {}", source.display());
                 Ok(Invocation::Done)
             }
-            Command::Restore { file, to } => {
-                let destination = to.unwrap_or_else(|| paths.library());
-                let report = Store::backup_library(&file, &destination)?;
-                if destination == paths.library() {
-                    crate::widget::emit(Some("refresh"), None);
-                }
-                println!("Restored {report} to {}", destination.display());
-                Ok(Invocation::Done)
-            }
+            Command::Restore { file, to } => restore(paths, &file, to),
             Command::Api(command) => {
                 command.execute(paths)?;
                 Ok(Invocation::Done)
@@ -274,7 +283,7 @@ impl Cli {
             #[cfg(target_os = "linux")]
             Command::Doctor => integration(&[String::from("doctor")]),
             Command::Inbox => Ok(Invocation::Gui(Request::Inbox)),
-            Command::Capture => Ok(Invocation::Gui(Request::Capture)),
+            Command::Capture { stdin, files } => capture(stdin, &files),
             #[cfg(target_os = "linux")]
             Command::Clipboard {
                 primary,
@@ -354,6 +363,20 @@ impl ExportArgs {
     }
 }
 
+fn restore(
+    paths: &Paths,
+    file: &std::path::Path,
+    to: Option<std::path::PathBuf>,
+) -> anyhow::Result<Invocation> {
+    let destination = to.unwrap_or_else(|| paths.library());
+    let report = Store::backup_library(file, &destination)?;
+    if destination == paths.library() {
+        crate::widget::emit(Some("refresh"), None);
+    }
+    println!("Restored {report} to {}", destination.display());
+    Ok(Invocation::Done)
+}
+
 fn import(
     paths: &Paths,
     path: &std::path::Path,
@@ -384,6 +407,41 @@ fn import(
     }
     println!("Imported {count}, skipped {}", drafts.len() - count);
     Ok(Invocation::Done)
+}
+
+fn filter(name: crate::lines::Transform) -> anyhow::Result<Invocation> {
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        bail!("pipe UTF-8 text to dashtext filter");
+    }
+    let mut bytes = Vec::new();
+    stdin
+        .take(crate::lines::MAX_RENDERED as u64 + 1)
+        .read_to_end(&mut bytes)
+        .context("could not read standard input")?;
+    if bytes.len() > crate::lines::MAX_RENDERED {
+        bail!("transformation exceeds 8 MiB");
+    }
+    let text = std::str::from_utf8(&bytes).context("standard input must be UTF-8")?;
+    let mut output = std::io::stdout().lock();
+    output.write_all(name.apply(text).as_bytes())?;
+    output.flush()?;
+    Ok(Invocation::Done)
+}
+
+fn capture(stdin: bool, files: &[std::path::PathBuf]) -> anyhow::Result<Invocation> {
+    let request = if stdin {
+        let input = std::io::stdin();
+        if input.is_terminal() {
+            bail!("pipe text into dashtext capture --stdin");
+        }
+        Request::read_review(input.lock())?
+    } else if files.is_empty() {
+        Request::Capture
+    } else {
+        Request::Review(crate::capture::drop_files::read(files)?)
+    };
+    Ok(Invocation::Gui(request))
 }
 
 fn read_input(text: &[String], verbatim: bool) -> anyhow::Result<String> {
@@ -567,6 +625,34 @@ mod tests {
             let files = dashtext_core::read_markdown(&path).expect("reimport");
             assert_eq!(store.preview_import(&files).expect("preview").new, 0);
         }
+    }
+
+    #[test]
+    fn capture_review_sources_are_explicit_and_mutually_exclusive() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = Paths::in_dir(dir.path());
+        let file = dir.path().join("Test note.md");
+        let text = "# Title  \n";
+        std::fs::write(&file, text).expect("write");
+        let path = file.to_str().expect("path");
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(
+                ["dashtext", "capture"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+        };
+        assert!(matches!(
+            parse(&[]).expect("plain").run(&paths),
+            Ok(Invocation::Gui(Request::Capture))
+        ));
+        assert!(parse(&["--stdin"]).is_ok());
+        assert!(parse(&["--stdin", "--files", path]).is_err());
+        assert!(parse(&["--files"]).is_err());
+        assert!(
+            matches!(parse(&["--files", path]).expect("files").run(&paths), Ok(Invocation::Gui(Request::Review(value))) if value == text)
+        );
+        assert!(!paths.library().exists());
     }
 
     #[test]

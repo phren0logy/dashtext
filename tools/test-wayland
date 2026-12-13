@@ -380,6 +380,62 @@ press -k Escape
 press -M ctrl -k q -m ctrl
 wait "$app"
 unset app
+# Cancel a handoff to an unfinished panel, then review piped text and accept
+# files through the Open With helper. Only the final save writes an Inbox row.
+launch
+before=$(sql 'SELECT count(*) FROM drafts')
+# The instance acknowledges queueing before the compositor grants focus.
+wait_capture_focus() {
+    for ((i=0; i<100; i++)); do
+        if swaymsg -t get_tree -r | python3 -c '
+import json, sys
+def focused(n):
+    return (n.get("focused") and n.get("app_id") == "app.dashtext.Dashtext.capture") or any(
+        focused(c) for c in n.get("nodes", []) + n.get("floating_nodes", []))
+sys.exit(focused(json.load(sys.stdin)) != (sys.argv[1] == "yes"))
+' "$1"; then return; fi
+        sleep .05
+    done
+    return 1
+}
+printf 'Rejected' | timeout 8 "$bin" capture --stdin
+wait_capture_focus yes
+press -k Escape
+expect "SELECT value FROM settings WHERE key='capture.buffer'" 'Ready'
+press -M ctrl -k a -m ctrl -k BackSpace
+press -k Escape
+wait_capture_focus no
+printf 'Review β  \nnext' | timeout 8 "$bin" capture --stdin
+wait_capture_focus yes
+printf 'A  ' >"$sandbox/-one.md"
+printf 'B' >"$sandbox/two words.txt"
+PATH="$sandbox:$PATH" timeout 8 resources/share/dashtext-share --review -- "$sandbox/-one.md" "$sandbox/two words.txt"
+sleep .4
+press -k Return
+expect 'SELECT count(*) FROM drafts' "$before"
+press -M ctrl -k Return -m ctrl
+expect "SELECT count(*) FROM drafts WHERE content='Review β  '||char(10)||'next'||char(10,10)||'A  '||char(10,10)||'B'" 1
+press -M ctrl -k q -m ctrl
+wait "$app"
+unset app
+# wl-clipboard uses only the private Sway display above.
+if command -v wl-paste >/dev/null && command -v wl-copy >/dev/null; then
+    "$bin" new 'Some original text'
+    launch
+    press -M ctrl -M shift -k p -m shift -m ctrl
+    press -d 30 '@clipboard/copy' -k Return
+    [[ $(timeout 3 wl-paste --no-newline) == 'Some original text' ]]
+    printf 'Clipboard to review  ' | wl-copy
+    press -M ctrl -M shift -k p -m shift -m ctrl
+    press -d 30 '@clipboard/capture' -k Return
+    wait_capture_focus yes
+    press -M ctrl -k Return -m ctrl
+    expect "SELECT count(*) FROM drafts WHERE content='Clipboard to review  '" 1
+    press -M ctrl -k q -m ctrl
+    wait "$app"
+    unset app
+    echo 'Wayland clipboard actions passed.'
+fi
 shopt -s nullglob
 snapshots=("$XDG_DATA_HOME"/dashtext/backups/auto-*.db)
 [[ ${#snapshots[@]} == 1 ]]

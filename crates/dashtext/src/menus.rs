@@ -43,7 +43,6 @@ pub(crate) fn install_mac(cx: &App) {
     ]);
 }
 
-#[cfg(any(target_os = "macos", test))]
 fn clipboard_item() -> MenuItem {
     MenuItem::action(tr("Capture from Clipboard…"), commands::CaptureClipboard)
 }
@@ -58,16 +57,7 @@ pub(crate) fn build(state: MenuState) -> Vec<Menu> {
         #[cfg(target_os = "macos")]
         application_menu(),
         file_menu(),
-        Menu::new(tr("Edit")).items([
-            MenuItem::action(tr("Undo"), input::Undo),
-            MenuItem::action(tr("Redo"), input::Redo),
-            MenuItem::separator(),
-            MenuItem::action(tr("Cut"), input::Cut),
-            MenuItem::action(tr("Copy"), input::Copy),
-            MenuItem::action(tr("Paste"), input::Paste),
-            MenuItem::separator(),
-            MenuItem::action(tr("Select All"), input::SelectAll),
-        ]),
+        edit_menu(),
         Menu::new(tr("Format")).items([
             MenuItem::action(tr("Bold"), commands::MarkdownBold),
             MenuItem::action(tr("Italic"), commands::MarkdownItalic),
@@ -159,12 +149,28 @@ fn application_menu() -> Menu {
     ])
 }
 
+fn edit_menu() -> Menu {
+    Menu::new(tr("Edit")).items([
+        MenuItem::action(tr("Undo"), input::Undo),
+        MenuItem::action(tr("Redo"), input::Redo),
+        MenuItem::separator(),
+        MenuItem::action(tr("Cut"), input::Cut),
+        MenuItem::action(tr("Copy"), input::Copy),
+        MenuItem::action(
+            tr("Copy Selection or Draft"),
+            commands::CopySelectionOrDraft,
+        ),
+        MenuItem::action(tr("Paste"), input::Paste),
+        MenuItem::separator(),
+        MenuItem::action(tr("Select All"), input::SelectAll),
+    ])
+}
+
 fn file_menu() -> Menu {
     Menu::new(tr("File")).items([
         MenuItem::action(tr("New Draft"), commands::NewDraft),
         MenuItem::action(tr("Save Draft"), commands::SaveDraft),
         MenuItem::action(tr("Quick Capture…"), commands::QuickCapture),
-        #[cfg(target_os = "macos")]
         clipboard_item(),
         MenuItem::separator(),
         MenuItem::action(tr("Back Up Library…"), commands::BackupLibrary),

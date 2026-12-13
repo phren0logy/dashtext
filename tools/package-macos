@@ -12,6 +12,8 @@ root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("binary", type=Path, help="native dashtext executable")
 parser.add_argument("destination", type=Path, help="output directory")
+parser.add_argument("--service-app", type=Path,
+                    help="also build an optional Service targeting this absolute Dashtext.app path")
 args = parser.parse_args()
 if sys.platform != "darwin":
     parser.error("run on macOS")
@@ -19,11 +21,56 @@ binary = args.binary.resolve(strict=True)
 output = args.destination / "Dashtext.app"
 if output.exists() or output.is_symlink():
     parser.error(f"{output} already exists")
+service = args.destination / "Dashtext.service"
+if args.service_app:
+    if not args.service_app.is_absolute() or args.service_app.name != "Dashtext.app":
+        parser.error("--service-app requires an absolute path ending in Dashtext.app")
+    if service.exists() or service.is_symlink():
+        parser.error(f"{service} already exists")
 output.parent.mkdir(parents=True, exist_ok=True)
 
 
 def run(*cmd):
     subprocess.run(cmd, check=True)
+
+
+def build_service(stage, executable, version):
+    contents = stage / "Dashtext.service/Contents"
+    helper = contents / "MacOS/DashtextService"
+    helper.parent.mkdir(parents=True)
+    run("xcrun", "clang", "-fobjc-arc", "-framework", "Cocoa",
+        root / "resources/share/mac/Service.m", "-o", helper)
+    identifier = "app.dashtext.Dashtext.Services"
+
+    def entry(title, message):
+        return {
+            "NSMenuItem": {"default": title},
+            "NSMessage": message,
+            "NSPortName": identifier,
+            "NSRequiredContext": {},
+            "NSSendTypes": ["public.utf8-plain-text"],
+        }
+
+    entries = [entry("Save to Dashtext Inbox", "saveSelection")]
+    help_text = subprocess.check_output([executable, "capture", "--help"], text=True)
+    if "--stdin" in help_text.split():
+        entries.insert(0, entry("Review in Dashtext…", "captureSelection"))
+    else:
+        print("Omitting Review in Dashtext (capture --stdin unavailable)", file=sys.stderr)
+    info = contents / "Info.plist"
+    info.write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": identifier,
+        "CFBundleName": "Dashtext",
+        "CFBundleExecutable": helper.name,
+        "CFBundlePackageType": "APPL",
+        "CFBundleVersion": version,
+        "LSBackgroundOnly": True,
+        "DashtextAppPath": str(args.service_app),
+        "NSServices": entries,
+    }))
+    run("plutil", "-lint", info)
+    run("codesign", "--force", "--sign", "-", contents.parent)
+    run("codesign", "--verify", "--strict", contents.parent)
 
 
 with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -66,5 +113,10 @@ with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
     run("plutil", "-lint", contents / "Info.plist")
     run("codesign", "--force", "--sign", "-", contents.parent)
     run("codesign", "--verify", "--strict", contents.parent)
+    if args.service_app:
+        build_service(stage, executable, version)
     contents.parent.rename(output)
+    if args.service_app:
+        (stage / service.name).rename(service)
+        print(service)
 print(output)

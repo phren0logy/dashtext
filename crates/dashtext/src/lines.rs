@@ -1,13 +1,19 @@
-//! Local text operations shared by action steps and template filters.
+//! Local text operations shared by the CLI, action steps and template filters.
 use std::collections::HashSet;
 
 use serde::Deserialize;
 
-#[derive(Clone, Copy, Deserialize)]
+// Bound both filter input and repeated [[result]] expansion in action chains.
+pub(crate) const MAX_RENDERED: usize = 8 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Transform {
+    /// Toggle Markdown list checkboxes outside fenced code blocks.
     ToggleTasks,
+    /// Sort each group of nonblank lines, case-sensitively.
     SortLines,
+    /// Keep the first occurrence of each exact line in each nonblank group.
     UniqueLines,
 }
 

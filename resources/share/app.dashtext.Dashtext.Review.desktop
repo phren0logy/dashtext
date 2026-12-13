@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Review in Dashtext
+Comment=Open text files together in Quick Capture
+Icon=app.dashtext.Dashtext
+TryExec=dashtext-share
+Exec=dashtext-share --review --notify -- %F
+MimeType=text/plain;text/markdown;
+NoDisplay=true
+Terminal=false
+Categories=Utility;
+StartupNotify=false

@@ -33,9 +33,26 @@ pub(super) fn preview(
             }
         }
     } else {
+        let (title, detail) = match favorites::key(&script) {
+            CAPTURE_CLIPBOARD => (
+                tr("Quick Capture"),
+                tr("Paste text from the clipboard").to_owned(),
+            ),
+            COPY_SELECTION => (
+                tr("Copy"),
+                automation::excerpt(crate::drafts::navigation::copy_source(
+                    snapshot.draft.content(),
+                    snapshot.selection.clone(),
+                )),
+            ),
+            _ => (
+                "Send draft to executable",
+                automation::excerpt(snapshot.draft.content()),
+            ),
+        };
         vec![automation::Preview {
-            title: "Send draft to executable".into(),
-            detail: automation::excerpt(snapshot.draft.content()),
+            title: title.to_owned(),
+            detail,
         }]
     };
     let title = format!("Preview · {}", script.name);

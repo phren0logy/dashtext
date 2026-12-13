@@ -153,7 +153,6 @@ impl DraftEditor {
         self.input.read(cx).value().to_string()
     }
 
-    #[cfg(unix)]
     pub fn selection(&self, cx: &gpui_kit::App) -> std::ops::Range<usize> {
         self.input.read(cx).selected_range()
     }

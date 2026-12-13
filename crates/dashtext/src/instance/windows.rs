@@ -1,5 +1,5 @@
-//! One local, single-owner pipe per library. A launch carries a command or
-//! draft ID only. The OS releases the name when the last handle closes.
+//! One local, single-owner pipe per library. A launch carries a command and optional
+//! review text. The OS releases the name when the last handle closes.
 use std::io::ErrorKind;
 use std::time::Duration;
 
@@ -39,7 +39,7 @@ pub struct Listener {
     name: String,
 }
 
-pub fn claim(paths: &Paths, request: Request) -> Result<Claim> {
+pub fn claim(paths: &Paths, request: &Request) -> Result<Claim> {
     let name = pipe_name(paths);
     let runtime = runtime()?;
     let result = {
@@ -71,7 +71,7 @@ pub fn claim(paths: &Paths, request: Request) -> Result<Claim> {
 pub fn notify(paths: &Paths, request: Request) {
     let name = pipe_name(paths);
     let task = async move {
-        if let Err(e) = send(&name, request).await {
+        if let Err(e) = send(&name, &request).await {
             log::debug!("no running instance to notify: {e}");
         }
     };
@@ -82,7 +82,7 @@ pub fn notify(paths: &Paths, request: Request) {
     }
 }
 
-async fn send(name: &str, request: Request) -> Result<()> {
+async fn send(name: &str, request: &Request) -> Result<()> {
     timeout(TIMEOUT, async {
         let mut pipe = loop {
             match ClientOptions::new().open(name) {
@@ -96,6 +96,9 @@ async fn send(name: &str, request: Request) -> Result<()> {
         let message = request.to_string();
         pipe.write_u8(u8::try_from(message.len())?).await?;
         pipe.write_all(message.as_bytes()).await?;
+        if let Request::Review(text) = request {
+            pipe.write_all(text.as_bytes()).await?;
+        }
         let mut reply = [0; 2];
         pipe.read_exact(&mut reply).await?;
         ensure!(&reply == b"ok", "instance rejected request");
@@ -112,10 +115,11 @@ async fn receive(
     let len = usize::from(pipe.read_u8().await?);
     let bytes = message.get_mut(..len).context("invalid request length")?;
     pipe.read_exact(bytes).await?;
-    let request = std::str::from_utf8(bytes)?
-        .parse()
-        .map_err(anyhow::Error::msg)?;
-    requests.send(request).await?;
+    let header = std::str::from_utf8(bytes)?;
+    let mut body = vec![0; super::body_size(header)?];
+    pipe.read_exact(&mut body).await?;
+    let request = super::decode(header, body)?;
+    ensure!(requests.try_send(request).is_ok(), "instance busy");
     pipe.write_all(b"ok").await?;
     // DisconnectNamedPipe discards unread bytes. Wait for the client to
     // consume the acknowledgement and drop its handle before reusing it.

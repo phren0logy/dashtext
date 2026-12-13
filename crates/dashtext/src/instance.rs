@@ -6,13 +6,14 @@
 //! capture window opens in the already running app within milliseconds.
 //!
 //! Each connection carries one request, newline-delimited on Unix or length-prefixed
-//! on Windows, answered with `ok`.
+//! on Windows. A review header is followed by exactly the stated number
+//! of UTF-8 bytes. The `ok` reply confirms enqueueing, never a save.
 
 use std::fmt;
 use std::str::FromStr;
 
 /// Something a process asks the primary instance to do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     /// Show the drafts window.
     Open,
@@ -21,6 +22,7 @@ pub enum Request {
     Inbox,
     /// Show the quick capture window.
     Capture,
+    Review(String),
     Scratchpad,
     /// The library changed on disk; refresh what is shown.
     Reload,
@@ -33,6 +35,7 @@ impl fmt::Display for Request {
             Self::Open => "open",
             Self::Inbox => "inbox",
             Self::Capture => "capture",
+            Self::Review(text) => return write!(f, "review {}", text.len()),
             Self::Scratchpad => "scratchpad",
             Self::Reload => "reload",
         })
@@ -54,8 +57,47 @@ impl FromStr for Request {
                 .parse()
                 .map(Self::Draft)
                 .map_err(|_error| "invalid draft ID".to_owned()),
-            other => Err(format!("unknown request `{other}`")),
+            _ => Err("unknown instance request".to_owned()),
         }
+    }
+}
+
+const MAX_REVIEW: usize = 1024 * 1024;
+
+impl Request {
+    pub fn read_review(input: impl std::io::Read) -> anyhow::Result<Self> {
+        use std::io::Read as _;
+        let mut bytes = Vec::new();
+        input.take(MAX_REVIEW as u64 + 1).read_to_end(&mut bytes)?;
+        Self::review(bytes)
+    }
+
+    fn review(bytes: Vec<u8>) -> anyhow::Result<Self> {
+        anyhow::ensure!(bytes.len() <= MAX_REVIEW, "capture exceeds 1 MiB");
+        let text = String::from_utf8(bytes)?;
+        anyhow::ensure!(
+            !text.contains('\0') && !text.trim().is_empty(),
+            "provide nonempty UTF-8 text without NUL bytes"
+        );
+        Ok(Self::Review(text))
+    }
+}
+
+/// Bound allocation before reading a body. Existing commands have no body.
+fn body_size(header: &str) -> anyhow::Result<usize> {
+    let Some(size) = header.strip_prefix("review ") else {
+        return Ok(0);
+    };
+    let len = size.parse()?;
+    anyhow::ensure!((1..=MAX_REVIEW).contains(&len), "invalid capture length");
+    Ok(len)
+}
+
+fn decode(header: &str, bytes: Vec<u8>) -> anyhow::Result<Request> {
+    if bytes.is_empty() {
+        header.parse().map_err(anyhow::Error::msg)
+    } else {
+        Request::review(bytes)
     }
 }
 
@@ -86,6 +128,7 @@ mod platform {
     use std::io::BufRead as _;
     use std::io::BufReader;
     use std::io::ErrorKind;
+    use std::io::Read as _;
     use std::io::Write as _;
     use std::os::unix::net::UnixListener;
     use std::os::unix::net::UnixStream;
@@ -107,7 +150,7 @@ mod platform {
     }
 
     /// Becomes the primary instance, or forwards `request` to the running one.
-    pub fn claim(paths: &Paths, request: Request) -> anyhow::Result<Claim> {
+    pub fn claim(paths: &Paths, request: &Request) -> anyhow::Result<Claim> {
         let path = paths.socket();
         match UnixListener::bind(&path) {
             Ok(listener) => Ok(Claim::Primary(Listener { listener, path })),
@@ -149,24 +192,31 @@ mod platform {
     }
 
     /// Sends `request` to a running instance, if there is one.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "Windows moves the same request into a task"
+    )]
     pub fn notify(paths: &Paths, request: Request) {
         // Failing to reach an instance only means none is running.
-        if let Err(error) = send(&paths.socket(), request) {
+        if let Err(error) = send(&paths.socket(), &request) {
             log::debug!("no running instance to notify: {error}");
         }
     }
 
-    fn send(path: &Path, request: Request) -> std::io::Result<()> {
+    fn send(path: &Path, request: &Request) -> std::io::Result<()> {
         exchange(UnixStream::connect(path)?, request)
     }
 
-    fn exchange(mut stream: UnixStream, request: Request) -> std::io::Result<()> {
+    fn exchange(mut stream: UnixStream, request: &Request) -> std::io::Result<()> {
         stream.set_read_timeout(Some(TIMEOUT))?;
         stream.set_write_timeout(Some(TIMEOUT))?;
         writeln!(stream, "{request}")?;
+        if let Request::Review(text) = request {
+            stream.write_all(text.as_bytes())?;
+        }
 
         let mut reply = String::new();
-        BufReader::new(stream).read_line(&mut reply)?;
+        BufReader::new(stream).take(16).read_line(&mut reply)?;
         if reply.trim() == "ok" {
             Ok(())
         } else {
@@ -193,7 +243,7 @@ mod platform {
                 .name("dashtext-instance".into())
                 .spawn(move || {
                     for stream in listener.incoming() {
-                        let stream = match stream {
+                        let mut stream = match stream {
                             Ok(stream) => stream,
                             Err(error) => {
                                 log::warn!("instance socket accept failed: {error}");
@@ -202,7 +252,9 @@ mod platform {
                         };
                         match receive(&stream) {
                             Ok(request) => {
-                                if requests.send_blocking(request).is_err() {
+                                if requests.try_send(request).is_ok() {
+                                    _ = stream.write_all(b"ok\n");
+                                } else if requests.is_closed() {
                                     break;
                                 }
                             }
@@ -220,14 +272,16 @@ mod platform {
         path: PathBuf,
     }
 
-    fn receive(mut stream: &UnixStream) -> anyhow::Result<Request> {
+    fn receive(stream: &UnixStream) -> anyhow::Result<Request> {
         stream.set_read_timeout(Some(TIMEOUT))?;
         stream.set_write_timeout(Some(TIMEOUT))?;
         let mut line = String::new();
-        BufReader::new(stream).read_line(&mut line)?;
-        let request = line.trim().parse().map_err(anyhow::Error::msg)?;
-        stream.write_all(b"ok\n")?;
-        Ok(request)
+        let mut reader = BufReader::new(stream);
+        reader.by_ref().take(65).read_line(&mut line)?;
+        let header = line.strip_suffix('\n').context("invalid request header")?;
+        let mut body = vec![0; super::body_size(header)?];
+        reader.read_exact(&mut body)?;
+        super::decode(header, body)
     }
 
     impl Drop for SocketGuard {
@@ -255,7 +309,7 @@ mod platform {
 
     pub struct SocketGuard;
 
-    pub fn claim(_: &Paths, _: Request) -> anyhow::Result<Claim> {
+    pub fn claim(_: &Paths, _: &Request) -> anyhow::Result<Claim> {
         Ok(Claim::Primary(Listener))
     }
 
@@ -289,7 +343,7 @@ mod tests {
         drop(UnixListener::bind(paths.socket()).expect("bind"));
 
         assert!(matches!(
-            claim(&paths, Request::Open),
+            claim(&paths, &Request::Open),
             Ok(Claim::Primary(_))
         ));
     }
@@ -302,18 +356,50 @@ mod tests {
         // Listening but not yet answering, like an instance still starting up.
         let _busy = UnixListener::bind(paths.socket()).expect("bind");
 
-        assert!(claim(&paths, Request::Capture).is_err());
+        assert!(claim(&paths, &Request::Capture).is_err());
         assert!(
             paths.socket().exists(),
             "the running instance keeps its socket"
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn broken_review_frames_do_not_reach_the_app_or_block_the_next_request() {
+        use std::io::Write as _;
+        use std::os::unix::net::UnixStream;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = paths(&dir);
+        let listener = claim(&paths, &Request::Open)
+            .expect("claim")
+            .into_primary()
+            .expect("primary");
+        let (sender, requests) = async_channel::bounded(1);
+        let _guard = listener.serve(sender).expect("serve");
+        for frame in [
+            b"review 6\nshort".as_slice(),
+            b"review 1\n\xff",
+            b"review 1048577\n",
+            b"capture",
+        ] {
+            UnixStream::connect(paths.socket())
+                .expect("connect")
+                .write_all(frame)
+                .expect("frame");
+        }
+        assert!(matches!(
+            claim(&paths, &Request::Inbox),
+            Ok(Claim::Forwarded)
+        ));
+        assert_eq!(requests.try_recv(), Ok(Request::Inbox));
+    }
+
     #[test]
     fn requests_reach_the_primary_instance() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let paths = paths(&dir);
-        let listener = claim(&paths, Request::Open)
+        let listener = claim(&paths, &Request::Open)
             .expect("claim the socket")
             .into_primary()
             .expect("the first claim becomes primary");
@@ -321,10 +407,44 @@ mod tests {
         let _guard = listener.serve(sender).expect("serve");
 
         assert!(matches!(
-            claim(&paths, Request::Capture),
+            claim(&paths, &Request::Capture),
             Ok(Claim::Forwarded)
         ));
         assert_eq!(requests.recv_blocking(), Ok(Request::Capture));
+    }
+
+    #[test]
+    fn review_forwards_bounded_multiline_utf8_without_putting_text_in_the_header() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = paths(&dir);
+        let listener = claim(&paths, &Request::Open)
+            .expect("claim")
+            .into_primary()
+            .expect("primary");
+        let (sender, requests) = async_channel::bounded(1);
+        let _guard = listener.serve(sender).expect("serve");
+        let mut text = "  café\r\ninbox\n".to_owned();
+        text.push_str(&" ".repeat(MAX_REVIEW - text.len()));
+        let request = Request::read_review(text.as_bytes()).expect("maximum review");
+        assert_eq!(request.to_string(), format!("review {MAX_REVIEW}"));
+        assert!(matches!(claim(&paths, &request), Ok(Claim::Forwarded)));
+        assert_eq!(requests.recv_blocking(), Ok(Request::Review(text)));
+    }
+
+    #[test]
+    fn review_rejects_non_text_and_unbounded_sizes() {
+        for input in [
+            b" ".as_slice(),
+            b"",
+            b"a\0b",
+            b"\xff",
+            &vec![b'x'; MAX_REVIEW + 1],
+        ] {
+            assert!(Request::read_review(input).is_err());
+        }
+        for header in ["review 0", "review invalid", "review 1048577"] {
+            assert!(body_size(header).is_err());
+        }
     }
 
     #[cfg(windows)]
@@ -332,7 +452,7 @@ mod tests {
     fn windows_reuses_the_pipe_and_releases_it_on_exit() {
         let dir = tempfile::tempdir().expect("test directory");
         let paths = paths(&dir);
-        let listener = claim(&paths, Request::Open)
+        let listener = claim(&paths, &Request::Open)
             .expect("claim")
             .into_primary()
             .expect("primary");
@@ -344,7 +464,7 @@ mod tests {
             Request::Scratchpad,
             Request::Draft(dashtext_core::DraftId::default()),
         ] {
-            let result = claim(&paths, request).expect("forward request");
+            let result = claim(&paths, &request).expect("forward request");
             assert!(matches!(result, Claim::Forwarded), "{request:?}");
             assert_eq!(requests.try_recv(), Ok(request));
         }
@@ -352,7 +472,7 @@ mod tests {
         assert_eq!(requests.try_recv(), Ok(Request::Reload));
         drop(guard);
         assert!(matches!(
-            claim(&paths, Request::Open),
+            claim(&paths, &Request::Open),
             Ok(Claim::Primary(_))
         ));
     }

@@ -5,10 +5,11 @@ umask 077
 
 usage() {
     cat <<'HELP'
-Usage: dashtext-share [--flag] [--tags LIST] [--tee] [--notify] [--] [FILE ...]
+Usage: dashtext-share [--review] [--flag] [--tags LIST] [--tee] [--notify] [--] [FILE ...]
 
 Send UTF-8 text to the Dashtext inbox, one draft per file.
 With no files, read standard input. Print the saved IDs, one per line.
+  --review   Review in Quick Capture without saving (incompatible with --tee, --flag, --tags)
   --tee      Also pass stdin through unchanged instead of printing an ID
   --notify   Use desktop notifications instead of printing IDs
   --flag     Flag each new draft
@@ -17,11 +18,13 @@ HELP
 }
 
 notify=false
+review=false
 passthrough=false
 options=(new --verbatim)
 while (($#)); do
     case $1 in
         -h|--help) usage; exit 0 ;;
+        --review) review=true ;;
         --notify) notify=true ;;
         --tee) passthrough=true ;;
         --flag) options+=(--flag) ;;
@@ -51,6 +54,23 @@ command -v dashtext >/dev/null || fail 'Dashtext is missing from PATH.'
 for path in "$@"; do
     if [[ ! -f $path || ! -r $path ]]; then fail 'Select readable, regular text files.'; fi
 done
+
+if "$review"; then
+    if "$passthrough" || ((${#options[@]} != 2)); then
+        fail 'Review does not accept --tee, --flag or --tags.'
+    fi
+    if (($#)); then
+        files=()
+        for path in "$@"; do
+            if [[ $path == -* ]]; then path=./$path; fi
+            files+=("$path")
+        done
+        dashtext capture --files "${files[@]}" || fail 'Review failed. Choose up to 16 UTF-8 .txt, .md or .markdown files totaling at most 1 MiB.'
+    else
+        dashtext capture --stdin || fail 'Review failed. Send up to 1 MiB of UTF-8 text.'
+    fi
+    exit 0
+fi
 
 saved=0
 capture() {

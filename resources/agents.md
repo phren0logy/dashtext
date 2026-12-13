@@ -11,6 +11,16 @@ On Windows, run `dashtext.exe` from the portable build for terminal commands. `D
 
 On Linux, check that the agent uses the same `HOME` and `XDG_DATA_HOME` as the desktop. A different profile can open an empty library. Flatpak uses its own sandbox. Changes to the regular library follow your [draft sync settings](../README.md#draft-sync).
 
+## Review and transform text
+
+Check `dashtext capture --help` and `dashtext filter --help` on the installed build. When a person wants to review the result, pipe it to `dashtext capture --stdin` or use `dashtext capture --files notes.md`. Review accepts 1 MiB. A successful handoff does not confirm a save. Use `new --verbatim` when you need an immediate save and draft ID.
+
+```sh
+dashtext get "$id" | dashtext filter unique-lines | dashtext filter sort-lines
+```
+
+Filters take up to 8 MiB of UTF-8 on stdin and write only the result to stdout. They never open the library. `unique-lines` keeps the first exact match and `sort-lines` sorts case-sensitively within each group separated by blank lines. `toggle-tasks` flips Markdown checkboxes outside fenced code. Use a shell with pipeline failure handling when chaining commands that save results.
+
 ## Install the skill
 
 Run one command for the skills directory your agent reads.

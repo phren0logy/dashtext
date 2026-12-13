@@ -195,6 +195,43 @@ impl CaptureWindow {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
+    /// An external command must not silently change a capture in progress.
+    pub(crate) fn review(&self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.input.read(cx).value().is_empty()
+            && self.tags.read(cx).value().is_empty()
+            && !self.flagged
+            && !window.has_active_dialog(cx)
+        {
+            self.append(&text, window, cx);
+            return;
+        }
+
+        let owner = cx.weak_entity();
+        let preview = text
+            .trim()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(60)
+            .collect::<String>();
+        let text = std::rc::Rc::new(text);
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let text = std::rc::Rc::clone(&text);
+            dialog
+                .title(tr("Append to unfinished capture?"))
+                .description(preview.clone())
+                .ok_text(format!("{}  ↵", tr("Append")))
+                .cancel_text(format!("{}  Esc", tr("Cancel")))
+                .show_cancel(true)
+                .on_ok(move |_, w, c| {
+                    _ = owner.update(c, |this, c| this.append(&text, w, c));
+                    true
+                })
+        });
+    }
+
     fn load_heddly(&mut self, cx: &mut Context<Self>) {
         if self.system_tags.as_ref().is_some_and(|s| s.legacy) {
             return;

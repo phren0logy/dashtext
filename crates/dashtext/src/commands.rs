@@ -13,9 +13,6 @@ pub const CAPTURE_CONTEXT: &str = "CaptureWindow";
 /// Key context of the draft editor inside the drafts window.
 pub const EDITOR_CONTEXT: &str = "DraftEditor";
 
-#[cfg(any(target_os = "macos", test))]
-gpui_kit::actions!(dashtext, [CaptureClipboard]);
-
 gpui_kit::actions!(
     dashtext,
     [
@@ -40,6 +37,8 @@ gpui_kit::actions!(
         CloseWindow,
         /// Open the quick capture window.
         QuickCapture,
+        CaptureClipboard,
+        CopySelectionOrDraft,
         /// Start a new draft in the drafts window.
         NewDraft,
         SaveDraft,

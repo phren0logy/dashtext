@@ -1,13 +1,30 @@
 # Send to Dashtext
 
-In your Linux file manager, select one or more local UTF-8 text or Markdown files and choose **Open With → Send to Dashtext**. Each file becomes a separate draft, including trailing spaces and newlines. Source files remain unchanged. The desktop entry is hidden from the normal app launcher. If `notify-send` is installed, it reports how many drafts were saved.
+## Review before saving
+
+Use `dashtext capture --stdin` for a pipe or `dashtext capture --files one.md two.txt` for files. Up to 16 regular .txt, .md or .markdown files open together in order, separated by a blank line. Input must be nonblank UTF-8 without NUL bytes, up to 1 MiB including separators. If a capture is unfinished, Enter appends and Esc declines the incoming text. Save with Ctrl+Enter or Command+Enter on Mac.
+
+A running instance acknowledges delivery before you decide what to save. A new process can stay open with the app. Keep your source until you confirm the result. Unfinished captures can be stored locally for recovery. Saved drafts follow your sync settings. Clipboard managers may keep copied text.
+
+## macOS
+
+Use [Services](mac/README.md) to send selected text to the Inbox or review it in Quick Capture.
+
+## Windows
+
+From the portable app folder, run `.\Install-SendTo.ps1` in PowerShell. In Explorer, select text files, then **Show more options → Send to → Review in Dashtext**. Run `.\Install-SendTo.ps1 -Remove` before moving or deleting the app. The script leaves unrelated shortcuts alone.
+
+## Linux
+
+Choose **Open With → Review in Dashtext** or run `dashtext-share --review -- notes.md`. For a Wayland selection, try `wl-paste --primary --no-newline | dashtext capture --stdin`.
+
+For immediate capture, in your Linux file manager, select one or more local UTF-8 text or Markdown files and choose **Open With → Send to Dashtext**. Each file becomes a separate draft, including trailing spaces and newlines. Source files remain unchanged. The desktop entry is hidden from the normal app launcher. If `notify-send` is installed, it reports how many drafts were saved.
 
 The Arch package installs the desktop entry and `dashtext-share`. To try it from a checkout with a matching `dashtext` on your PATH, run these commands from the repository root. Make sure `~/.local/bin` is on the desktop session's PATH.
 
 ```sh
 install -Dm755 resources/share/dashtext-share ~/.local/bin/dashtext-share
-install -Dm644 resources/share/app.dashtext.Dashtext.Share.desktop \
-  "${XDG_DATA_HOME:-$HOME/.local/share}/applications/app.dashtext.Dashtext.Share.desktop"
+install -Dm644 -t "${XDG_DATA_HOME:-$HOME/.local/share}/applications" resources/share/*.desktop
 update-desktop-database "${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ```
 

@@ -95,6 +95,18 @@ pub fn init(cx: &mut App) {
     });
     // Native menu commands can target the window currently dispatching them.
     cx.on_action(|_: &commands::QuickCapture, cx| cx.defer(open_capture));
+    cx.on_action(|_: &commands::CaptureClipboard, cx| {
+        cx.defer(|cx| {
+            open_capture(cx);
+            if let Some((handle, view)) = cx.global::<Windows>().capture.clone() {
+                _ = cx.update_window(handle.into(), |_, window, cx| {
+                    if !window.has_active_dialog(cx) {
+                        _ = view.update(cx, |capture, cx| capture.append_clipboard(window, cx));
+                    }
+                });
+            }
+        });
+    });
     #[cfg(target_os = "macos")]
     init_mac(cx);
 
@@ -118,18 +130,6 @@ pub fn init(cx: &mut App) {
 
 #[cfg(any(target_os = "macos", test))]
 fn init_mac(cx: &mut App) {
-    cx.on_action(|_: &commands::CaptureClipboard, cx| {
-        cx.defer(|cx| {
-            open_capture(cx);
-            if let Some((handle, view)) = cx.global::<Windows>().capture.clone() {
-                _ = cx.update_window(handle.into(), |_, window, cx| {
-                    if !window.has_active_dialog(cx) {
-                        _ = view.update(cx, |capture, cx| capture.append_clipboard(window, cx));
-                    }
-                });
-            }
-        });
-    });
     // A focused drafts window handles Search itself. The Dock and View
     // menus also need a handler while that window is closed.
     cx.on_action(|_: &commands::FocusSearch, cx| {
@@ -182,6 +182,14 @@ pub fn handle(request: Request, cx: &mut App) {
         }
         Request::Inbox => open_drafts(Some(Scope::Inbox), cx),
         Request::Capture => open_capture(cx),
+        Request::Review(text) => {
+            open_capture(cx);
+            if let Some((handle, view)) = cx.global::<Windows>().capture.clone() {
+                _ = cx.update_window(handle.into(), |_, w, c| {
+                    _ = view.update(c, |capture, c| capture.review(text, w, c));
+                });
+            }
+        }
         Request::Scratchpad => open_scratchpad(cx),
         Request::Reload => Library::global(cx).update(cx, Library::external_reload),
     }
@@ -413,12 +421,10 @@ mod tests {
     use crate::test_support;
 
     #[gpui_kit::test]
-    fn mac_clipboard_capture_preserves_unfinished_text_until_save(cx: &mut TestAppContext) {
+    fn clipboard_capture_preserves_unfinished_text_until_save(cx: &mut TestAppContext) {
         let _library = test_support::init(cx, &[]);
         cx.update(|cx| {
             super::init(cx);
-            #[cfg(not(target_os = "macos"))]
-            super::init_mac(cx);
             cx.dispatch_action(&crate::commands::QuickCapture);
         });
         cx.run_until_parked();
@@ -528,6 +534,40 @@ mod tests {
         .expect("still open");
         cx.run_until_parked();
         assert_eq!(test_support::contents(cx, Scope::Inbox), ["pending"]);
+    }
+
+    #[gpui_kit::test]
+    fn reviewed_text_requires_confirmation_before_appending(cx: &mut TestAppContext) {
+        use gpui_kit::component::WindowExt as _;
+        let _library = test_support::init(cx, &[]);
+        let handle = cx.update(|cx| {
+            cx.set_global(Windows::default());
+            super::handle(Request::Review("  First  ".into()), cx);
+            cx.global::<Windows>().capture.as_ref().expect("capture").0
+        });
+        cx.run_until_parked();
+        for (text, key) in [("Discard", "escape"), ("café  \nnext  \n", "enter")] {
+            cx.update(|cx| super::handle(Request::Review(text.into()), cx));
+            cx.run_until_parked();
+            assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+            cx.update_window(handle.into(), |_, w, c| {
+                assert!(w.has_active_dialog(c));
+                w.press(key, c);
+            })
+            .expect("review");
+            cx.run_until_parked();
+            assert!(test_support::contents(cx, Scope::Inbox).is_empty());
+        }
+        cx.update_window(handle.into(), |_, w, c| {
+            assert!(!w.has_active_dialog(c));
+            w.press("secondary-enter", c);
+        })
+        .expect("save");
+        cx.run_until_parked();
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["  First  \n\ncafé  \nnext  \n"]
+        );
     }
 
     #[gpui_kit::test]

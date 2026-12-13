@@ -104,6 +104,11 @@ fn discover(dir: &Path, mut warn: impl FnMut(String)) -> anyhow::Result<Vec<Scri
     Ok(scripts)
 }
 
+// Like the other built-ins, these reserve hidden names that discovery ignores.
+// They run through GPUI, never through an external clipboard utility.
+const CAPTURE_CLIPBOARD: &str = ".builtin-capture-clipboard";
+const COPY_SELECTION: &str = ".builtin-copy-selection";
+
 fn all_scripts(dir: &Path, warn: impl FnMut(String)) -> anyhow::Result<Vec<Script>> {
     let mut scripts = discover(dir, warn)?;
     for (id, action) in automation::Action::builtins() {
@@ -114,12 +119,27 @@ fn all_scripts(dir: &Path, warn: impl FnMut(String)) -> anyhow::Result<Vec<Scrip
         });
     }
     scripts.sort_by(|a, b| a.name.cmp(&b.name));
+    // Keep the existing default action in first place.
+    for (key, label) in [
+        (CAPTURE_CLIPBOARD, tr("Capture from Clipboard…")),
+        (COPY_SELECTION, tr("Copy Selection or Draft")),
+    ] {
+        scripts.push(Script {
+            name: label.to_owned(),
+            path: dir.join(key),
+            action: None,
+        });
+    }
     Ok(scripts)
 }
 
 fn matches_query(script: &Script, query: &str) -> bool {
     if let Some(group) = query.strip_prefix('@') {
         let (group, name) = group.split_once('/').unwrap_or((group, ""));
+        if matches!(favorites::key(script), CAPTURE_CLIPBOARD | COPY_SELECTION) {
+            return "clipboard".starts_with(group.trim())
+                && script.name.to_lowercase().contains(name.trim());
+        }
         return script.action.as_ref().is_some_and(|a| {
             a.group.to_lowercase().starts_with(group.trim())
                 && a.name.to_lowercase().contains(name.trim())
@@ -470,6 +490,17 @@ fn start(
     window: &mut Window,
     cx: &mut App,
 ) {
+    match favorites::key(&script) {
+        CAPTURE_CLIPBOARD => {
+            return window.dispatch_action(Box::new(crate::commands::CaptureClipboard), cx);
+        }
+        COPY_SELECTION => {
+            let text = super::navigation::copy_source(snapshot.draft.content(), snapshot.selection);
+            super::navigation::copy_text(text, window, cx);
+            return;
+        }
+        _ => {}
+    }
     let filename = script
         .path
         .file_name()
@@ -620,6 +651,60 @@ mod tests {
         assert_eq!(query("@text"), 3);
         assert_eq!(query("@drafts/prepend"), 1);
         assert_eq!(query("@append"), 0);
+        assert_eq!(query("@clipboard"), 2);
+    }
+
+    #[gpui_kit::test]
+    fn clipboard_picker_previews_before_copy_and_opens_capture(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+
+        use crate::test_support;
+
+        let dir = test_support::init(cx, &["Hello β"]);
+        cx.update(crate::app::init);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        let open = |cx: &mut gpui_kit::TestAppContext| {
+            cx.update_window(window.into(), |_, w, c| {
+                drafts.update(c, |drafts, c| {
+                    open_picker(
+                        all_scripts(dir.path(), |_| {}).expect("script list"),
+                        Preferences::default(),
+                        snapshot(drafts, w, c).expect("snapshot"),
+                        c.weak_entity(),
+                        w,
+                        c,
+                    );
+                });
+            })
+            .expect("open");
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, w, c| w.input("@clipboard", c))
+                .expect("filter");
+            cx.run_until_parked();
+        };
+        let press = |cx: &mut gpui_kit::TestAppContext, key: &str| {
+            cx.update_window(window.into(), |_, w, c| w.press(key, c))
+                .expect("key");
+            cx.run_until_parked();
+        };
+        cx.update(|c| c.write_to_clipboard(gpui_kit::ClipboardItem::new_string("old".into())));
+        open(cx);
+        press(cx, "down");
+        press(cx, "secondary-enter");
+        let read = |cx: &mut gpui_kit::TestAppContext| {
+            cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()))
+        };
+        assert_eq!(read(cx).as_deref(), Some("old"));
+        press(cx, "enter");
+        assert_eq!(read(cx).as_deref(), Some("Hello β"));
+        open(cx);
+        press(cx, "enter");
+        assert_eq!(cx.update(|c| c.windows().len()), 2);
+        assert_eq!(
+            test_support::contents(cx, dashtext_core::Scope::Inbox),
+            ["Hello β"]
+        );
     }
 
     #[gpui_kit::test]
