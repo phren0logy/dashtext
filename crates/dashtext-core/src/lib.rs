@@ -31,6 +31,8 @@ pub use store::ScopeCounts;
 pub use store::Store;
 pub use store::StoreError;
 pub use store::Submission;
+pub use store::SyncDraft;
+pub use store::SyncState;
 pub use store::parse_tags;
 pub use transfer::ImportDraft;
 pub use transfer::export_markdown;

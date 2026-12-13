@@ -18,6 +18,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Try automatic Tailscale sync in an isolated Linux preview library. Review conflicting Trash moves from the keyboard.
+
 - Navigate Markdown table cells with Tab and Shift+Tab.
 - Press G for local tags or O for Omatags while processing the Inbox.
 - Clarify which app controls sharing excerpts with a suggestion provider.

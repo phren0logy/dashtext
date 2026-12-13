@@ -349,8 +349,20 @@ Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
 - Flathub distribution
 - Signed browser extension distribution
-- **0.9 draft sync** — plan to sync automatically between Dashtext devices on the same tailnet. Tailscale handles device trust and encrypted connections. Turn sync off or exclude individual devices. Automerge merges offline edits. Omatags uses the same transport with separate data and settings. [The pilot](tools/sync-pilot/README.md) uses synthetic drafts only. The desktop app does not sync yet.
+- **0.9 draft sync** — [test the Linux desktop preview](#draft-sync-preview) before we enable sync for regular libraries.
 - Mobile apps later
+
+## Draft sync preview
+
+On two Linux machines running the preview build, launch `DASHTEXT_SYNC_PREVIEW=1 dashtext inbox`. Each opens a separate, initially empty library. Use test drafts only. Ordinary launches still use your regular library and never start sync.
+
+Leave both apps open. Sync starts automatically for eligible devices running this preview on the same tailnet. Tailscale handles device trust and encryption. There is no extra login or pairing code. Use a personal tailnet where you trust every participating device.
+
+In **Settings → Draft sync…**, turn sync off, exclude a device, refresh the last sync time or review a conflict. Exclusion stops direct exchange. Other devices can still relay copies. A tailnet change pauses sync.
+
+Text, local tags, flags, Archive and Trash sync. The active Scratchpad, unsaved captures, Omatags bindings, settings and local revision lists stay on each device. Synced documents include Automerge edit history. When a draft is edited and trashed offline, both choices keep the edited text. Permanent deletion of synced drafts is blocked in this preview.
+
+See the [limits and two-machine tests](tools/sync-pilot/README.md).
 
 ## Contributing
 

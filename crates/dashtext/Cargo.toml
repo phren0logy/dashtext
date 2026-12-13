@@ -34,6 +34,8 @@ base64 = "0.22"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 notify.workspace = true
+automerge = "=0.12.0"
+tailnet-sync = { path = "../../tools/tailnet-sync" }
 ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "global_shortcuts"] }
 futures-lite = "2"
 

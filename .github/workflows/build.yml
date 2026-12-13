@@ -92,6 +92,7 @@ jobs:
           dist="dashtext-${VERSION}-linux-x86_64"
           mkdir -p "dist/${dist}"
           cp target/release/dashtext README.md LICENSE "dist/${dist}/"
+          cp tools/tailnet-sync/LICENSE "dist/${dist}/tailnet-sync.LICENSE"
           cp resources/linux/app.dashtext.Dashtext.desktop "dist/${dist}/"
           cp resources/linux/app.dashtext.Dashtext.svg "dist/${dist}/"
           cp -R resources "dist/${dist}/"

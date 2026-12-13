@@ -23,6 +23,8 @@ mod preferences;
 #[cfg(target_os = "linux")]
 mod shortcuts;
 mod snapshots;
+#[cfg(target_os = "linux")]
+mod sync;
 mod tag_completion;
 #[cfg(test)]
 mod test_support;
@@ -88,6 +90,10 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
         )
     })?;
 
+    #[cfg(target_os = "linux")]
+    if sync::available() {
+        store.sync_init()?;
+    }
     let snapshot_paths = paths.clone();
     let application = gpui_kit::application().with_assets(AppAssets);
     #[cfg(target_os = "macos")]
@@ -103,6 +109,10 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
         i18n::init(cx);
         theme::init(cx);
         app::init(cx);
+        #[cfg(target_os = "linux")]
+        if sync::available() {
+            sync::start(library_path, cx);
+        }
 
         // Remove the socket on the way out so the next launch starts cleanly.
         let mut socket = Some(socket);

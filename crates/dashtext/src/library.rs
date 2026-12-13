@@ -60,6 +60,10 @@ impl Library {
                 store,
                 counts: OnceCell::new(),
             };
+            #[cfg(target_os = "linux")]
+            if crate::sync::available() {
+                return library;
+            }
             library.purge_old_trash(cx);
             // The app may run for weeks; keep emptying the trash while it does.
             cx.spawn(async move |this, cx| {
@@ -458,6 +462,23 @@ impl Library {
         self.counts.take();
         cx.emit(LibraryEvent::Reloaded);
         cx.notify();
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn apply_sync(
+        &mut self,
+        edit: &crate::sync::Edit,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        edit.apply(&mut self.store)?;
+        if edit.visible() {
+            self.reload(cx);
+        }
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn sync_reader(&self) -> &Store {
+        &self.store
     }
 
     fn changed(&mut self, event: LibraryEvent, cx: &mut Context<Self>) {

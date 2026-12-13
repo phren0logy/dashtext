@@ -42,7 +42,7 @@ def upgrade(package, scratchpad):
         subprocess.run(["bsdtar", "-xf", package, "-C", temp, "usr/bin/dashtext",
                         "usr/bin/dashtext-share", "usr/share/applications", "usr/share/icons",
                         "usr/share/dashtext/actions", "usr/share/dashtext/browser",
-                        "usr/share/dashtext/omarchy"], check=True)
+                        "usr/share/dashtext/omarchy", "usr/share/licenses/dashtext-omarchy"], check=True)
         root = Path(temp) / "usr"
         new = root / "bin/dashtext"
         subprocess.run([new, "--version"], check=True)

@@ -1,11 +1,7 @@
 //! One fixed synthetic document. No input path to any existing Dashtext library.
 use std::env;
-use std::fs::File;
-use std::fs::{
-    self,
-};
+use std::fs;
 use std::io::Write;
-use std::net::TcpListener;
 use std::path::Path;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -29,16 +25,7 @@ const APP: &str = "dashtext-pilot/1";
 const PORT: u16 = 49372;
 
 fn update(dir: &Path, f: impl FnOnce(&mut Policy) -> Result<()>) -> Result<()> {
-    let lock = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("policy.lock"))?;
-    lock.lock()?;
-    let path = dir.join("policy.json");
-    let mut p = Policy::load(&path)?;
-    f(&mut p)?;
-    p.save(&path)
+    Policy::update(&dir.join("policy.json"), f)
 }
 
 // Both peers start at one common change and independently edit opposite ends.
@@ -170,7 +157,7 @@ fn main() -> Result<()> {
     let net = discover()?;
     update(dir, |p| p.pin(&net.tailnet))?;
     if cmd == "listen" {
-        let listener = TcpListener::bind((net.me.ip, PORT))?;
+        let listener = tailnet_sync::listen(&net, PORT)?;
         println!("Waiting for one synthetic exchange.");
         let session = Session::accept(listener.accept()?.0, &net, APP, &path)?;
         exchange(dir, session, true, false)

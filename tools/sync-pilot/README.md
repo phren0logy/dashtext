@@ -4,9 +4,30 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 ## Shared dependency
 
-`../tailnet-sync` is an exact source snapshot of the independent `tailnet-sync` repository at `c7574af918e0a1d6b22580ab1a395da4b47d06eb`. Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Omatags keep separate namespaces, policy files, journals and merge rules.
+`../tailnet-sync` is an exact source snapshot of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `2507d7648ff9719cb56316c627451ac271905601`. Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Omatags keep separate namespaces, policy files, journals and merge rules.
 
-## Two-machine check
+## Desktop integration
+
+The Linux desktop preview uses profile `sync-preview` under the normal data and runtime directories. It has its own database, policy and instance socket. Only processes started with `DASHTEXT_SYNC_PREVIEW=1` participate. Both peers need Tailscale IPv4, the Tailscale CLI, GNU timeout and access to TCP 49374 on their Tailscale interfaces. The application never changes the tailnet policy.
+
+The lower stable node ID initiates. Discovery retries after five seconds, then roughly every 30 seconds. The listener stays open during refreshes. On connection both sides compare UUIDs and SHA-256 hashes. They exchange only changed or missing Automerge documents, including their history. This is a document-level transfer, not a per-keystroke delta. Limits are 20,000 drafts, 2 MiB per document and 64 MiB of changed documents per direction. An oversized batch or a reused UUID without common history can prevent a success receipt.
+
+The network worker reads snapshots and sends proposed edits to the UI writer. Each draft and its checkpoint commit together after checking the previous draft and checkpoint. Both sides acknowledge committed exchanges. Lost receipts are safe to retry. Source attribution, workspace settings and active Scratchpad contents are local. Do not restore a real library into this test profile.
+
+To run a disposable two-machine desktop check, run the command below from the project root on each machine. Use `left` on one and `right` on the other. Replace the peer ID with the other device’s stable Tailscale ID. The script restricts discovery to that peer and uses a private headless Sway session.
+
+```sh
+DASHTEXT_TEST_SYNC_SIDE=left DASHTEXT_TEST_SYNC_PEER=PEER_ID \
+  timeout 320 tools/test-wayland target/release-fast/dashtext
+```
+
+### Desktop results, December 13, 2026
+
+Strix and the XPS each created a tagged draft in a private Sway session. The packaged desktop apps discovered each other and received both drafts. With the apps stopped, one machine prepended text and the other appended text to the same draft. Both reopened with the complete merged text, two drafts, a fresh receipt and a clean SQLite integrity check. The test limited discovery to those two machines. It did not exercise a large tailnet.
+
+A separate Strix check with the listener active and no visible peers recorded zero CPU ticks over seven idle seconds after startup. This short sample excludes discovery and transfer costs. GPUI keyboard tests covered opening review, cancellation and a failed local save. The regular profile passed the standalone Wayland suite and 96 theme and scale checks.
+
+## Standalone two-machine check
 
 The separate command below uses the local Tailscale daemon, GNU timeout and TCP 49372 on the Tailscale IPv4 address. Each side checks the current network map, exact local DNS suffix, sharing flags and socket identity. The local tailnet ID is pinned on first use. No app pairing or extra keys are needed.
 
@@ -61,4 +82,4 @@ A writer exiting before commit left no partial journal, history or draft after r
 
 ## Production boundary
 
-The desktop app has no sync listener. The shared transport, full-schema transaction and terminal review are separate experiments. Production still needs automatic scheduling, library reconciliation on first contact, bounded history, peer progress, integration with the core writer and desktop conflict review. Test actors and document IDs are synthetic. The existing library schema is unchanged.
+The regular profile has no sync listener. The standalone experiments remain reproducible without enabling the desktop profile. Production use still needs a retention and permanent deletion protocol, bounded history, recovery for unrelated copies of the same UUID, and larger cross-device trials. The preview adds a checkpoint table and deletion guards only in its isolated database.

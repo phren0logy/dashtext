@@ -254,6 +254,7 @@ class Release(unittest.TestCase):
 
         # Read in archive order without extracting the dependency tree.
         required = {ROOT / "Cargo.toml", ROOT / "Cargo.lock", METAINFO, MANIFEST}
+        required.update(ROOT / "tools/tailnet-sync" / name for name in ("Cargo.toml", "src/lib.rs", "LICENSE"))
         files = {"source/" + str(path.relative_to(ROOT)): path for path in required}
         config = "source/.cargo/config.toml"
         found_config = found_vendor = False

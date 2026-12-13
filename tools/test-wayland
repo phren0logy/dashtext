@@ -24,6 +24,7 @@ trap 'exit 130' INT TERM
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
 export HOME=$sandbox XDG_RUNTIME_DIR=$sandbox/run XDG_DATA_HOME=$sandbox/data
 export XDG_CONFIG_HOME=$sandbox/config XDG_STATE_HOME=$sandbox/state XDG_CACHE_HOME=$sandbox/cache
+unset DASHTEXT_SYNC_PREVIEW
 export DASHTEXT_ALLOW_EMULATED_GPU=1
 mkdir "$XDG_RUNTIME_DIR"
 db=$XDG_DATA_HOME/dashtext/library.db
@@ -71,6 +72,77 @@ launch() {
     echo "Drafts window did not appear" >&2
     exit 1
 }
+
+# Optional real peer run. Only a disposable profile and a single nominated
+# Tailscale peer are visible. Do not pass variables through to ordinary tests.
+if [[ -n ${DASHTEXT_TEST_SYNC_PEER:-} ]]; then
+    : "${DASHTEXT_TEST_SYNC_SIDE:?Use left or right on opposite machines}"
+    case "$DASHTEXT_TEST_SYNC_SIDE" in
+        left|right) ;;
+        *) exit 2 ;;
+    esac
+    export DASHTEXT_SYNC_PREVIEW=1
+    export REAL_TS
+    REAL_TS=$(command -v tailscale)
+    cat >"$sandbox/tailscale" <<'PY'
+#!/usr/bin/env python3
+import json, os, subprocess, sys
+command = [os.environ["REAL_TS"], *sys.argv[1:]]
+if sys.argv[1:] != ["status", "--json"]:
+    os.execv(command[0], command)
+status = json.loads(subprocess.check_output(command))
+status["Peer"] = {k:v for k,v in status["Peer"].items()
+                  if v.get("ID") == os.environ["DASHTEXT_TEST_SYNC_PEER"]}
+if len(status["Peer"]) != 1:
+    sys.exit("Expected one test peer")
+print(json.dumps(status))
+PY
+    chmod +x "$sandbox/tailscale"
+    export PATH="$sandbox:$PATH"
+    tailscale status --json >/dev/null
+    db=$XDG_DATA_HOME/dashtext/sync-preview/library.db
+    "$bin" new --tags pilot "Sample $DASHTEXT_TEST_SYNC_SIDE" >/dev/null
+    [[ -f $db && ! -f $XDG_DATA_HOME/dashtext/library.db ]]
+    since=0
+    wait_sync() {
+        for ((i=0;i<140;i++)); do
+            kill -0 "$app"
+            if [[ $(sql "$1") == 1 ]] && python3 - "$db" "$since" <<'PY'
+import json,os,sys,pathlib
+path = pathlib.Path(sys.argv[1]).with_name("sync.json")
+sys.exit(not path.exists() or json.loads(path.read_text())["last_sync"].get(os.environ["DASHTEXT_TEST_SYNC_PEER"], 0) <= int(sys.argv[2]))
+PY
+            then return; fi
+            sleep 1
+        done
+        echo "Timed out waiting for automatic exchange" >&2
+        exit 1
+    }
+    launch
+    wait_sync "SELECT count(*)=2 FROM draft_sync"
+    expect "SELECT count(*) FROM draft_tags WHERE tag='pilot'" 2
+    echo "Both drafts and tags received."
+    press -M ctrl -k q -m ctrl
+    wait "$app"
+    unset app
+    id=$(sql "SELECT id FROM drafts WHERE content='Sample left'")
+    if [[ $DASHTEXT_TEST_SYNC_SIDE == left ]]; then
+        "$bin" append "$id" --prepend Before
+    else
+        "$bin" append "$id" After
+    fi
+    since=$(date +%s)
+    sleep 2
+    launch
+    wait_sync "SELECT count(*) FROM draft_sync WHERE content LIKE 'Before%Sample left%After'"
+    expect "SELECT count(*) FROM drafts" 2
+    expect "PRAGMA integrity_check" ok
+    echo "Offline edits merged after desktop restart."
+    press -M ctrl -k q -m ctrl
+    wait "$app"
+    unset app
+    exit
+fi
 
 if [[ -n ${DASHTEXT_SCREENSHOTS:-} ]]; then
     out=$(realpath -e "$DASHTEXT_SCREENSHOTS")

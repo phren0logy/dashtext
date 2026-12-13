@@ -10,6 +10,8 @@ mod processing;
 mod recovery;
 mod related;
 pub(crate) mod scratchpad;
+#[cfg(target_os = "linux")]
+mod sync;
 pub(crate) mod system_tags;
 mod tools;
 mod transfer;

@@ -51,6 +51,15 @@ impl Paths {
         } else {
             runtime_dir
         };
+        #[cfg(target_os = "linux")]
+        let (data_dir, runtime_dir) = if crate::sync::available() {
+            (
+                data_dir.join("sync-preview"),
+                runtime_dir.join("sync-preview"),
+            )
+        } else {
+            (data_dir, runtime_dir)
+        };
         Ok(Self {
             data_dir,
             runtime_dir,

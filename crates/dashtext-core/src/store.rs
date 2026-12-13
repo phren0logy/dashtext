@@ -4,6 +4,7 @@ mod import;
 mod ingestion;
 mod organize;
 mod scratchpad;
+mod sync;
 use std::path::Path;
 use std::time::Duration;
 use std::time::Instant;
@@ -22,6 +23,8 @@ use rusqlite::OptionalExtension as _;
 use rusqlite::Row;
 use rusqlite::TransactionBehavior;
 use rusqlite::params;
+pub use sync::SyncDraft;
+pub use sync::SyncState;
 
 use crate::draft::Draft;
 use crate::draft::DraftId;
@@ -45,6 +48,8 @@ pub enum StoreError {
     Sqlite(#[from] rusqlite::Error),
     #[error("draft {0} does not exist")]
     DraftNotFound(DraftId),
+    #[error("draft {0} changed during sync. Reload it and retry.")]
+    SyncConflict(DraftId),
     #[error("draft {0} has different content in the library. No files were imported.")]
     ImportConflict(DraftId),
     #[error(
