@@ -4,7 +4,7 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 ## Shared dependency
 
-`../tailnet-sync` is a source snapshot (excluding upstream CI) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `c8f242b65af1d0bcd200540995bc095fa85f207c`. Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Omatags keep separate namespaces, policy files, journals and merge rules.
+`../tailnet-sync` is a source snapshot (excluding upstream CI) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `c8f242b65af1d0bcd200540995bc095fa85f207c` (v0.1.0). Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Omatags keep separate namespaces, policy files, journals and merge rules.
 
 ## Desktop integration
 
@@ -14,7 +14,7 @@ The lower stable node ID initiates. Discovery retries after five seconds, then r
 
 The network worker reads snapshots and sends proposed edits to the UI writer. Each draft and its checkpoint commit together after checking the previous draft and checkpoint. Both sides acknowledge committed exchanges. Lost receipts are safe to retry. Source attribution, workspace settings and active Scratchpad contents are local.
 
-To run a disposable two-machine desktop check, run the command below from the project root on each machine. Use `left` on one and `right` on the other. Replace the peer ID with the other device’s stable Tailscale ID. The script restricts discovery to that peer and uses a private headless Sway session.
+To run a disposable two-machine desktop check, run the command below from the project root on each machine. Use `left` on one and `right` on the other. Replace the peer ID with the other device’s stable Tailscale ID. The script restricts discovery to that peer and uses a private headless Sway session. Each side starts with 513 drafts, forcing at least two rounds in both directions. Both sides must receive all 1,026 drafts and record a fresh receipt after restarting.
 
 ```sh
 DASHTEXT_TEST_SYNC_SIDE=left DASHTEXT_TEST_SYNC_PEER=PEER_ID \
@@ -23,11 +23,21 @@ DASHTEXT_TEST_SYNC_SIDE=left DASHTEXT_TEST_SYNC_PEER=PEER_ID \
 
 ### Desktop results, December 13, 2026
 
-Strix and the XPS each created a tagged draft in a private Sway session. The packaged desktop apps discovered each other and received both drafts. With the apps stopped, one machine prepended text and the other appended text to the same draft. Both reopened with the complete merged text, two drafts, a fresh receipt and a clean SQLite integrity check. In the regular-library run, one machine also purged the second draft while the other edited it offline. Both retained exactly one tagged recovery copy in the Inbox and retired the old ID. Both sides passed again with the same-owner checks in `c8f242b`. The test limited discovery to those two machines. It did not exercise a large tailnet.
+Strix and the XPS exchanged 1,026 synthetic drafts and both test tags over Tailscale. Each device started with 513 drafts. After restarting, independent edits merged and a draft purged while the other device edited it returned as one tagged Inbox copy under a new ID. Both libraries passed SQLite integrity checks. Discovery was restricted to those two machines.
+
+Three additional tests use separate SQLite libraries with the production worker. They cover offline edits, a failed commit, restart, repeated delivery, deletion relayed by a third peer and interruption between saving a recovery copy and updating the original. These tests simulate delivery without network sockets.
 
 A separate optimized, in-memory test seeded 100,000 synthetic Automerge drafts in 5.28 s. Transferring 42 additions took 43 ms and replay took 29 ms with no documents resent. Each peer sends an 8 KiB summary to identify changed buckets before sending manifests. These timings exclude SQLite, Tailscale and the UI. The three-peer test also used in-memory transport.
 
 A separate Strix check with the listener active and no visible peers recorded zero CPU ticks over seven idle seconds after startup. This short sample excludes discovery and transfer costs. GPUI keyboard tests covered opening review, cancellation and a failed local save. The regular profile passed the standalone Wayland suite and 96 theme and scale checks.
+
+### XPS capture measurements, December 13, 2026
+
+Use `DASHTEXT_BENCH_SYNC=1 just benchmark-desktop` with Tailscale running and TCP 49374 free. The harness filters out all peers. This includes local discovery and the Python filter, without measuring transfers.
+
+An initial comparison on the XPS showed slower cold focus with discovery enabled (185.6 ms vs 118.3 ms pooled median). We then compared immediate discovery with a 400 ms delay using the same filter in both builds. In run order, cold focus medians were 190.0 ms immediate, 260.0 ms delayed, 134.3 ms delayed and 107.1 ms immediate. Each run included five cold and fifteen resident launches. All 80 first keys arrived. Proportional memory ranged from 131.5 to 132.5 MiB and idle CPU stayed below measurement resolution over five seconds. We kept immediate discovery because the delay showed no reliable advantage. Sway ran headless with Vulkan surface warnings, and other workloads varied.
+
+The separate Strix CLI comparison alternated the candidate with the previous build (`5ac2a81`) at 10,000 and 100,000 synthetic drafts. At 100,000 drafts, median capture was 4.39 ms, Recent 4.30 ms, the counter 8.06 ms and listing all drafts 269.26 ms. No operation crossed both regression thresholds (30% and 5 ms). Concurrent writes, interrupted writes and recovery passed. The CLI measurements exclude desktop sync and other workloads were active.
 
 ## Standalone two-machine check
 

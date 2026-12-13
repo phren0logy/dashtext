@@ -25,7 +25,7 @@ Run `tools/package-flatpak --prepare-flathub` with Python 3.11 or later and GNU 
 
 Run `just test-release` with Python 3.11 or later, AppStream (`appstreamcli`) and desktop-file-utils. It checks the sandbox permissions, frozen build, installed app IDs, desktop entry, release metadata and screenshot dimensions offline. It also checks the unsigned browser packages.
 
-After preparing the archive, run `DASHTEXT_FLATHUB_DIR=target/flatpak just test-release`. This compares the generated manifest, release URL and SHA-256 against the local archive and checks the packaged Cargo manifest, lockfile, vendor configuration and Flatpak metadata against the checkout. No runtime or SDK is needed for these checks. A full sandbox build still requires flatpak-builder.
+After preparing the archive, run `DASHTEXT_FLATHUB_DIR=target/flatpak just test-release`. This checks the generated manifest, release URL, SHA-256 and vendor configuration. It compares the packaged Dashtext and tailnet-sync sources, licenses, Cargo manifests, lockfiles and Flatpak metadata with the checkout. No runtime or SDK is needed for these checks. A full sandbox build still requires flatpak-builder.
 
 ## Verify the published release
 
@@ -39,6 +39,7 @@ DASHTEXT_RELEASE_DIR="$release" DASHTEXT_FLATHUB_DIR="$release" just test-releas
 The public check compares the GitHub asset list with every top-level file in the local directory. It verifies the local `SHA256SUMS` and hashes every download, including the checksum file. Use the original trusted build output. This checks consistency with that build and does not establish publisher identity.
 
 Before submitting to Flathub, build the downloaded JSON manifest with flatpak-builder against the published source URL, lint the manifest and resulting repository, and test a bundle from that build as described below.
+For the repository lint check, build with `--compose-url-policy=full --mirror-screenshots-url=https://dl.flathub.org/media`. This gives the generated AppStream metadata the absolute screenshot URLs expected by Flathub.
 
 ## Test an installed bundle
 

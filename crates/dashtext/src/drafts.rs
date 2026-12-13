@@ -478,6 +478,10 @@ impl DraftsWindow {
     }
 
     fn toggle_flag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Unflagging can remove the open row and advance to another draft.
+        if !self.save_pending(cx) {
+            return;
+        }
         // Trashed drafts are readonly; restore one to change it.
         let Some(draft) = self
             .current_draft(cx)
@@ -1813,6 +1817,29 @@ mod tests {
 
         type_keys(cx, window, &["secondary-shift-backspace"]);
         assert_eq!(test_support::contents(cx, Scope::Inbox), ["Keep me"]);
+    }
+
+    #[gpui_kit::test]
+    fn failed_edit_keeps_flagged_draft_selected_until_unflag_retry(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &["Original"]);
+        let (window, drafts) = open_drafts(cx);
+        type_keys(cx, window, &["secondary-shift-l", "secondary-2"]);
+        let db = rusqlite::Connection::open(dir.path().join("library.db")).expect("db");
+        db.execute_batch("CREATE TRIGGER fail BEFORE UPDATE OF content ON drafts BEGIN SELECT RAISE(ABORT,'busy'); END;").expect("trigger");
+
+        type_keys(cx, window, &["text: change", "secondary-shift-l"]);
+        assert_eq!(test_support::contents(cx, Scope::Flagged), ["Original"]);
+        assert_eq!(open_content(cx, &drafts).as_deref(), Some("Original"));
+        assert!(cx.update(|cx| drafts.read(cx).editor.read(cx).error().is_some()));
+
+        db.execute_batch("DROP TRIGGER fail").expect("retry");
+        type_keys(cx, window, &["secondary-shift-l"]);
+        assert!(test_support::contents(cx, Scope::Flagged).is_empty());
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["Original change"]
+        );
+        assert_eq!(open_content(cx, &drafts), None);
     }
 
     #[gpui_kit::test]

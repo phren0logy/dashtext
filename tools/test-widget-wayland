@@ -185,6 +185,9 @@ ShellRoot {
         widget.pendingChanged.connect(check)
         widget.destinationChanged.connect(check)
         widget.clipsChanged.connect(() => { if (widget.clips.length === 1) console.log("history ready") })
+        widget.historyOpenChanged.connect(() => {
+          if (!widget.historyOpen && widget.popupOpen) console.log("back to drafts")
+        })
         widget.draftsChanged.connect(() => { if (widget.drafts.length === 2) console.log("menu ready") })
       }
     }
@@ -194,7 +197,7 @@ QML
 await_line() {
     for ((i=0; i<100; i++)); do
         kill -0 "$app"
-        if grep -Fq "$1" "$sandbox/${2:-widget}.log"; then return; fi
+        if [[ -f "$sandbox/${2:-widget}.log" ]] && grep -Fq "$1" "$sandbox/${2:-widget}.log"; then return; fi
         sleep .1
     done
     echo "Missing widget event: $1" >&2
@@ -272,6 +275,7 @@ if grep -Fq 'omarchy history' "$sandbox/commands.log"; then exit 1; fi
 timeout 8 wtype -s 300 -k Down -k Down -k Down -k Down -k Return -s 150
 await_line "history ready"
 timeout 8 wtype -s 300 -k Return -s 150
+await_line "back to drafts"
 timeout 8 wtype -s 300 -k Down -k Down -k Down -k Down -k Down -k Return -s 150
 await_line "open $id" commands
 echo "Quickshell restore, unlock, idle resume, missed saves, setup recovery, reader cancellation, Inbox, clipboard and keyboard selection passed."

@@ -1,0 +1,213 @@
+//! Exercise the worker's SQLite boundary without a daemon, sockets or a UI.
+//! Each peer has the same separate reader and writer connections as the app.
+use anyhow::Context;
+use dashtext_core::Folder;
+
+use super::*;
+
+struct Peer {
+    reader: Store,
+    writer: Store,
+}
+
+impl Peer {
+    fn open(path: &Path) -> Result<Self> {
+        let writer = Store::open(path)?;
+        writer.sync_init()?;
+        Ok(Self {
+            reader: Store::open(path)?,
+            writer,
+        })
+    }
+
+    fn snapshot(&mut self) -> Result<Docs> {
+        let (docs, pending) = snapshot(&self.reader, |e| e.apply(&mut self.writer))?;
+        ensure!(!pending);
+        Ok(docs)
+    }
+
+    fn deliver(&mut self, docs: &Docs) -> Result<()> {
+        for (&id, bytes) in docs {
+            receive(&self.reader, id, bytes, |e| e.apply(&mut self.writer))?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn offline_edits_survive_interrupted_commit_and_relay() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut a = Peer::open(&dir.path().join("a.db"))?;
+    let path = dir.path().join("b.db");
+    let mut b = Peer::open(&path)?;
+    let mut c = Peer::open(&dir.path().join("c.db"))?;
+    let id = a
+        .writer
+        .create_draft("one\ntwo\nthree", Folder::Inbox, false)?
+        .id();
+    let initial = a.snapshot()?;
+    b.deliver(&initial)?;
+    c.deliver(&initial)?;
+
+    // Advance independent histories without sleeps or wall-clock ordering.
+    for n in 0..32 {
+        a.writer.extend_draft(id, &format!("start {n}"), true)?;
+        b.writer.extend_draft(id, &format!("end {n}"), false)?;
+        a.snapshot()?;
+        b.snapshot()?;
+    }
+    a.writer.set_tags(id, "work")?;
+    b.writer.set_tags(id, "trip")?;
+    c.writer
+        .save_edit(id, "one\ntwo\nthree", "one\n☕\nthree")?;
+    let from_a = a.snapshot()?;
+    let from_c = c.snapshot()?;
+
+    // A local edit lands after the worker reads but before the writer commits.
+    // The stale proposal must fail without touching the previous checkpoint.
+    let prior = b.reader.sync_state(id)?;
+    let interrupted = receive(&b.reader, id, &from_a[&id], |e| {
+        b.writer.set_flagged(id, true)?;
+        e.apply(&mut b.writer)
+    });
+    ensure!(interrupted.is_err() && b.reader.sync_state(id)? == prior);
+    drop(b);
+    let mut b = Peer::open(&path)?;
+    b.deliver(&from_a)?;
+    let history = b.reader.history(id)?;
+    // Lost acknowledgement. Retry after restart before forwarding to C.
+    drop(b);
+    let mut b = Peer::open(&path)?;
+    b.deliver(&from_a)?;
+    ensure!(b.reader.history(id)? == history);
+    let ab = b.snapshot()?;
+    a.deliver(&from_c)?;
+    c.deliver(&ab)?;
+    b.deliver(&a.snapshot()?)?;
+    b.deliver(&c.snapshot()?)?;
+    let agreed = b.snapshot()?;
+    a.deliver(&agreed)?;
+    c.deliver(&agreed)?;
+    let draft = b.reader.sync_draft(id)?.context("merged draft")?;
+    let mut lines: Vec<_> = (0..32).rev().map(|n| format!("start {n}")).collect();
+    lines.extend(["one".into(), "☕".into(), "three".into()]);
+    lines.extend((0..32).map(|n| format!("end {n}")));
+    ensure!(draft.content == lines.join("\n"));
+    ensure!(draft.flagged && draft.tags == ["trip", "work"]);
+    for peer in [&mut a, &mut b, &mut c] {
+        ensure!(peer.reader.sync_draft(id)?.as_ref() == Some(&draft));
+        ensure!(peer.snapshot()? == agreed);
+        for replay in [&initial, &from_a, &from_c, &ab, &agreed] {
+            receive(&peer.reader, id, &replay[&id], |_| {
+                anyhow::bail!("unexpected replay write")
+            })?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn deletion_relay_survives_restart_and_preserves_distinct_offline_edits() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut a = Peer::open(&dir.path().join("a.db"))?;
+    let path = dir.path().join("b.db");
+    let mut b = Peer::open(&path)?;
+    let mut c = Peer::open(&dir.path().join("c.db"))?;
+    let id = a
+        .writer
+        .create_tagged("trip", Folder::Inbox, true, "work")?
+        .id();
+    let initial = a.snapshot()?;
+    b.deliver(&initial)?;
+    c.deliver(&initial)?;
+    a.writer.delete(id)?;
+    let markers = a.reader.sync_tombstones()?;
+    let [(retired, digest)] = markers.as_slice() else {
+        anyhow::bail!("expected one deletion")
+    };
+    ensure!(*retired == id);
+    b.writer.extend_draft(id, "Paris", false)?;
+    c.writer.extend_draft(id, "Tokyo", false)?;
+    let stale = c.snapshot()?;
+    ensure!(b.writer.sync_delete(id, *digest)?);
+    // Disconnect after processing the deletion, before sending the new copy.
+    drop(b);
+    let mut b = Peer::open(&path)?;
+    ensure!(!b.writer.sync_delete(id, *digest)?);
+    ensure!(b.reader.sync_tombstones()? == markers);
+    ensure!(c.writer.sync_delete(id, *digest)?);
+    c.deliver(&b.snapshot()?)?;
+    let agreed = c.snapshot()?;
+    ensure!(agreed.len() == 2);
+    for peer in [&mut a, &mut b, &mut c] {
+        peer.deliver(&agreed)?;
+        ensure!(!peer.writer.sync_delete(id, *digest)?);
+        ensure!(peer.deliver(&stale).is_err());
+        ensure!(peer.reader.sync_draft(id)?.is_none());
+        ensure!(peer.reader.sync_state(id)?.is_none());
+        ensure!(peer.reader.sync_tombstones()? == markers);
+        ensure!(peer.snapshot()? == agreed);
+        let drafts = peer.reader.sync_drafts()?;
+        ensure!(
+            drafts
+                .iter()
+                .all(|d| d.folder == Folder::Inbox && d.flagged && d.tags == ["work"])
+        );
+        let mut texts: Vec<_> = drafts.iter().map(|d| d.content.as_str()).collect();
+        texts.sort_unstable();
+        ensure!(texts == ["trip\nParis", "trip\nTokyo"]);
+    }
+    Ok(())
+}
+
+#[test]
+fn reconnect_after_only_the_recovery_copy_committed() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("c.db");
+    let mut a = Peer::open(&dir.path().join("a.db"))?;
+    let mut b = Peer::open(&dir.path().join("b.db"))?;
+    let mut c = Peer::open(&path)?;
+    let id = a.writer.create_draft("first", Folder::Inbox, false)?.id();
+    let left = a.snapshot()?;
+    // The same UUID was edited independently before the first checkpoint.
+    let mut alternative = a.reader.sync_draft(id)?.context("seed")?;
+    alternative.content = "second".into();
+    let state = merge::merge(Some(&alternative), None, None, None)?;
+    b.writer.sync_apply(None, None, &state)?;
+    let right = b.snapshot()?;
+    a.deliver(&right)?;
+    let reconciled = a.snapshot()?;
+    let (&copy, _) = reconciled
+        .iter()
+        .find(|(key, _)| **key != id)
+        .context("recovery")?;
+    let (original, incoming) = if reconciled[&id] == left[&id] {
+        (&right, &left)
+    } else {
+        (&left, &right)
+    };
+    c.deliver(original)?;
+    let interrupted = receive(&c.reader, id, &incoming[&id], |e| {
+        ensure!(e.next.draft.id == copy, "disconnect before original commit");
+        e.apply(&mut c.writer)
+    });
+    ensure!(interrupted.is_err());
+    drop(c);
+    let mut c = Peer::open(&path)?;
+    let recovered = c.reader.sync_draft(copy)?.context("durable copy")?;
+    ensure!(c.reader.sync_draft(id)?.context("original")?.content == recovered.content);
+    c.writer.extend_draft(copy, "reviewed", false)?;
+    c.deliver(incoming)?;
+    let agreed = c.snapshot()?;
+    ensure!(agreed.len() == 2 && agreed[&id] == reconciled[&id]);
+    for peer in [&mut a, &mut b, &mut c] {
+        peer.deliver(&agreed)?;
+        peer.deliver(original)?;
+        ensure!(peer.snapshot()? == agreed);
+        ensure!(
+            peer.reader.sync_draft(copy)?.context("reviewed")?.content
+                == format!("{}\nreviewed", recovered.content)
+        );
+    }
+    Ok(())
+}

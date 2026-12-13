@@ -59,25 +59,39 @@ fn snapshot(store: &Store, mut apply: impl FnMut(Edit) -> Result<()>) -> Result<
         if pad.as_deref() == Some(&id.to_string()) {
             continue;
         }
-        if let Some(state) = store.sync_state(id)?
-            && state.draft == draft
-        {
-            if state.bytes.len() > merge::MAX_DOCUMENT {
+        // Old Markdown sidecars could specify a nil ID. Never publish it or
+        // silently change the identity of an existing local draft.
+        if id.as_uuid().is_nil() {
+            pending = true;
+            continue;
+        }
+        let previous = store.sync_state(id)?;
+        let previous = match previous {
+            Some(state) if state.bytes.len() > merge::MAX_DOCUMENT => {
                 pending = true;
                 continue;
             }
-            docs.insert(id, state.bytes);
-        } else {
-            let edit = match Edit::build(store, id, None, None) {
-                Err(err) if err.is::<merge::HistoryLimit>() => {
-                    pending = true;
-                    continue;
-                }
-                other => other?,
-            };
-            docs.insert(id, edit.next.bytes.clone());
-            apply(edit)?;
-        }
+            Some(state) if state.draft == draft => {
+                docs.insert(id, state.bytes);
+                continue;
+            }
+            previous => previous,
+        };
+        // Reuse the versions just read. The writer checks both before commit.
+        let next = match merge::merge(Some(&draft), previous.as_ref(), None, None) {
+            Err(err) if err.is::<merge::HistoryLimit>() => {
+                pending = true;
+                continue;
+            }
+            other => other?,
+        };
+        ensure!(next.draft.id == id, "wrong document");
+        docs.insert(id, next.bytes.clone());
+        apply(Edit {
+            local: Some(draft),
+            previous,
+            next,
+        })?;
     }
     Ok((docs, pending))
 }
@@ -367,6 +381,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nil_import_does_not_block_other_drafts() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("library.db");
+        let mut writer = Store::open(&path)?;
+        writer.sync_init()?;
+        let reader = Store::open(&path)?;
+        let file = dir.path().join("legacy.md");
+        std::fs::write(&file, "legacy text")?;
+        std::fs::write(
+            file.with_extension("dashtext.json"),
+            r#"{"id":"00000000-0000-0000-0000-000000000000","created_at":1,"modified_at":1,"tags":[],"archived":false,"flagged":false}"#,
+        )?;
+        writer.import_with_policy(
+            &dashtext_core::read_markdown(&file)?,
+            dashtext_core::ConflictPolicy::Abort,
+        )?;
+        let id = writer.create_draft("ordinary", Folder::Inbox, false)?.id();
+        let (docs, pending) = snapshot(&reader, |edit| edit.apply(&mut writer))?;
+        ensure!(pending && docs.len() == 1 && docs.contains_key(&id));
+        ensure!(reader.sync_drafts()?.len() == 2);
+        Ok(())
+    }
+
+    #[test]
     fn profile_round_trip_preserves_private_data_and_review() {
         let dir = tempfile::tempdir().expect("sandbox");
         let path = dir.path().join("a.db");
@@ -434,3 +472,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod reconnect;

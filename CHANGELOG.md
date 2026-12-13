@@ -21,6 +21,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 - Sync regular drafts automatically over Tailscale on native Linux. Review Trash conflicts from the keyboard and recover offline edits after permanent deletion.
 - Limit automatic sync to untagged devices owned by the same Tailscale user. This also blocks shared devices missing sharing flags.
 
+- Keep a flagged draft open when an edit fails to save. Retry the shortcut after fixing the error.
+- Skip imported drafts with an all-zero ID during sync so other drafts can still transfer.
 - Navigate Markdown table cells with Tab and Shift+Tab.
 - Press G for local tags or O for Omatags while processing the Inbox.
 - Clarify which app controls sharing excerpts with a suggestion provider.

@@ -8,6 +8,7 @@ sandbox=$(mktemp -d)
 trap 'rm -rf -- "$sandbox"' EXIT
 export HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" XDG_RUNTIME_DIR="$sandbox/run"
 export XDG_DATA_HOME="$sandbox/.local/share" XDG_STATE_HOME="$sandbox/.local/state"
+export DASHTEXT_SYNC_OFF=1
 export PATH="$sandbox/.local/bin:/usr/bin"
 unset HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY DISPLAY DBUS_SESSION_BUS_ADDRESS
 mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/hypr" "$HOME/.local"
@@ -24,6 +25,10 @@ MOCK
 printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/omarchy-shell"
 chmod +x "$HOME"/.local/bin/{omarchy,omarchy-shell,hyprctl}
 dashtext new --flag --tags 'test/upgrade,release' 'preserve this draft 📝'
+policy="$XDG_DATA_HOME/dashtext/sync.json"
+printf '%s\n' '{"enabled":false,"tailnet":"home","excluded":["skip"],"last_sync":{"peer":42}}' >"$HOME/policy.json"
+cp "$HOME/policy.json" "$policy"
+chmod 600 "$policy"
 dashtext list --json >"$HOME/drafts.json"
 grep -Fq 'preserve this draft' "$HOME/drafts.json"
 sha256sum "$HOME/.local/bin/dashtext" >"$HOME/previous.sha256"
@@ -31,6 +36,8 @@ bsdtar -xOf "$pkg" usr/bin/dashtext | sha256sum >"$HOME/candidate.sha256"
 
 check_drafts() {
     dashtext list --json >"$HOME/after.json"
+    cmp "$HOME/policy.json" "$policy"
+    test "$(stat -c %a "$policy")" = 600
     python3 - "$HOME/drafts.json" "$HOME/after.json" <<'PYTHON'
 import json
 from pathlib import Path
@@ -69,4 +76,4 @@ grep -q 'Keeping edited file' "$HOME/edited"
 grep -qx '# edited' "$HOME/.local/bin/dashtext-share"
 cmp "$state/installed-files.json" "$HOME/installed.json"
 check_drafts
-echo 'Package upgrade, rollback, repeat install and local edit protection passed.'
+echo 'Package upgrade, rollback, repeat install, sync preferences and local edit protection passed.'

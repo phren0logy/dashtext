@@ -169,7 +169,7 @@ impl DraftsWindow {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("Process Inbox · {count}")),
+                    .child(format!("{} · {count}", tr("Process Inbox"))),
             )
             .when(count > 0, |row| {
                 row.children([

@@ -101,6 +101,11 @@ for cycle in range(5):
                            if line.startswith("VmRSS:"))
                 pss = next(line for line in Path(f"/proc/{app.pid}/smaps_rollup").read_text().splitlines()
                            if line.startswith("Pss:"))
+                if os.environ.get("DASHTEXT_BENCH_SYNC") == "1":
+                    policy = json.loads(library.with_name("sync.json").read_text())
+                    if not policy["enabled"] or not policy["tailnet"] or policy["last_sync"]:
+                        raise RuntimeError("Expected sync discovery with no peer transfers")
+                    print("Sync enabled with no visible peers")
                 baseline = ticks(app.pid)
                 stamp = time.perf_counter()
                 time.sleep(5)

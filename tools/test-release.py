@@ -253,8 +253,16 @@ class Release(unittest.TestCase):
         self.assertEqual(json.loads((directory / MANIFEST.name).read_text()), spec)
 
         # Read in archive order without extracting the dependency tree.
-        required = {ROOT / "Cargo.toml", ROOT / "Cargo.lock", METAINFO, MANIFEST}
-        required.update(ROOT / "tools/tailnet-sync" / name for name in ("Cargo.toml", "src/lib.rs", "LICENSE"))
+        # A stale archive can have the current version and lockfile while
+        # missing a security fix in an application or transport module.
+        required = {METAINFO, MANIFEST}
+        transport = ROOT / "tools/tailnet-sync"
+        for project in (ROOT, transport):
+            required.update(project / name for name in ("Cargo.toml", "Cargo.lock", "LICENSE"))
+        required.add(transport / "README.md")
+        required.update(transport.joinpath("src").rglob("*.rs"))
+        required.update((ROOT / "crates").glob("*/Cargo.toml"))
+        required.update(path for path in (ROOT / "crates").glob("*/src/**/*") if path.is_file())
         files = {"source/" + str(path.relative_to(ROOT)): path for path in required}
         config = "source/.cargo/config.toml"
         found_config = found_vendor = False
@@ -262,7 +270,9 @@ class Release(unittest.TestCase):
             for member in sources:
                 if member.name in files:
                     path = files.pop(member.name)
-                    self.assertEqual(sources.extractfile(member).read(), path.read_bytes(), path)
+                    self.assertTrue(member.isfile(), member.name)
+                    self.assertEqual(hashlib.file_digest(sources.extractfile(member), "sha256").hexdigest(),
+                                     digest(path), member.name)
                 elif member.name == config:
                     settings = tomllib.loads(sources.extractfile(member).read().decode())["source"]
                     vendor = settings["crates-io"]["replace-with"]
