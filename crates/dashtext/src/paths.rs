@@ -27,6 +27,14 @@ impl Paths {
     }
 
     pub fn actions() -> anyhow::Result<PathBuf> {
+        #[cfg(test)]
+        if let Some(path) = crate::test_support::ACTIONS.with_borrow(Clone::clone) {
+            return Ok(path);
+        }
+        #[cfg(windows)]
+        if std::env::var_os("DASHTEXT_TEST_HOME").is_some() {
+            return Ok(Self::resolve()?.data_dir.join("actions"));
+        }
         Ok(Self::project_dirs()?.config_dir().join("actions"))
     }
 

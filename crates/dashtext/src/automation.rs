@@ -1,6 +1,7 @@
 //! File-based actions. Only trusted, explicitly installed files are run.
 #[cfg(unix)]
 mod collection;
+pub mod recipe;
 #[cfg(unix)]
 pub use collection::Collection;
 mod chain;

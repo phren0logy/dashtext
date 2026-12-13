@@ -58,7 +58,11 @@ pub(super) fn preview(
             replacement: None,
         }]
     };
-    if favorites::key(&script).starts_with(".builtin-")
+    if (favorites::key(&script).starts_with(".builtin-")
+        || script
+            .action
+            .as_ref()
+            .is_some_and(|a| a.filters().is_some()))
         && let Some(output) = rows.last_mut().and_then(|row| row.replacement.take())
     {
         route::show(&script, owner, snapshot, output, window, cx);

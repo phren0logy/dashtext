@@ -68,7 +68,7 @@ fn transform(filter: Transform, text: &str) -> anyhow::Result<String> {
 }
 
 // Parse the same way for validation and execution, without reinterpreting substituted text.
-fn expand(
+pub(super) fn expand(
     mut template: &str,
     snapshot: Option<&Snapshot>,
     result: &str,

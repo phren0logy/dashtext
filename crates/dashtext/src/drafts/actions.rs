@@ -1,12 +1,12 @@
 //! Discover user actions and run them against a snapshot of the editor.
 
+pub(super) mod builder;
 #[cfg(unix)]
 mod exchange;
 mod favorites;
 mod review;
 mod search;
 mod setup;
-#[cfg(unix)]
 use std::fs;
 #[cfg(unix)]
 use std::io::Write as _;
@@ -62,7 +62,6 @@ struct Script {
     action: Option<automation::Action>,
 }
 
-#[cfg(unix)]
 fn discover(dir: &Path, mut warn: impl FnMut(String)) -> anyhow::Result<Vec<Script>> {
     let mut scripts = Vec::new();
     let entries = match fs::read_dir(dir) {
@@ -92,6 +91,10 @@ fn discover(dir: &Path, mut warn: impl FnMut(String)) -> anyhow::Result<Vec<Scri
                     continue;
                 }
             };
+            #[cfg(not(unix))]
+            if action.filters().is_none() {
+                continue;
+            }
             let mut label = action.name.clone();
             if !action.group.is_empty() {
                 label = format!("{} / {label}", action.group);
@@ -101,7 +104,10 @@ fn discover(dir: &Path, mut warn: impl FnMut(String)) -> anyhow::Result<Vec<Scri
                 path: entry.path(),
                 action: Some(action),
             });
-        } else if metadata.permissions().mode() & 0o111 != 0 {
+            continue;
+        }
+        #[cfg(unix)]
+        if metadata.permissions().mode() & 0o111 != 0 {
             scripts.push(Script {
                 name,
                 path: entry.path(),
@@ -119,15 +125,7 @@ const CAPTURE_CLIPBOARD: &str = ".builtin-capture-clipboard";
 const COPY_SELECTION: &str = ".builtin-copy-selection";
 
 fn all_scripts(dir: &Path, warn: impl FnMut(String)) -> anyhow::Result<Vec<Script>> {
-    #[cfg(unix)]
     let mut scripts = discover(dir, warn)?;
-    // On Windows the action directory is only a namespace for stable built-in IDs.
-    // Do not enumerate user files, even if they were installed on another platform.
-    #[cfg(not(unix))]
-    let mut scripts = {
-        let _ = warn;
-        Vec::new()
-    };
     for (id, action) in automation::Action::builtins() {
         scripts.push(Script {
             name: format!("{} / {}", action.group, action.name),

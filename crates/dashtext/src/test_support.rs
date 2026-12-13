@@ -21,11 +21,17 @@ use tempfile::TempDir;
 use crate::commands;
 use crate::library::Library;
 
+// Keep action discovery and edits out of the signed-in user's profile.
+thread_local! {
+    pub(crate) static ACTIONS: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Initializes the app against a library in a temporary directory, adding
 /// `seed` drafts to the inbox (oldest first). Keep the directory alive for
 /// the test's duration.
 pub fn init(cx: &mut TestAppContext, seed: &[&str]) -> TempDir {
     let dir = tempfile::tempdir().expect("create temp dir");
+    ACTIONS.with_borrow_mut(|path| *path = Some(dir.path().join("actions")));
     let store = Store::open(&dir.path().join("library.db")).expect("open library");
     for content in seed {
         store
