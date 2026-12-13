@@ -10,13 +10,14 @@ use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::component::select::Select;
 
 use super::*;
+use crate::i18n::tr;
 use crate::paths::Paths;
 use crate::snapshots;
 
 pub(super) fn choose(window: &mut Window, cx: &mut App) {
     let files = Paths::resolve().and_then(|paths| snapshots::available(&paths));
     let files = files.unwrap_or_else(|e| {
-        report(window, cx, "Couldn’t read automatic backups.", &e);
+        report(window, cx, tr("Couldn’t read automatic backups."), &e);
         Vec::new()
     });
     window.open_dialog(cx, move |dialog, _, _| {
@@ -28,11 +29,11 @@ pub(super) fn choose(window: &mut Window, cx: &mut App) {
                 .on_click(move |_, w, c| inspect(path.clone(), w, c))
         });
         dialog
-            .title("Recover from backup")
+            .title(tr("Recover from backup"))
             .child(if files.is_empty() {
-                "No automatic backups yet."
+                tr("No automatic backups yet.")
             } else {
-                "Select a backup to verify and preview."
+                tr("Select a backup to verify and preview.")
             })
             .child(
                 v_flex()
@@ -43,7 +44,7 @@ pub(super) fn choose(window: &mut Window, cx: &mut App) {
             )
             .child(
                 Button::new("browse-backup")
-                    .label("Choose another backup…")
+                    .label(tr("Choose another backup…"))
                     .on_click(|_, w, c| browse(w, c)),
             )
     });
@@ -54,7 +55,7 @@ fn browse(window: &mut Window, cx: &mut App) {
         files: true,
         directories: false,
         multiple: false,
-        prompt: Some("Choose a Dashtext backup".into()),
+        prompt: Some(tr("Choose a Dashtext backup").into()),
     });
     window
         .spawn(cx, async move |cx| {
@@ -63,7 +64,7 @@ fn browse(window: &mut Window, cx: &mut App) {
             _ = cx.update(|w, c| match result {
                 Ok(Some(path)) => inspect(path, w, c),
                 Ok(None) => {}
-                Err(e) => report(w, c, "Couldn’t open the file chooser.", &e),
+                Err(e) => report(w, c, tr("Couldn’t open the file chooser."), &e),
             });
         })
         .detach();
@@ -99,25 +100,32 @@ fn review(
     let summary = match library.read(cx).preview_import(&drafts) {
         Ok(summary) => summary,
         Err(e) => {
-            report(window, cx, "Couldn’t compare the backup.", &e);
+            report(window, cx, tr("Couldn’t compare the backup."), &e);
             return;
         }
     };
-    let policy = tools::choice(vec!["Keep both versions", "Skip conflicts"], 0, window, cx);
+    let policy = tools::choice(
+        vec![tr("Keep both versions"), tr("Skip conflicts")],
+        0,
+        window,
+        cx,
+    );
     let drafts = Rc::new(drafts);
     let name = path
         .file_name()
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
-    let description = "Recover active drafts without overwriting local edits. Trash, revision history and settings stay in the backup.";
+    let description = tr(
+        "Recover active drafts without overwriting local edits. Trash, revision history and settings stay in the backup.",
+    );
     window.open_dialog(cx, move |dialog, _, _| {
         let library = library.clone();
         let selected = policy.clone();
         let drafts = Rc::clone(&drafts);
         let path = path.clone();
         dialog
-            .title("Verified backup")
+            .title(tr("Verified backup"))
             .child(div().text_sm().truncate().child(name.clone()))
             .child(info.to_string())
             .child(description)
@@ -127,10 +135,10 @@ fn review(
             })
             .child(
                 Button::new("restore-copy")
-                    .label("Save full library as a separate copy…")
+                    .label(tr("Save full library as a separate copy…"))
                     .on_click(move |_, w, c| save_copy(path.clone(), w, c)),
             )
-            .footer(tools::buttons("Recover drafts"))
+            .footer(tools::buttons(tr("Recover drafts")))
             .on_ok(move |_, w, c| {
                 let policy = if tools::selected(&selected, c) == 0 {
                     ConflictPolicy::KeepBoth
@@ -144,7 +152,7 @@ fn review(
                         true
                     }
                     Err(e) => {
-                        report(w, c, "Couldn’t recover drafts.", &e);
+                        report(w, c, tr("Couldn’t recover drafts."), &e);
                         false
                     }
                 }
@@ -157,7 +165,7 @@ fn save_copy(source: PathBuf, window: &mut Window, cx: &mut App) {
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some("Save recovered library here".into()),
+        prompt: Some(tr("Save recovered library here").into()),
     });
     window
         .spawn(cx, async move |cx| {
@@ -180,7 +188,7 @@ fn save_copy(source: PathBuf, window: &mut Window, cx: &mut App) {
                     w.push_notification(Notification::success(format!("Saved {name}")), c);
                 }
                 Ok(None) => {}
-                Err(e) => report(w, c, "Couldn’t restore the separate copy.", &e),
+                Err(e) => report(w, c, tr("Couldn’t restore the separate copy."), &e),
             });
         })
         .detach();

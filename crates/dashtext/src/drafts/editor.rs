@@ -33,6 +33,7 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
 
+use crate::i18n::tr;
 use crate::library::Library;
 
 /// How long typing must pause before the draft is written to the library.
@@ -84,9 +85,15 @@ impl DraftEditor {
                 .folding(false)
                 .line_number(false)
                 .soft_wrap(true)
-                .placeholder("Start typing…")
+                .placeholder(tr("Start typing…"))
         });
         let subscriptions = vec![
+            cx.observe_global_in::<crate::i18n::Language>(window, |this, w, c| {
+                this.input.update(c, |input, c| {
+                    input.set_placeholder(tr("Start typing…"), w, c);
+                });
+                c.notify();
+            }),
             cx.subscribe_in(&input, window, Self::on_input_event),
             cx.on_app_quit(|this, cx| {
                 this.finish(cx);
@@ -255,7 +262,7 @@ impl DraftEditor {
             }
             Err(error) => {
                 log::error!("could not save draft: {error:#}");
-                self.error = Some("Couldn’t save this draft. Your text is kept here.".into());
+                self.error = Some(tr("Couldn’t save this draft. Your text is kept here.").into());
             }
         }
         cx.notify();
@@ -287,7 +294,8 @@ impl DraftEditor {
                     }
                     Err(error) => {
                         log::warn!("could not move erased draft {id} to Trash: {error:#}");
-                        self.error = Some("Couldn’t move this draft to Trash. Try again.".into());
+                        self.error =
+                            Some(tr("Couldn’t move this draft to Trash. Try again.").into());
                     }
                 }
                 cx.notify();

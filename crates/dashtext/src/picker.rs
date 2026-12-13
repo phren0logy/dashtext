@@ -25,6 +25,7 @@ use gpui_kit::component::list::ListState;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::div;
 
+use crate::i18n::tr;
 use crate::library::Library;
 
 pub struct Entry {
@@ -121,7 +122,7 @@ pub fn choose(
     pick: impl Fn(DraftId, &mut Window, &mut App) + 'static,
 ) {
     if entries.is_empty() {
-        window.push_notification(Notification::info("No matching drafts."), cx);
+        window.push_notification(Notification::info(tr("No matching drafts.")), cx);
         return;
     }
     let list = Picker::list(entries, Some(Box::new(pick)), window, cx);
@@ -129,7 +130,7 @@ pub fn choose(
     window.open_dialog(cx, move |dialog, _, _| {
         dialog.title(title).child(
             List::new(&list)
-                .search_placeholder("Search titles and tags…")
+                .search_placeholder(tr("Search titles and tags…"))
                 .h_56(),
         )
     });
@@ -184,7 +185,7 @@ impl ListDelegate for Picker {
         _: &mut Window,
         _: &mut Context<ListState<Self>>,
     ) -> impl IntoElement {
-        div().p_4().child("No matching drafts")
+        div().p_4().child(tr("No matching drafts"))
     }
     fn render_item(
         &mut self,

@@ -62,16 +62,28 @@ mkdir -p "$HOME/.local/state/omarchy"
 echo '[{"type":"text","text":"Clipboard test"}]' > "$HOME/.local/state/omarchy/clipboard-history.json"
 id=$("$DASHTEXT_BIN" new 'Pinned')
 sqlite3 "$XDG_DATA_HOME/dashtext/library.db" "insert into settings(key,value) values('pin.$id','1'),('capture.buffer','pending');"
+# Restoring a separate copy must not wake the widget for the active library.
+"$DASHTEXT_BIN" backup "$HOME/recover.db"
+restore_copy() {
+    XDG_STATE_HOME=$HOME/restore-state XDG_DATA_HOME=$HOME/restore-data \
+        "$DASHTEXT_BIN" restore "$HOME/recover.db" "$@"
+}
+event="$HOME/restore-state/dashtext/widget-event.json"
+restore_copy --to "$HOME/other.db"
+[[ ! -e $event ]]
+restore_copy
+grep -Fq '"saved":"refresh"' "$event"
 for item in "$shell"/*; do
     [[ ${item##*/} == shell.qml ]] || ln -s "$item" "$HOME/shell/"
 done
 
 # Recreate the shell's bar API. Open the menu only after the new draft's
-# confirmation and count arrive. Disable the fallback poll throughout.
+# confirmation and count arrive.
 cat >"$HOME/shell/shell.qml" <<'QML'
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Io
 import qs.Commons
 ShellRoot {
   PanelWindow {
@@ -95,6 +107,13 @@ ShellRoot {
       function releasePopout(owner) { activePopout = null }
       function hideTooltip(target) {}
       function showTooltip(target, text) {}
+      FileView {
+        path: Quickshell.env("HOME") + "/unlock"
+        printErrors: false
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: bar.sessionLocked = false
+      }
       Timer {
         id: simulateDrop
         interval: 1000
@@ -104,8 +123,22 @@ ShellRoot {
       Component.onCompleted: {
         const plugin = Qt.createComponent("file://" + Quickshell.env("HOME") + "/.config/omarchy/plugins/phren0logy.dashtext/BarWidget.qml")
         if (plugin.status !== Component.Ready) throw Error(plugin.errorString())
-        const widget = plugin.createObject(bar, { bar, settings: { autoRefresh: false } })
+        const widget = plugin.createObject(bar, { bar, settings: {} })
         widget.anchors.centerIn = bar
+        if (Quickshell.env("TEST_REFRESH")) {
+          widget.pendingChanged.connect(() => console.log("pending", widget.pending))
+          widget.destinationChanged.connect(() => console.log("destination", widget.destination))
+          let started = false
+          widget.countChanged.connect(() => {
+            if (widget.count === 1 && !started) {
+              started = true
+              bar.sessionLocked = true
+              console.log("test locked")
+            } else if (widget.count === 2) console.log("unlocked snapshot")
+            else if (widget.count === 1 && widget.pending) console.log("stash reconciled")
+          })
+          return
+        }
         if (Quickshell.env("TEST_MISSING_APP") === "1") {
           widget.needsAppChanged.connect(() => {
             if (widget.needsApp) {
@@ -166,6 +199,32 @@ await_line() {
     echo "Missing widget event: $1" >&2
     return 1
 }
+# Shorten the compositor's idle threshold only in the disposable plugin.
+plugin="$XDG_CONFIG_HOME/omarchy/plugins/phren0logy.dashtext/BarWidget.qml"
+sed -i 's/timeout: 60$/timeout: 1/' "$plugin"
+TEST_REFRESH=1 QSG_RHI_BACKEND=opengl LIBGL_ALWAYS_SOFTWARE=1 quickshell -p "$HOME/shell" --no-color >"$sandbox/refresh.log" 2>&1 &
+app=$!
+await_line "test locked" refresh
+second=$("$DASHTEXT_BIN" new "Hidden")
+sleep .3
+[[ $(grep -c 'list --widget-state' "$HOME/commands.log") == 1 ]]
+echo yes >"$HOME/unlock"
+await_line "unlocked snapshot" refresh
+# Simulate missed notifications. The widget must read again on wake.
+sleep 1.5
+sqlite3 "$XDG_DATA_HOME/dashtext/library.db" "delete from settings where key='capture.buffer';"
+timeout 3 wtype -k Shift_L
+await_line "pending false" refresh
+# A final pending-only event can replace an unread save. Check the count too.
+sqlite3 "$XDG_DATA_HOME/dashtext/library.db" "insert into settings(key,value) values('capture.buffer','pending'); delete from drafts where id='$second';"
+echo '{"id":"stash","saved":null,"pending":true}' >"$HOME/receipt"
+mv "$HOME/receipt" "$XDG_STATE_HOME/dashtext/widget-event.json"
+await_line "stash reconciled" refresh
+[[ $(grep -c 'list --widget-state' "$HOME/commands.log") == 4 ]]
+if grep -Fq 'destination inbox' "$sandbox/refresh.log"; then exit 1; fi
+kill "$app"
+wait "$app" || true
+cp resources/omarchy/phren0logy.dashtext/BarWidget.qml "$plugin"
 # Start with no Dashtext on Quickshell's PATH. Make it available and
 # retry from the keyboard without restarting the shell.
 mkdir "$HOME/empty"
@@ -214,4 +273,4 @@ await_line "history ready"
 timeout 8 wtype -s 300 -k Return -s 150
 timeout 8 wtype -s 300 -k Down -k Down -k Down -k Down -k Down -k Return -s 150
 await_line "open $id" commands
-echo "Quickshell setup recovery, private read cancellation and retry, pending state, save event, Inbox refresh, clipboard previews and pinned keyboard selection passed."
+echo "Quickshell restore, unlock, idle resume, missed saves, setup recovery, reader cancellation, Inbox, clipboard and keyboard selection passed."

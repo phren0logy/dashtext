@@ -19,6 +19,9 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 
 ## 0.8 preview (source builds only)
 
+- Dashtext follows Omarchy’s language, shell font size and Hyprland corner rounding. The main controls support German, Spanish and French. Other languages fall back to English. Some messages and tools remain in English.
+- The Quickshell widget refreshes on changes, unlock, return from idle and menu open. It no longer polls. If an outside tool changes the database silently, open the menu to refresh.
+
 - In Quick Capture, press `Ctrl+Alt+T` to save to Inbox and review system tags. Confirm to assign them in Omatags. Canceling leaves the local draft intact. Use `Ctrl+Enter` for a local save as usual.
 - In the drafts window, press `Ctrl+Alt+Y` to browse Omatags. Enter a tag and press Enter, or choose a suggestion. Use the arrows and Enter to open a draft or copy a file path or URL. Dashtext checks the first 50 matches and skips unavailable items and Trash. Enabling Omatags suggestions in Settings also adds a sidebar entry and a Quick Capture button.
 - Open **Format → Draft Outline…** with `Ctrl+Shift+O`. Type part of a Markdown heading, select it with the arrow keys and press Enter to jump there. Numbered task lists now support checkbox toggling.
@@ -179,7 +182,7 @@ You can also bind `dashtext capture` or `dashtext inbox` directly. Choose an unu
 
 After setup, choose **Settings → Shortcuts…** to change global bindings. Use `dashtext omarchy menu install` to add a Dashtext section to the Omarchy menu. See the [Omarchy guide](resources/omarchy/README.md) for optional Scratchpad animation, native plugin installation, clipboard history and removal.
 
-Run `dashtext omarchy widget install` to add an optional Quickshell Inbox counter. Click to open the Inbox, right-click for Quick Capture, or middle-click to search. The chevron opens a keyboard-navigable menu with Scratchpad, Today’s Note, pinned drafts and recent drafts. A dot marks unfinished capture text. See [widget settings](resources/omarchy/README.md#quickshell-widget) to hide titles or stop periodic refreshes.
+Run `dashtext omarchy widget install` to add an optional Quickshell Inbox counter. Click to open the Inbox, right-click for Quick Capture, or middle-click to search. The chevron opens a keyboard-navigable menu with Scratchpad, Today’s Note, pinned drafts and recent drafts. A dot marks unfinished capture text. See [widget settings](resources/omarchy/README.md#quickshell-widget) to hide titles or turn off save confirmations.
 
 Install the package, then run `dashtext doctor` and `dashtext omarchy setup --dry-run` in a Lua-based Omarchy session. Run `dashtext omarchy setup` to add shortcuts, floating capture and live themes. Occupied bindings are skipped. Use `dashtext omarchy remove` to reverse setup. See the [integration guide](resources/omarchy/README.md) for existing manual installs, optional Waybar support and launcher behavior.
 
@@ -335,6 +338,19 @@ Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 The `omarchy` branch carries this distribution. Keep general fixes in focused commits. For a contribution to [upstream](https://github.com/joshuadavidthomas/dashtext), start a branch from the latest upstream main and cherry-pick only the relevant commits. Keep desktop-specific integration optional.
 
 `just release-arch` builds a clean committed revision, source archive, checksums and both AUR recipes under `target/release-arch`. The Arch workflow prepares a draft release on a matching version tag. Manual runs build artifacts only. AUR publishing is opt-in and disabled by default. See [release instructions](resources/arch/README.md).
+
+### Omarchy acceptance criteria
+
+Keep the native Rust and GPUI app usable without Omarchy. Follow Drafts for familiar workflows and give Omarchy conventions priority on its desktop.
+
+- Make each action reachable by keyboard. Preserve focus and unsaved text through dismissal, errors and desktop preference changes.
+- Before adding a global shortcut, check `omarchy menu keybindings --print`. Leave existing bindings and user configuration intact unless the user opts in.
+- Follow the desktop palette, font, scale, rounding, motion and language. Translate complete labels and keep user text and commands unchanged.
+- Use events for idle widgets. Keep integrations optional and make installation, upgrades and removal reversible.
+
+Run `just test-omarchy` for integration changes. Use `just test-wayland`, `just test-themes` and `just test-widget` for the affected surfaces with a built binary. For packaging, run `just test-release` and `just test-upgrade CANDIDATE PREVIOUS` with trusted packages.
+
+### Development
 
 The code is a Cargo workspace:
 

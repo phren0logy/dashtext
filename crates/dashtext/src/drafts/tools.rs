@@ -13,6 +13,7 @@ use gpui_kit::component::select::SelectState;
 use gpui_kit::component::text::TextView;
 
 use super::*;
+use crate::i18n::tr;
 
 pub(super) type Choice = Entity<SelectState<SearchableVec<&'static str>>>;
 
@@ -50,7 +51,7 @@ pub(super) fn buttons(label: &'static str) -> DialogFooter {
     DialogFooter::new()
         .child(
             Button::new("cancel")
-                .label("Cancel")
+                .label(tr("Cancel"))
                 .on_click(|_, window, cx| window.close_dialog(cx)),
         )
         .child(
@@ -75,7 +76,7 @@ impl DraftsWindow {
                     }
                 }))
         });
-        SidebarGroup::new("Workspaces").child(SidebarMenu::new().children(items).child(
+        SidebarGroup::new(tr("Workspaces")).child(SidebarMenu::new().children(items).child(
             SidebarMenuItem::new("+ New workspace").on_click(|_, window, cx| {
                 window.dispatch_action(commands::NewWorkspace.boxed_clone(), cx);
             }),
@@ -96,7 +97,7 @@ impl DraftsWindow {
             .read(cx)
             .set_setting("workspace", &view.id().to_string())
         {
-            report(window, cx, "Couldn’t remember workspace.", &error);
+            report(window, cx, tr("Couldn’t remember workspace."), &error);
         }
         if self.processing.is_focused(window) {
             self.focus_editor(window, cx);
@@ -112,13 +113,13 @@ impl DraftsWindow {
         let current = &self.workspace;
         let name = field(
             if new { "" } else { current.name() },
-            "Workspace name",
+            tr("Workspace name"),
             window,
             cx,
         );
         let filter = field(
             current.filter(),
-            "Search terms, tag:work, -tag:later",
+            tr("Search terms, tag:work, -tag:later"),
             window,
             cx,
         );
@@ -141,16 +142,16 @@ impl DraftsWindow {
             let this = this.clone();
             dialog
                 .title(if new {
-                    "New Workspace"
+                    tr("New Workspace")
                 } else {
-                    "Edit Workspace"
+                    tr("Edit Workspace")
                 })
                 .child(Input::new(&name))
                 .when(editable_filter, |dialog| dialog.child(Input::new(&filter)))
                 .child(Select::new(&key))
                 .child(Select::new(&order))
                 .child(Select::new(&preview))
-                .footer(buttons("Save"))
+                .footer(buttons(tr("Save")))
                 .on_ok(move |_, window, cx| {
                     let (name, filter, key, order, preview) = &inputs;
                     let title = name.read(cx).value().trim().to_owned();
@@ -166,7 +167,7 @@ impl DraftsWindow {
                             })
                         {
                             window.push_notification(
-                                Notification::error("Choose a unique workspace name."),
+                                Notification::error(tr("Choose a unique workspace name.")),
                                 cx,
                             );
                             return false;
@@ -188,7 +189,7 @@ impl DraftsWindow {
                             },
                         });
                         if let Err(error) = this.library.read(cx).save_workspace(&view) {
-                            report(window, cx, "Couldn’t save workspace.", &error);
+                            report(window, cx, tr("Couldn’t save workspace."), &error);
                             return false;
                         }
                         if new {
@@ -214,7 +215,7 @@ impl DraftsWindow {
         let view = self.workspace.clone();
         if view.id() == default.id() {
             window.push_notification(
-                Notification::info("The default workspace is always available."),
+                Notification::info(tr("The default workspace is always available.")),
                 cx,
             );
             return;
@@ -224,13 +225,13 @@ impl DraftsWindow {
             let (this, view, default) = (this.clone(), view.clone(), default.clone());
             dialog
                 .title(format!("Delete {}?", view.name()))
-                .description("All drafts will be kept.")
+                .description(tr("All drafts will be kept."))
                 .show_cancel(true)
-                .ok_text("Delete workspace")
+                .ok_text(tr("Delete workspace"))
                 .on_ok(move |_, window, cx| {
                     this.update(cx, |this, cx| {
                         if let Err(e) = this.library.read(cx).delete_workspace(&view) {
-                            report(window, cx, "Couldn’t delete workspace.", &e);
+                            report(window, cx, tr("Couldn’t delete workspace."), &e);
                             return false;
                         }
                         this.workspaces.retain(|v| v.id() != view.id());
@@ -264,22 +265,22 @@ impl DraftsWindow {
             let input = tags.clone();
             let suggestions = crate::tag_completion::buttons(&tags, &known, cx);
             dialog
-                .title("Tags")
-                .child("Separate tags with commas. Use / for nested tags.")
+                .title(tr("Tags"))
+                .child(tr("Separate tags with commas. Use / for nested tags."))
                 .child(Input::new(&tags))
                 .child(h_flex().flex_wrap().children(suggestions))
                 .child(
                     Button::new("system-tags")
                         .small()
                         .ghost()
-                        .label("Edit in Omatags…")
+                        .label(tr("Edit in Omatags…"))
                         .on_click(move |_, w, c| super::system_tags::open(id, w, c)),
                 )
-                .footer(buttons("Save"))
+                .footer(buttons(tr("Save")))
                 .on_ok(move |_, w, c| {
                     let value = input.read(c).value();
                     if let Err(e) = library.update(c, |l, c| l.set_tags(id, &value, c)) {
-                        report(w, c, "Couldn’t save tags.", &e);
+                        report(w, c, tr("Couldn’t save tags."), &e);
                         return false;
                     }
                     true
@@ -291,7 +292,7 @@ impl DraftsWindow {
     pub(super) fn preview(&self, window: &mut Window, cx: &mut Context<Self>) {
         let text = SharedString::from(self.editor.read(cx).action_text(cx));
         window.open_dialog(cx, move |dialog, _, _| {
-            dialog.title("Markdown Preview").child(
+            dialog.title(tr("Markdown Preview")).child(
                 div().h_96().child(
                     TextView::markdown("draft-preview", text.clone())
                         .selectable(true)
@@ -311,19 +312,19 @@ impl DraftsWindow {
         };
         if self.editor.read(cx).error().is_some() {
             window.push_notification(
-                Notification::error("Save the draft before restoring history."),
+                Notification::error(tr("Save the draft before restoring history.")),
                 cx,
             );
             return;
         }
         let versions = match self.library.read(cx).history(draft.id()) {
             Ok(v) if v.is_empty() => {
-                window.push_notification(Notification::info("No previous versions yet."), cx);
+                window.push_notification(Notification::info(tr("No previous versions yet.")), cx);
                 return;
             }
             Ok(v) => v,
             Err(e) => {
-                report(window, cx, "Couldn’t read history.", &e);
+                report(window, cx, tr("Couldn’t read history."), &e);
                 return;
             }
         };
@@ -368,11 +369,11 @@ impl DraftsWindow {
                     .child(text.clone())
             });
             dialog
-                .title("Version History")
+                .title(tr("Version History"))
                 .child(Select::new(&picker))
                 .children(preview)
-                .child("Restoring keeps the current text in history.")
-                .footer(buttons("Restore"))
+                .child(tr("Restoring keeps the current text in history."))
+                .footer(buttons(tr("Restore")))
                 .on_ok(move |_, window, cx| {
                     if editor.read(cx).draft_id() != Some(id) {
                         return false;
@@ -401,7 +402,7 @@ fn view_options(
 ) -> (Choice, Choice, Choice) {
     let sort = current.sort();
     let key = choice(
-        vec!["Modified", "Created", "Accessed"],
+        vec![tr("Modified"), tr("Created"), tr("Accessed")],
         match sort.key {
             SortKey::Modified => 0,
             SortKey::Created => 1,
@@ -411,13 +412,13 @@ fn view_options(
         cx,
     );
     let order = choice(
-        vec!["Newest first", "Oldest first"],
+        vec![tr("Newest first"), tr("Oldest first")],
         usize::from(sort.direction == SortDirection::Ascending),
         window,
         cx,
     );
     let preview = choice(
-        vec!["Show previews", "Hide previews"],
+        vec![tr("Show previews"), tr("Hide previews")],
         usize::from(current.hide_previews()),
         window,
         cx,
@@ -435,11 +436,16 @@ impl DraftsWindow {
         let (names, dir) = match library {
             Ok(pair) => pair,
             Err(error) => {
-                report(window, cx, "Couldn’t read the actions directory.", &error);
+                report(
+                    window,
+                    cx,
+                    tr("Couldn’t read the actions directory."),
+                    &error,
+                );
                 return;
             }
         };
-        let mut labels = vec![String::from("New action…")];
+        let mut labels = vec![String::from(tr("New action…"))];
         labels.extend(names);
         let picker = cx.new(|cx| {
             SelectState::new(
@@ -449,7 +455,7 @@ impl DraftsWindow {
                 cx,
             )
         });
-        let name = field("", "New action name", window, cx);
+        let name = field("", tr("New action name"), window, cx);
         let focus = name.focus_handle(cx);
         window.open_dialog(cx, move |dialog, _, cx| {
             let index = picker.read(cx).selected_index(cx).map_or(0, |ix| ix.row);
@@ -458,33 +464,37 @@ impl DraftsWindow {
             let labels = labels.clone();
             let dir = dir.clone();
             let folder = Button::new("open-actions")
-                .label("Open Actions Folder")
+                .label(tr("Open Actions Folder"))
                 .on_click(|_, window, cx| {
                     if let Err(error) = automation::open_folder() {
-                        report(window, cx, "Couldn’t open the actions folder.", &error);
+                        report(window, cx, tr("Couldn’t open the actions folder."), &error);
                     }
                 });
             let import = Button::new("collection-import")
-                .label("Import Collection…")
+                .label(tr("Import Collection…"))
                 .on_click(|_, window, cx| {
                     window.close_dialog(cx);
                     window.defer(cx, actions::import);
                 });
             let export = Button::new("collection-export")
-                .label("Export All…")
+                .label(tr("Export All…"))
                 .on_click(|_, window, cx| {
                     window.close_dialog(cx);
                     window.defer(cx, actions::export);
                 });
             dialog
-                .title("Manage Actions")
+                .title(tr("Manage Actions"))
                 .child(Select::new(&picker))
                 .when(index == 0, |this| this.child(Input::new(&name)))
-                .child("Edit the JSON in your default editor. Save to update the picker.")
+                .child(tr(
+                    "Edit the JSON in your default editor. Save to update the picker.",
+                ))
                 .child(folder)
-                .child("Exports include secrets saved in JSON definitions. Scripts stay separate.")
+                .child(tr(
+                    "Exports include secrets saved in JSON definitions. Scripts stay separate.",
+                ))
                 .child(h_flex().gap_2().child(import).child(export))
-                .footer(buttons(if index == 0 { "Create" } else { "Edit" }))
+                .footer(buttons(if index == 0 { tr("Create") } else { tr("Edit") }))
                 .on_ok(move |_, window, cx| {
                     let command = match picker.read(cx).selected_index(cx).map_or(0, |ix| ix.row) {
                         0 => Management::New {

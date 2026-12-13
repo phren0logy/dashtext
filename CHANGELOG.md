@@ -18,6 +18,10 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Follow live Omarchy language and font size changes and Hyprland rounding. Add German, Spanish and French desktop labels.
+- Translate the Quickshell widget and replace periodic checks with event-driven updates.
+- Check Arch package contents, permissions and metadata before release.
+
 - Save a capture before confirming system tags. Browse related drafts, file paths and URLs through Omatags.
 - Keep the current field or picker focused when Quick Capture is requested again.
 - Star actions and assign numbered shortcuts in the picker.

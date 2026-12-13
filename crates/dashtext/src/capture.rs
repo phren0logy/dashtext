@@ -44,6 +44,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 
 use crate::commands;
 use crate::commands::CAPTURE_CONTEXT;
+use crate::i18n::tr;
 use crate::library::Library;
 
 /// How long typing must pause before unsaved text is stashed.
@@ -76,6 +77,23 @@ pub struct CaptureWindow {
 }
 
 impl CaptureWindow {
+    fn tag_hint() -> &'static str {
+        if cfg!(target_os = "macos") {
+            tr("Tags · ⇧⌘T")
+        } else {
+            tr("Tags · Ctrl+Shift+T")
+        }
+    }
+
+    fn language_changed(&mut self, w: &mut Window, c: &mut Context<Self>) {
+        self.input.update(c, |input, c| {
+            input.set_placeholder(tr("Capture a thought…"), w, c);
+        });
+        self.tags
+            .update(c, |input, c| input.set_placeholder(Self::tag_hint(), w, c));
+        c.notify();
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let library = Library::global(cx);
         let stashed = library.read(cx).capture_buffer().unwrap_or_else(|error| {
@@ -85,7 +103,7 @@ impl CaptureWindow {
         let input = cx.new(|cx| {
             let mut input = TextareaState::new(window, cx)
                 .soft_wrap(true)
-                .placeholder("Capture a thought…");
+                .placeholder(tr("Capture a thought…"));
             let end = stashed.len();
             input.set_value(stashed, window, cx);
             input.set_selected_range(end..end, cx);
@@ -96,13 +114,10 @@ impl CaptureWindow {
         let tags = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(saved_tags)
-                .placeholder(if cfg!(target_os = "macos") {
-                    "Tags · ⇧⌘T"
-                } else {
-                    "Tags · Ctrl+Shift+T"
-                })
+                .placeholder(Self::tag_hint())
         });
         let subscriptions = vec![
+            cx.observe_global_in::<crate::i18n::Language>(window, Self::language_changed),
             cx.subscribe_in(&tags, window, |this, _, event, window, cx| {
                 match event {
                     InputEvent::Focus | InputEvent::Change => {
@@ -266,7 +281,7 @@ impl CaptureWindow {
             return;
         }
         let Ok((notes, pins)) = crate::picker::recent(self.library.read(cx)) else {
-            window.push_notification(Notification::error("Couldn’t load drafts."), cx);
+            window.push_notification(Notification::error(tr("Couldn’t load drafts.")), cx);
             return;
         };
         let entries = notes
@@ -276,9 +291,9 @@ impl CaptureWindow {
         let owner = cx.weak_entity();
         crate::picker::choose(
             if prepend {
-                "Prepend to…"
+                tr("Prepend to…")
             } else {
-                "Append to…"
+                tr("Append to…")
             },
             entries,
             window,
@@ -331,7 +346,7 @@ impl CaptureWindow {
             Err(error) => {
                 log::error!("could not save capture: {error:#}");
                 window.push_notification(
-                    Notification::error("Couldn’t save capture. Your text is kept here."),
+                    Notification::error(tr("Couldn’t save capture. Your text is kept here.")),
                     cx,
                 );
             }
@@ -349,7 +364,9 @@ impl CaptureWindow {
             return true;
         }
         window.push_notification(
-            Notification::error("Couldn’t keep this capture. Copy the text or try again."),
+            Notification::error(tr(
+                "Couldn’t keep this capture. Copy the text or try again.",
+            )),
             cx,
         );
         false
@@ -370,7 +387,7 @@ impl CaptureWindow {
                 div()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Quick Capture"),
+                    .child(tr("Quick Capture")),
             )
             .child(
                 div()
@@ -388,9 +405,9 @@ impl CaptureWindow {
                 } else {
                     row.child(div().text_xs().text_color(theme.muted_foreground).child(
                         if cfg!(target_os = "macos") {
-                            "⌘↵ to save"
+                            tr("⌘↵ to save")
                         } else {
-                            "Ctrl+Enter to save"
+                            tr("Ctrl+Enter to save")
                         },
                     ))
                 }
@@ -400,7 +417,7 @@ impl CaptureWindow {
                     .ghost()
                     .small()
                     .icon(gpui_kit::component::IconName::Close)
-                    .tooltip("Close and keep the text for later")
+                    .tooltip(tr("Close and keep the text for later"))
                     .on_click(|_, w, c| {
                         w.dispatch_action(commands::DismissCapture.boxed_clone(), c);
                     }),
@@ -417,7 +434,7 @@ impl CaptureWindow {
                     .icon(IconName::CalendarDays)
                     .disabled(empty)
                     .tooltip_with_action(
-                        "Append to Today’s Note",
+                        tr("Append to Today’s Note"),
                         &commands::CaptureToday,
                         Some(CAPTURE_CONTEXT),
                     )
@@ -430,7 +447,7 @@ impl CaptureWindow {
                     .icon(IconName::ArrowDownToLine)
                     .disabled(empty)
                     .tooltip_with_action(
-                        "Append to draft",
+                        tr("Append to draft"),
                         &commands::AppendCapture,
                         Some(CAPTURE_CONTEXT),
                     )
@@ -445,7 +462,7 @@ impl CaptureWindow {
                     .icon(IconName::ArrowUpToLine)
                     .disabled(empty)
                     .tooltip_with_action(
-                        "Prepend to draft",
+                        tr("Prepend to draft"),
                         &commands::PrependCapture,
                         Some(CAPTURE_CONTEXT),
                     )
@@ -473,7 +490,7 @@ impl CaptureWindow {
                     .selected(flagged)
                     .toggled(flagged)
                     .tooltip_with_action(
-                        if flagged { "Unflag" } else { "Flag" },
+                        if flagged { tr("Unflag") } else { tr("Flag") },
                         &commands::ToggleFlag,
                         Some(CAPTURE_CONTEXT),
                     )
@@ -491,7 +508,7 @@ impl CaptureWindow {
                     .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
                         this.move_tag_selection(true, cx);
                     }))
-                    .child(Input::new(&self.tags).small().aria_label("Tags")),
+                    .child(Input::new(&self.tags).small().aria_label(tr("Tags"))),
             )
             .child(Self::target_buttons(empty))
             .when(
@@ -504,7 +521,7 @@ impl CaptureWindow {
                             .icon(IconName::Tags)
                             .disabled(empty)
                             .tooltip_with_action(
-                                "Save to Inbox and edit Omatags",
+                                tr("Save to Inbox and edit Omatags"),
                                 &commands::CaptureWithTags,
                                 Some(CAPTURE_CONTEXT),
                             )
@@ -518,10 +535,10 @@ impl CaptureWindow {
                 Button::new("capture-save")
                     .primary()
                     .small()
-                    .label("Save to Inbox")
+                    .label(tr("Save to Inbox"))
                     .disabled(empty)
                     .tooltip_with_action(
-                        "Save to Inbox",
+                        tr("Save to Inbox"),
                         &commands::SaveCapture,
                         Some(CAPTURE_CONTEXT),
                     )

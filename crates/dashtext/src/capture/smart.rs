@@ -3,6 +3,7 @@
 use gpui_kit::EntityInputHandler as _;
 
 use super::*;
+use crate::i18n::tr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Suggestion {
@@ -71,10 +72,10 @@ impl CaptureWindow {
 
     pub(super) fn suggestion_button(&self, cx: &gpui_kit::App) -> Option<Button> {
         let (label, tip) = match self.suggestion(cx)? {
-            Suggestion::Paste => ("Paste", "Paste text from the clipboard"),
-            Suggestion::Tag("link") => ("+ #link", "Tag this URL as a link"),
-            Suggestion::Tag(_) => ("+ #checklist", "Tag this checklist"),
-            Suggestion::Checklist => ("Make checklist", "Add checkboxes to list items"),
+            Suggestion::Paste => (tr("Paste"), tr("Paste text from the clipboard")),
+            Suggestion::Tag("link") => ("+ #link", tr("Tag this URL as a link")),
+            Suggestion::Tag(_) => ("+ #checklist", tr("Tag this checklist")),
+            Suggestion::Checklist => (tr("Make checklist"), tr("Add checkboxes to list items")),
         };
         Some(
             Button::new("capture-suggestion")
@@ -98,7 +99,8 @@ impl CaptureWindow {
                 {
                     self.append(&text, window, cx);
                 } else {
-                    window.push_notification(Notification::info("No text on the clipboard."), cx);
+                    window
+                        .push_notification(Notification::info(tr("No text on the clipboard.")), cx);
                 }
             }
             Some(Suggestion::Tag(tag)) => {

@@ -2,8 +2,14 @@
 Type=Application
 Name=Dashtext
 GenericName=Text Capture
+GenericName[de]=Texterfassung
+GenericName[es]=Captura de texto
+GenericName[fr]=Capture de texte
 Icon=app.dashtext.Dashtext
 Comment=Capture text now, decide what to do with it later
+Comment[de]=Text jetzt erfassen und später bearbeiten
+Comment[es]=Captura texto ahora y decide después qué hacer con él
+Comment[fr]=Capturez du texte maintenant et décidez plus tard quoi en faire
 Exec=dashtext open %u
 Terminal=false
 Categories=Utility;TextEditor;
@@ -14,8 +20,14 @@ Actions=capture;open;
 
 [Desktop Action capture]
 Name=Quick Capture
+Name[de]=Schnellerfassung
+Name[es]=Captura rápida
+Name[fr]=Capture rapide
 Exec=dashtext capture
 
 [Desktop Action open]
 Name=Open Drafts
+Name[de]=Entwürfe öffnen
+Name[es]=Abrir borradores
+Name[fr]=Ouvrir les brouillons
 Exec=dashtext open

@@ -11,6 +11,7 @@ use gpui_kit::component::input::InputState;
 use super::tools::buttons;
 use super::tools::field;
 use super::*;
+use crate::i18n::tr;
 use crate::omatags;
 
 struct Editor {
@@ -34,7 +35,7 @@ pub(crate) fn after_capture(id: DraftId, names: String, window: &mut Window, cx:
 
 fn show(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
     let title = if seed.is_some() {
-        "Saved to Inbox · Omatags"
+        tr("Saved to Inbox · Omatags")
     } else {
         "Omatags"
     };
@@ -46,7 +47,7 @@ fn show(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
         choices: Vec::new(),
         input: field("", "Work, Travel", window, cx),
         saving: false,
-        status: "Loading system tags…",
+        status: tr("Loading system tags…"),
     }));
     let weak = Rc::downgrade(&editor);
     window.open_dialog(cx, move |dialog, _, cx| {
@@ -69,7 +70,7 @@ fn show(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
                         cx,
                     )),
             )
-            .when(!state.saving, |dialog| dialog.footer(buttons("Save")))
+            .when(!state.saving, |dialog| dialog.footer(buttons(tr("Save"))))
             .on_ok(move |_, w, c| save(id, &editor, w, c))
     });
     window
@@ -94,13 +95,13 @@ fn show(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
                     state.legacy = choices.legacy;
                     state.choices = choices.names;
                     state.status =
-                        "Separate system tags with commas. Dashtext tags stay unchanged.";
+                        tr("Separate system tags with commas. Dashtext tags stay unchanged.");
                     if !state.legacy {
                         state.subscription = Some(observe(&editor, &state.input, w, c));
                     }
                 } else {
                     state.status =
-                        "Couldn’t load tags. Check that Omatags is installed and initialized.";
+                        tr("Couldn’t load tags. Check that Omatags is installed and initialized.");
                 }
                 w.refresh();
             });
@@ -121,7 +122,7 @@ fn save(id: DraftId, editor: &Rc<RefCell<Editor>>, window: &mut Window, cx: &mut
         return true;
     };
     state.saving = true;
-    state.status = "Saving system tags…";
+    state.status = tr("Saving system tags…");
     state.lookup = Task::ready(());
     window.refresh();
     let weak = Rc::downgrade(editor);
@@ -137,7 +138,7 @@ fn save(id: DraftId, editor: &Rc<RefCell<Editor>>, window: &mut Window, cx: &mut
                 } else {
                     let mut state = editor.borrow_mut();
                     state.saving = false;
-                    state.status = "Couldn’t save system tags. Check the names and retry.";
+                    state.status = tr("Couldn’t save system tags. Check the names and retry.");
                     w.refresh();
                 }
             });

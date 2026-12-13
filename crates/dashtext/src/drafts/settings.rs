@@ -1,5 +1,6 @@
 //! Group related preferences so the dialog stays usable in laptop tiles.
 use super::*;
+use crate::i18n::tr;
 use crate::preferences::Preferences;
 
 #[cfg(target_os = "linux")]
@@ -24,62 +25,80 @@ impl Controls {
     fn new(window: &mut Window, cx: &mut App) -> Self {
         let p = Preferences::current(cx);
         Self {
-            appearance: choice(vec!["System", "Light", "Dark"], p.appearance, window, cx),
+            appearance: choice(
+                vec![tr("System"), tr("Light"), tr("Dark")],
+                p.appearance,
+                window,
+                cx,
+            ),
             font: choice(
-                vec!["Default", "Small", "Large", "Extra large"],
+                vec![tr("Default"), tr("Small"), tr("Large"), tr("Extra large")],
                 p.font,
                 window,
                 cx,
             ),
-            typeface: choice(vec!["Monospace", "System", "Serif"], p.typeface, window, cx),
+            typeface: choice(
+                vec![tr("Monospace"), tr("System"), tr("Serif")],
+                p.typeface,
+                window,
+                cx,
+            ),
             spacing: choice(
                 vec![
-                    "Default (1.5)",
-                    "Compact (1.25)",
-                    "Relaxed (1.75)",
-                    "Double (2)",
+                    tr("Default (1.5)"),
+                    tr("Compact (1.25)"),
+                    tr("Relaxed (1.75)"),
+                    tr("Double (2)"),
                 ],
                 p.spacing,
                 window,
                 cx,
             ),
             width: choice(
-                vec!["72 columns", "60 columns", "90 columns", "Full width"],
+                vec![
+                    tr("72 columns"),
+                    tr("60 columns"),
+                    tr("90 columns"),
+                    tr("Full width"),
+                ],
                 p.writing_width,
                 window,
                 cx,
             ),
             motion: choice(
-                vec!["Follow system", "Reduce motion"],
+                vec![tr("Follow system"), tr("Reduce motion")],
                 usize::from(p.reduce_motion),
                 window,
                 cx,
             ),
             resident: choice(
-                vec!["Quit on close", "Stay ready"],
+                vec![tr("Quit on close"), tr("Stay ready")],
                 usize::from(p.resident),
                 window,
                 cx,
             ),
             omatags: choice(
-                vec!["Dashtext only", "Omatags suggestions"],
+                vec![tr("Dashtext only"), tr("Omatags suggestions")],
                 p.tag_source,
                 window,
                 cx,
             ),
             backups: choice(
-                vec!["Daily backups", "Manual only"],
+                vec![tr("Daily backups"), tr("Manual only")],
                 usize::from(p.disable_backups),
                 window,
                 cx,
             ),
-            minutes: field(&p.away_minutes.to_string(), "Minutes", window, cx),
+            minutes: field(&p.away_minutes.to_string(), tr("Minutes"), window, cx),
         }
     }
 
     fn save(&self, window: &mut Window, cx: &mut App) -> bool {
         let Ok(away_minutes) = self.minutes.read(cx).value().trim().parse::<u32>() else {
-            window.push_notification(Notification::error("Enter a whole number of minutes."), cx);
+            window.push_notification(
+                Notification::error(tr("Enter a whole number of minutes.")),
+                cx,
+            );
             return false;
         };
         let prefs = Preferences {
@@ -95,7 +114,7 @@ impl Controls {
             away_minutes,
         };
         if let Err(e) = prefs.save(cx) {
-            report(window, cx, "Couldn’t save preferences.", &e);
+            report(window, cx, tr("Couldn’t save preferences."), &e);
             return false;
         }
         crate::theme::sync_system_appearance(window, cx);
@@ -126,13 +145,13 @@ impl DraftsWindow {
                 .child(
                     Button::new("clients")
                         .small()
-                        .label("Capture API…")
+                        .label(tr("Capture API…"))
                         .on_click(|_, w, c| crate::drafts::clients::manage(w, c)),
                 )
                 .child(
                     Button::new("recover")
                         .small()
-                        .label("Recover drafts…")
+                        .label(tr("Recover drafts…"))
                         .on_click(|_, w, c| crate::drafts::recovery::choose(w, c)),
                 );
             #[cfg(target_os = "linux")]
@@ -143,35 +162,35 @@ impl DraftsWindow {
                     row.child(
                         Button::new("shortcuts")
                             .small()
-                            .label("Shortcuts…")
+                            .label(tr("Shortcuts…"))
                             .on_click(|_, w, c| shortcuts::open(w, c)),
                     )
                 },
             );
             dialog
-                .title("Settings")
+                .title(tr("Settings"))
                 .child(
                     v_flex()
                         .gap_3()
                         .child(pair(
-                            ("Appearance", &controls.appearance),
-                            ("Motion", &controls.motion),
+                            (tr("Appearance"), &controls.appearance),
+                            (tr("Motion"), &controls.motion),
                         ))
                         .child(pair(
-                            ("Typeface", &controls.typeface),
-                            ("Text size", &controls.font),
+                            (tr("Typeface"), &controls.typeface),
+                            (tr("Text size"), &controls.font),
                         ))
                         .child(pair(
-                            ("Line spacing", &controls.spacing),
-                            ("Focus mode width", &controls.width),
+                            (tr("Line spacing"), &controls.spacing),
+                            (tr("Focus mode width"), &controls.width),
                         ))
                         .when(cfg!(target_os = "macos"), |row| {
                             row.child(Select::new(&controls.backups))
                         })
                         .when(!cfg!(target_os = "macos"), |row| {
                             row.child(pair(
-                                ("Last window", &controls.resident),
-                                ("Local backups", &controls.backups),
+                                (tr("Last window"), &controls.resident),
+                                (tr("Local backups"), &controls.backups),
                             ))
                         })
                         .child(
@@ -181,7 +200,7 @@ impl DraftsWindow {
                                 .child(
                                     div()
                                         .flex_1()
-                                        .child("New draft after minutes away (0 disables)"),
+                                        .child(tr("New draft after minutes away (0 disables)")),
                                 )
                                 .child(div().w_20().child(Input::new(&controls.minutes)))
                                 .child(
@@ -189,7 +208,7 @@ impl DraftsWindow {
                                         .flex_1()
                                         .min_w_0()
                                         .gap_1()
-                                        .child("Capture tags")
+                                        .child(tr("Capture tags"))
                                         .child(Select::new(&controls.omatags)),
                                 ),
                         )
@@ -201,7 +220,7 @@ impl DraftsWindow {
                         )
                         .child(buttons_row),
                 )
-                .footer(buttons("Save"))
+                .footer(buttons(tr("Save")))
                 .on_ok(move |_, w, c| values.save(w, c))
         });
     }

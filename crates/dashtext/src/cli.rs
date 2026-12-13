@@ -173,6 +173,9 @@ impl Cli {
             Command::Restore { file, to } => {
                 let destination = to.unwrap_or_else(|| paths.library());
                 let report = Store::backup_library(&file, &destination)?;
+                if destination == paths.library() {
+                    crate::widget::emit(Some("refresh"), None);
+                }
                 println!("Restored {report} to {}", destination.display());
                 Ok(Invocation::Done)
             }

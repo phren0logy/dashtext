@@ -12,6 +12,7 @@ mod capture;
 mod cli;
 mod commands;
 mod drafts;
+mod i18n;
 mod instance;
 mod library;
 mod menus;
@@ -99,6 +100,7 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
         Library::init(store, cx);
         preferences::Preferences::load(cx);
         snapshots::init(snapshot_paths, cx);
+        i18n::init(cx);
         theme::init(cx);
         app::init(cx);
 

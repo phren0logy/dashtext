@@ -17,6 +17,7 @@ use gpui_kit::component::input::MoveUp;
 use super::tools::buttons;
 use super::tools::field;
 use super::*;
+use crate::i18n::tr;
 use crate::omatags;
 
 #[derive(Default)]
@@ -49,13 +50,10 @@ fn row(hit: omatags::Hit, cx: &App) -> Option<Row> {
                 return None;
             }
             draft = Some(id);
-            format!(
-                "Open draft · {}",
-                note.title().chars().take(80).collect::<String>()
-            )
+            tr("Open draft · %1").replace("%1", &note.title().chars().take(80).collect::<String>())
         }
-        ("file", "present") => format!("Copy path · {target}"),
-        ("url", "reference") => format!("Copy URL · {target}"),
+        ("file", "present") => tr("Copy path · %1").replace("%1", &target),
+        ("url", "reference") => tr("Copy URL · %1").replace("%1", &target),
         _ => return None,
     };
     Some(Row {
@@ -73,7 +71,7 @@ fn search(results: &Rc<RefCell<Results>>, name: String, window: &mut Window, cx:
     state.selected = 0;
     state.tag.clear();
     state.tag.clone_from(&name);
-    state.status = "Looking for related items…";
+    state.status = tr("Looking for related items…");
     state.pending = Some(window.spawn(cx, async move |cx| {
         let found = cx
             .background_spawn(async move { omatags::find(&name) })
@@ -92,14 +90,14 @@ fn search(results: &Rc<RefCell<Results>>, name: String, window: &mut Window, cx:
                     .collect();
                 state.scroll.scroll_to_item(0);
                 state.status = if truncated {
-                    "First 50 matches checked. Choose a more specific tag to narrow the list."
+                    tr("First 50 matches checked. Choose a more specific tag to narrow the list.")
                 } else if state.rows.is_empty() {
-                    "No available drafts, files or URLs."
+                    tr("No available drafts, files or URLs.")
                 } else {
-                    "Select a draft to open it or copy a path or URL."
+                    tr("Select a draft to open it or copy a path or URL.")
                 };
             } else {
-                state.status = "Couldn’t search Omatags. Check the tag and try again.";
+                state.status = tr("Couldn’t search Omatags. Check the tag and try again.");
             }
             w.refresh();
         });
@@ -114,7 +112,7 @@ fn suggest(results: &Rc<RefCell<Results>>, query: String, w: &mut Window, c: &mu
     state.selected = 0;
     state.tag.clear();
     state.choices.clear();
-    state.status = "Type a tag and press Enter, or choose a suggestion.";
+    state.status = tr("Type a tag and press Enter, or choose a suggestion.");
     state.pending = Some(w.spawn(c, async move |cx| {
         cx.background_executor().timer(omatags::DELAY).await;
         let result = cx
@@ -139,7 +137,7 @@ fn suggest(results: &Rc<RefCell<Results>>, query: String, w: &mut Window, c: &mu
             if let Ok(names) = result {
                 state.choices = names;
             } else {
-                state.status = "Check that Omatags is installed and initialized.";
+                state.status = tr("Check that Omatags is installed and initialized.");
             }
             w.refresh();
         });
@@ -153,7 +151,7 @@ fn activate(row: &Row, owner: &WeakEntity<DraftsWindow>, w: &mut Window, c: &mut
         _ = owner.update(c, |this, c| this.open_id(id, w, c));
     } else {
         c.write_to_clipboard(ClipboardItem::new_string(row.target.clone()));
-        w.push_notification(Notification::info("Copied"), c);
+        w.push_notification(Notification::info(tr("Copied")), c);
     }
 }
 
@@ -181,7 +179,7 @@ fn search_field(input: &Entity<InputState>, results: &Rc<RefCell<Results>>) -> i
 pub(super) fn browse(window: &mut Window, cx: &mut Context<DraftsWindow>) {
     let owner = cx.weak_entity();
     let results = Rc::new(RefCell::new(Results::default()));
-    let input = field("", "Tag name", window, cx);
+    let input = field("", tr("Tag name"), window, cx);
     let focus = input.focus_handle(cx);
     let weak = Rc::downgrade(&results);
     let subscription = window.subscribe(&input, cx, move |input, event: &InputEvent, w, c| {
@@ -221,7 +219,7 @@ pub(super) fn browse(window: &mut Window, cx: &mut Context<DraftsWindow>) {
         let results = Rc::clone(&results);
         let query = input.clone();
         dialog
-            .title("Browse Omatags")
+            .title(tr("Browse Omatags"))
             .child(search_field(&input, &results))
             .child(h_flex().flex_wrap().children(options))
             .when(!state.tag.is_empty(), |d| {
@@ -237,9 +235,9 @@ pub(super) fn browse(window: &mut Window, cx: &mut Context<DraftsWindow>) {
                     .children(rows),
             )
             .footer(buttons(match &selected {
-                None => "Find",
-                Some(row) if row.draft.is_some() => "Open",
-                Some(_) => "Copy",
+                None => tr("Find"),
+                Some(row) if row.draft.is_some() => tr("Open"),
+                Some(_) => tr("Copy"),
             }))
             .on_ok(move |_, w, c| {
                 if let Some(row) = &selected {

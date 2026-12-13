@@ -9,6 +9,10 @@ const panel = vm.createContext({});
 vm.runInContext(read("Panel.js"), panel);
 const draft = { id: "01900000-0000-7000-8000-000000000001", pinned: true, title: '<img src="https://invalid/"> 📝' };
 
+test("the bar never starts a recurring poll", () => {
+  assert.doesNotMatch(read("BarWidget.qml"), /\brepeat:\s*true/);
+});
+
 test("only bounded, typed titles and UUIDs enter the menu", () => {
   for (const bad of ["", "{", "null", "{}", JSON.stringify(Array(9).fill(draft)),
     JSON.stringify([{...draft, id: "a; rm"}]), JSON.stringify([{...draft, pinned: "no"}])]) {

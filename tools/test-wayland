@@ -79,7 +79,7 @@ if [[ ${DASHTEXT_BENCHMARK:-} == 1 ]]; then
     exit
 fi
 if [[ ${DASHTEXT_TEST_THEMES:-} == 1 ]]; then
-    mkdir -p "$HOME/.local/state/omarchy/current"
+    mkdir -p "$HOME/.local/state/omarchy/current" "$XDG_CONFIG_HOME/omarchy"
     launch
     timeout 8 "$bin" capture
     sleep .8

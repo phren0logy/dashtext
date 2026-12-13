@@ -14,6 +14,22 @@ Keep the workspace, lockfile, browser manifest, PKGBUILD and documentation versi
 
 The release includes a standalone Omarchy plugin Git bundle and tarball. Use a matching version tag such as `v0.6.0`. To offer an early build, mark its draft as a GitHub prerelease before publishing. Promote those same artifacts to stable by clearing the prerelease flag after testing. Give changed builds a new version. The updater compares numeric version and package revision, ignores drafts and includes prereleases only with `--channel beta`. It requires Python 3.11 or newer and a GitHub SHA-256 asset digest. This check relies on the integrity of the fork’s release account.
 
+## Omarchy package pilot
+
+This x86-64 build is a downstream pilot. A GitHub release, AUR listing or local pass does not put it in the Omarchy repositories or default install.
+
+From the project root on Arch, inspect a package without installing it. The second command also uses a trusted [omarchy-pkgs](https://github.com/omacom/omarchy-pkgs#contribute-a-package) checkout, Python 3.14+, jq, makepkg and the matching source tarball beside the package.
+
+```sh
+release=target/release-arch/dashtext-omarchy-0.7.1
+tools/test-omarchy-package "$release"/*.pkg.tar.zst
+OMARCHY_PKGS_DIR=../omarchy-pkgs tools/test-omarchy-package "$release"/*.pkg.tar.zst
+```
+
+For an upstream candidate, copy `$release/aur/dashtext-omarchy/PKGBUILD` to `pkgbuilds/dashtext-omarchy/PKGBUILD` in a separate omarchy-pkgs checkout and place `resources/arch/package.json` alongside it as `.omarchy/package.json`. The checkout-only recipe uses `$startdir` and fails upstream hygiene checks. Verify the source checksum against the published stable release. The [release watch](https://github.com/omacom/omarchy-pkgs/blob/master/docs/upstream-sources.md) skips drafts and prereleases.
+
+From that checkout run `bin/release-owners dashtext-omarchy`, `python helpers/upstream-watch.py check pkgbuilds/dashtext-omarchy` and `bin/build --package dashtext-omarchy`. A dry run only plans the build. Official distribution requires upstream review, CI, merge and publication to edge, followed by promotion to rc and stable.
+
 ## Preview AUR packages
 
 The source package `dashtext-omarchy` compiles the tagged source with the locked Rust dependencies. The prebuilt package `dashtext-omarchy-bin` extracts the x86-64 Arch release. Both provide `dashtext` and share its data directory. Install only one.

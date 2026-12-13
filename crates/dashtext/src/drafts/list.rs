@@ -33,6 +33,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
 
+use crate::i18n::tr;
 use crate::time_format;
 
 /// Longest preview shown under a draft's title, in characters.
@@ -75,7 +76,7 @@ impl Row {
         Self {
             labels: draft
                 .source()
-                .map(|source| SharedString::from(format!("From {source}")))
+                .map(|source| SharedString::from(tr("From %1").replace("%1", source)))
                 .into_iter()
                 .chain(
                     draft
@@ -97,7 +98,7 @@ impl Row {
 
     fn display_title(&self) -> SharedString {
         if self.title.is_empty() {
-            "Empty draft".into()
+            tr("Empty draft").into()
         } else {
             self.title.clone()
         }
@@ -108,21 +109,19 @@ impl Row {
     fn accessible_name(&self, pinned: bool) -> String {
         let mut name = self.display_title().to_string();
         if pinned {
-            name.push_str(", pinned");
+            name.push_str(tr(", pinned"));
         }
         if self.draft.is_flagged() {
-            name.push_str(", flagged");
+            name.push_str(tr(", flagged"));
         }
         if let Some(source) = self.draft.source() {
-            name.push_str(", from ");
-            name.push_str(source);
+            name.push_str(&tr(", from %1").replace("%1", source));
         }
         for tag in self.draft.tags() {
             name.push_str(", #");
             name.push_str(tag);
         }
-        name.push_str(", modified ");
-        name.push_str(&self.date);
+        name.push_str(&tr(", modified %1").replace("%1", &self.date));
         name
     }
 
@@ -158,6 +157,15 @@ impl Row {
 }
 
 impl DraftList {
+    pub(super) fn refresh_language(&mut self) {
+        for row in &mut self.rows {
+            row.date = time_format::short(row.draft.modified_at()).into();
+            if let (Some(source), Some(label)) = (row.draft.source(), row.labels.first_mut()) {
+                *label = tr("From %1").replace("%1", source).into();
+            }
+        }
+    }
+
     pub fn new(workspace: &Workspace, drafts: Vec<Draft>) -> Self {
         let mut list = Self {
             scope: workspace.scope(),
@@ -359,7 +367,9 @@ impl DraftListView {
 
 impl Render for DraftListView {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        List::new(&self.state).search_placeholder("Search").p_1()
+        List::new(&self.state)
+            .search_placeholder(tr("Search"))
+            .p_1()
     }
 }
 
@@ -406,35 +416,35 @@ impl ListDelegate for DraftList {
         let (icon, title, detail) = if self.has_query() {
             (
                 IconName::Search,
-                "No matching drafts",
-                "Try other words, or remove a filter.",
+                tr("No matching drafts"),
+                tr("Try other words, or remove a filter."),
             )
         } else {
             match self.scope {
                 Scope::Inbox => (
                     IconName::Inbox,
-                    "Inbox is empty",
-                    "New and captured drafts land here.",
+                    tr("Inbox is empty"),
+                    tr("New and captured drafts land here."),
                 ),
                 Scope::Flagged => (
                     IconName::Flag,
-                    "No flagged drafts",
-                    "Flag a draft to find it here.",
+                    tr("No flagged drafts"),
+                    tr("Flag a draft to find it here."),
                 ),
                 Scope::Archive => (
                     IconName::Archive,
-                    "Archive is empty",
-                    "Archive drafts you are done with to keep them out of the inbox.",
+                    tr("Archive is empty"),
+                    tr("Archive drafts you are done with to keep them out of the inbox."),
                 ),
                 Scope::All => (
                     IconName::FileText,
-                    "No drafts yet",
-                    "Start typing to create one.",
+                    tr("No drafts yet"),
+                    tr("Start typing to create one."),
                 ),
                 Scope::Trash => (
                     IconName::Trash,
-                    "Trash is empty",
-                    "Drafts in the trash are deleted after 30 days.",
+                    tr("Trash is empty"),
+                    tr("Drafts in the trash are deleted after 30 days."),
                 ),
             }
         };

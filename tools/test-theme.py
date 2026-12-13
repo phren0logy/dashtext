@@ -89,6 +89,33 @@ def check_theme(source, scale):
     print(f"{source.parent.name} @ {scale}x OK", flush=True)
 
 
+def check_language():
+    # Compare a fixed sidebar region away from the caret and status clock.
+    language = root / "config/omarchy/language"
+
+    def sidebar():
+        return subprocess.check_output(["grim", "-g", "10,45 145x205", "-t", "ppm", "-"])
+
+    english = sidebar()
+    for code in ("de", "es-MX", "fr", None):
+        before = sidebar()
+        if code:
+            staging = language.with_suffix(".tmp")
+            staging.write_text(code + "\n")
+            staging.replace(language)
+        else:
+            language.unlink()
+        for _ in range(30):
+            time.sleep(0.1)
+            after = sidebar()
+            if after != before and (after == english) == (code is None):
+                break
+        else:
+            raise RuntimeError(f"Sidebar did not switch language to {code or 'English'}")
+    print("Live language replacement and English fallback passed", flush=True)
+
+
+check_language()
 for scale in (1, 1.25, 1.5, 2):
     set_scale(scale)
     for source in sorted(stock.glob("*/colors.toml")):

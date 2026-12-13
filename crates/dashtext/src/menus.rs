@@ -10,6 +10,7 @@ use gpui_kit::component::input;
 use gpui_kit::component::menu::AppMenuBar;
 
 use crate::commands;
+use crate::i18n::tr;
 
 /// What the menus need to know to label and enable draft commands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -34,99 +35,109 @@ fn build(state: MenuState) -> Vec<Menu> {
     let in_trash = folder == Some(Folder::Trash);
 
     vec![
-        Menu::new("File").items([
-            MenuItem::action("New Draft", commands::NewDraft),
-            MenuItem::action("Save Draft", commands::SaveDraft),
-            MenuItem::action("Quick Capture…", commands::QuickCapture),
+        file_menu(),
+        Menu::new(tr("Edit")).items([
+            MenuItem::action(tr("Undo"), input::Undo),
+            MenuItem::action(tr("Redo"), input::Redo),
             MenuItem::separator(),
-            MenuItem::action("Back Up Library…", commands::BackupLibrary),
-            MenuItem::action("Recover from Backup…", commands::RecoverLibrary),
-            MenuItem::action("Import Markdown Folder…", commands::ImportFolder),
-            MenuItem::action("Export Visible Drafts…", commands::ExportView),
-            MenuItem::action("Settings…", commands::Settings),
-            MenuItem::action("Capture API…", commands::CaptureClients),
-            MenuItem::action("Close Window", commands::CloseWindow),
-            MenuItem::action("Quit", commands::Quit),
-        ]),
-        Menu::new("Edit").items([
-            MenuItem::action("Undo", input::Undo),
-            MenuItem::action("Redo", input::Redo),
+            MenuItem::action(tr("Cut"), input::Cut),
+            MenuItem::action(tr("Copy"), input::Copy),
+            MenuItem::action(tr("Paste"), input::Paste),
             MenuItem::separator(),
-            MenuItem::action("Cut", input::Cut),
-            MenuItem::action("Copy", input::Copy),
-            MenuItem::action("Paste", input::Paste),
-            MenuItem::separator(),
-            MenuItem::action("Select All", input::SelectAll),
+            MenuItem::action(tr("Select All"), input::SelectAll),
         ]),
-        Menu::new("Format").items([
-            MenuItem::action("Bold", commands::MarkdownBold),
-            MenuItem::action("Italic", commands::MarkdownItalic),
-            MenuItem::action("Inline Code", commands::MarkdownCode),
-            MenuItem::action("Heading", commands::MarkdownHeading),
-            MenuItem::action("Toggle Checklist", commands::ToggleChecklist),
-            MenuItem::action("Find and Replace", commands::FindReplace),
-            MenuItem::action("Draft Outline…", commands::DraftOutline),
-            MenuItem::action("Split Preview", commands::ToggleSplitPreview),
-            MenuItem::action("Focus Mode", commands::ToggleFocusMode),
+        Menu::new(tr("Format")).items([
+            MenuItem::action(tr("Bold"), commands::MarkdownBold),
+            MenuItem::action(tr("Italic"), commands::MarkdownItalic),
+            MenuItem::action(tr("Inline Code"), commands::MarkdownCode),
+            MenuItem::action(tr("Heading"), commands::MarkdownHeading),
+            MenuItem::action(tr("Toggle Checklist"), commands::ToggleChecklist),
+            MenuItem::action(tr("Find and Replace"), commands::FindReplace),
+            MenuItem::action(tr("Draft Outline…"), commands::DraftOutline),
+            MenuItem::action(tr("Split Preview"), commands::ToggleSplitPreview),
+            MenuItem::action(tr("Focus Mode"), commands::ToggleFocusMode),
         ]),
-        Menu::new("Library").items([
-            MenuItem::action("Quick Open…", commands::QuickOpen),
-            MenuItem::action("Pin or Unpin", commands::TogglePin),
-            MenuItem::action("Copy Draft Link", commands::CopyLink),
-            MenuItem::action("Links and Backlinks…", commands::LinkedDrafts),
-            MenuItem::action("Select Drafts…", commands::BulkEdit),
-            MenuItem::action("Process Inbox", commands::ProcessInbox),
-            MenuItem::action("Undo Last Move", commands::UndoMove),
-            MenuItem::action("Today’s Note", commands::DailyNote),
-            MenuItem::action("New from Template…", commands::FromTemplate),
+        Menu::new(tr("Library")).items([
+            MenuItem::action(tr("Quick Open…"), commands::QuickOpen),
+            MenuItem::action(tr("Pin or Unpin"), commands::TogglePin),
+            MenuItem::action(tr("Copy Draft Link"), commands::CopyLink),
+            MenuItem::action(tr("Links and Backlinks…"), commands::LinkedDrafts),
+            MenuItem::action(tr("Select Drafts…"), commands::BulkEdit),
+            MenuItem::action(tr("Process Inbox"), commands::ProcessInbox),
+            MenuItem::action(tr("Undo Last Move"), commands::UndoMove),
+            MenuItem::action(tr("Today’s Note"), commands::DailyNote),
+            MenuItem::action(tr("New from Template…"), commands::FromTemplate),
         ]),
-        Menu::new("Draft").items([
-            MenuItem::action("Tags…", commands::EditTags).disabled(no_draft || in_trash),
-            MenuItem::action("Markdown Preview", commands::Preview),
-            MenuItem::action("Version History…", commands::History).disabled(no_draft || in_trash),
+        Menu::new(tr("Draft")).items([
+            MenuItem::action(tr("Tags…"), commands::EditTags).disabled(no_draft || in_trash),
+            MenuItem::action(tr("Markdown Preview"), commands::Preview),
+            MenuItem::action(tr("Version History…"), commands::History)
+                .disabled(no_draft || in_trash),
             #[cfg(unix)]
-            MenuItem::action("Run Action…", commands::RunAction).disabled(in_trash),
+            MenuItem::action(tr("Run Action…"), commands::RunAction).disabled(in_trash),
             #[cfg(unix)]
-            MenuItem::action("Action Log…", commands::ActionLog).disabled(no_draft || in_trash),
+            MenuItem::action(tr("Action Log…"), commands::ActionLog).disabled(no_draft || in_trash),
             #[cfg(unix)]
-            MenuItem::action("Manage Actions…", commands::ManageActions),
+            MenuItem::action(tr("Manage Actions…"), commands::ManageActions),
             MenuItem::action(
-                if flagged { "Unflag" } else { "Flag" },
+                if flagged { tr("Unflag") } else { tr("Flag") },
                 commands::ToggleFlag,
             )
             .disabled(no_draft || in_trash),
             MenuItem::action(
                 if folder == Some(Folder::Inbox) {
-                    "Archive"
+                    tr("Archive")
                 } else {
-                    "Move to Inbox"
+                    tr("Move to Inbox")
                 },
                 commands::ToggleArchive,
             )
             .disabled(no_draft || in_trash),
             MenuItem::action(
-                if in_trash { "Restore" } else { "Move to Trash" },
+                if in_trash {
+                    tr("Restore")
+                } else {
+                    tr("Move to Trash")
+                },
                 commands::ToggleTrash,
             )
             .disabled(no_draft),
             MenuItem::separator(),
-            MenuItem::action("Delete…", commands::DeleteDraft).disabled(!in_trash),
-            MenuItem::action("Empty Trash…", commands::EmptyTrash).disabled(state.trash_is_empty),
+            MenuItem::action(tr("Delete…"), commands::DeleteDraft).disabled(!in_trash),
+            MenuItem::action(tr("Empty Trash…"), commands::EmptyTrash)
+                .disabled(state.trash_is_empty),
         ]),
-        Menu::new("Workspace").items([
-            MenuItem::action("New Workspace…", commands::NewWorkspace),
-            MenuItem::action("Edit Workspace…", commands::EditWorkspace),
-            MenuItem::action("Delete Workspace…", commands::DeleteWorkspace),
+        Menu::new(tr("Workspace")).items([
+            MenuItem::action(tr("New Workspace…"), commands::NewWorkspace),
+            MenuItem::action(tr("Edit Workspace…"), commands::EditWorkspace),
+            MenuItem::action(tr("Delete Workspace…"), commands::DeleteWorkspace),
         ]),
-        Menu::new("View").items([
-            MenuItem::action("Inbox", commands::ShowInbox),
-            MenuItem::action("Flagged", commands::ShowFlagged),
-            MenuItem::action("Archive", commands::ShowArchive),
-            MenuItem::action("All", commands::ShowAll),
-            MenuItem::action("Trash", commands::ShowTrash),
+        Menu::new(tr("View")).items([
+            MenuItem::action(tr("Inbox"), commands::ShowInbox),
+            MenuItem::action(tr("Flagged"), commands::ShowFlagged),
+            MenuItem::action(tr("Archive folder"), commands::ShowArchive),
+            MenuItem::action(tr("All"), commands::ShowAll),
+            MenuItem::action(tr("Trash"), commands::ShowTrash),
             MenuItem::separator(),
-            MenuItem::action("Toggle Library", commands::ToggleLibrary),
-            MenuItem::action("Search", commands::FocusSearch),
+            MenuItem::action(tr("Toggle Library"), commands::ToggleLibrary),
+            MenuItem::action(tr("Search"), commands::FocusSearch),
         ]),
     ]
+}
+
+fn file_menu() -> Menu {
+    Menu::new(tr("File")).items([
+        MenuItem::action(tr("New Draft"), commands::NewDraft),
+        MenuItem::action(tr("Save Draft"), commands::SaveDraft),
+        MenuItem::action(tr("Quick Capture…"), commands::QuickCapture),
+        MenuItem::separator(),
+        MenuItem::action(tr("Back Up Library…"), commands::BackupLibrary),
+        MenuItem::action(tr("Recover from Backup…"), commands::RecoverLibrary),
+        MenuItem::action(tr("Import Markdown Folder…"), commands::ImportFolder),
+        MenuItem::action(tr("Export Visible Drafts…"), commands::ExportView),
+        MenuItem::action(tr("Settings…"), commands::Settings),
+        MenuItem::action(tr("Capture API…"), commands::CaptureClients),
+        MenuItem::action(tr("Close Window"), commands::CloseWindow),
+        MenuItem::action(tr("Quit"), commands::Quit),
+    ])
 }

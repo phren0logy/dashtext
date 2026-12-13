@@ -36,6 +36,9 @@ fn apply_preference(window: Option<&mut Window>, cx: &mut App) {
 }
 
 #[cfg(target_os = "linux")]
+mod desktop;
+
+#[cfg(target_os = "linux")]
 mod omarchy {
     use std::fs;
     use std::io::ErrorKind;
@@ -58,12 +61,15 @@ mod omarchy {
     use notify::RecursiveMode;
     use notify::Watcher as _;
 
+    use super::desktop;
+
     // Applying a palette registers it for its mode. Save both defaults so
     // removing the integration also restores subsequent light/dark switches.
     pub(super) struct SystemThemes {
         light: Rc<ThemeConfig>,
         dark: Rc<ThemeConfig>,
         mono: SharedString,
+        metrics: desktop::Metrics,
     }
 
     impl Global for SystemThemes {}
@@ -97,18 +103,26 @@ mod omarchy {
             return;
         }
         let path = current.join("theme/dashtext.json");
+        let shell = dirs.home_dir().join(".config/omarchy/shell.toml");
         if let Err(error) = watch(
             &current,
+            &shell,
             &path,
             &dirs.home_dir().join(".config/fontconfig"),
             cx,
         ) {
             log::warn!("could not watch Omarchy theme: {error}");
         }
-        reload(&path, cx);
+        reload(&path, &shell, cx);
     }
 
-    fn watch(current: &Path, path: &Path, fonts: &Path, cx: &mut App) -> notify::Result<()> {
+    fn watch(
+        current: &Path,
+        shell: &Path,
+        path: &Path,
+        fonts: &Path,
+        cx: &mut App,
+    ) -> notify::Result<()> {
         // Omarchy builds next-theme/ and moves it to theme/. A watch on
         // theme/ itself would disappear on the very first switch.
         let toggles = current.with_file_name("toggles");
@@ -120,6 +134,8 @@ mod omarchy {
             current.join("theme"),
             current.join("theme.generation"),
             path.to_owned(),
+            path.with_file_name("shell.toml"),
+            shell.to_owned(),
             fonts.join("fonts.conf"),
         ];
         let (sender, changes) = async_channel::bounded(1);
@@ -153,6 +169,13 @@ mod omarchy {
         {
             log::warn!("could not watch Omarchy fonts: {error}");
         }
+        if let Some(dir) = shell.parent()
+            && dir.is_dir()
+            && let Err(error) = watcher.watch(dir, RecursiveMode::NonRecursive)
+        {
+            log::warn!("could not watch Omarchy text size: {error}");
+        }
+        let shell = shell.to_owned();
         let path = path.to_owned();
         cx.spawn(async move |cx| {
             while changes.recv().await.is_ok() {
@@ -168,7 +191,7 @@ mod omarchy {
                 }
                 cx.update(|cx| {
                     super::sync_motion(cx);
-                    reload(&path, cx);
+                    reload(&path, &shell, cx);
                 });
             }
         })
@@ -192,7 +215,7 @@ mod omarchy {
             .map(SharedString::from)
     }
 
-    fn reload(path: &Path, cx: &mut App) {
+    fn reload(path: &Path, shell: &Path, cx: &mut App) {
         match fs::read(path) {
             Ok(bytes) => match parse(&bytes) {
                 Ok(mut config) => {
@@ -202,10 +225,17 @@ mod omarchy {
                             light: Rc::clone(&theme.light_theme),
                             dark: Rc::clone(&theme.dark_theme),
                             mono: theme.mono_font_family.clone(),
+                            metrics: desktop::Metrics::capture(theme),
                         });
                     }
                     config.mono_font_family = monospace(cx);
-                    Theme::update(cx, |theme| theme.apply_config(&Rc::new(config)));
+                    let scale = desktop::scale(shell, &path.with_file_name("shell.toml"));
+                    let metrics = cx.global::<SystemThemes>().metrics;
+                    let radius = desktop::Radius::current(cx);
+                    Theme::update(cx, |theme| {
+                        theme.apply_config(&Rc::new(config));
+                        metrics.apply(theme, scale, radius);
+                    });
                 }
                 Err(error) => log::warn!("invalid {}: {error}", path.display()),
             },
@@ -216,6 +246,7 @@ mod omarchy {
                     theme.light_theme = defaults.light;
                     theme.dark_theme = defaults.dark;
                     theme.mono_font_family = defaults.mono;
+                    defaults.metrics.restore(theme);
                     super::apply_preference(None, cx);
                 }
             }
@@ -373,16 +404,29 @@ mod omarchy {
         fn switches_modes_and_restores_system_defaults(cx: &mut TestAppContext) {
             let dir = tempfile::tempdir().expect("temp dir");
             let path = dir.path().join("dashtext.json");
+            let shell = dir.path().join("user.toml");
             cx.update(|cx| {
                 gpui_kit::init(cx);
+                cx.set_global(desktop::Radius::default());
                 let original = Theme::global(cx);
+                let initial_sizes = (
+                    original.font_size,
+                    original.mono_font_size,
+                    original.radius,
+                    original.radius_lg,
+                );
+                fs::write(&shell, "[font]\nbase-size = 18").expect("shell settings");
                 let light = Rc::clone(&original.light_theme);
                 let dark = Rc::clone(&original.dark_theme);
                 for mode in ["dark", "light"] {
                     fs::write(&path, palette(mode)).expect("write theme");
-                    reload(&path, cx);
+                    reload(&path, &shell, cx);
                     let theme = Theme::global(cx);
                     assert_eq!(theme.is_dark(), mode == "dark");
+                    assert_eq!(theme.font_size, initial_sizes.0 * 1.5);
+                    assert_eq!(theme.mono_font_size, initial_sizes.1 * 1.5);
+                    assert_eq!(theme.radius, gpui_kit::Pixels::default());
+                    assert_eq!(theme.radius_lg, gpui_kit::Pixels::default());
                     assert_eq!(theme.highlight_theme.appearance, theme.mode);
                     assert_eq!(
                         theme
@@ -399,12 +443,21 @@ mod omarchy {
                     );
                 }
                 fs::write(&path, b"{}").expect("write invalid theme");
-                reload(&path, cx);
+                reload(&path, &shell, cx);
                 assert_eq!(Theme::global(cx).mode, ThemeMode::Light);
                 assert!(cx.has_global::<SystemThemes>());
                 fs::remove_file(&path).expect("remove theme");
-                reload(&path, cx);
+                reload(&path, &shell, cx);
                 let theme = Theme::global(cx);
+                assert_eq!(
+                    (
+                        theme.font_size,
+                        theme.mono_font_size,
+                        theme.radius,
+                        theme.radius_lg
+                    ),
+                    initial_sizes
+                );
                 assert!(Rc::ptr_eq(&theme.light_theme, &light));
                 assert!(Rc::ptr_eq(&theme.dark_theme, &dark));
             });

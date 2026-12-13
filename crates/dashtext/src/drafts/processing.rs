@@ -3,6 +3,7 @@
 use gpui_kit::KeyDownEvent;
 
 use super::*;
+use crate::i18n::tr;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct LastMove {
@@ -20,9 +21,9 @@ impl DraftsWindow {
         cx: &mut Context<Self>,
     ) {
         let message = match moved.folder() {
-            Folder::Inbox => "Moved to Inbox",
-            Folder::Archive => "Archived",
-            Folder::Trash => "Moved to Trash",
+            Folder::Inbox => tr("Moved to Inbox"),
+            Folder::Archive => tr("Archived"),
+            Folder::Trash => tr("Moved to Trash"),
         };
         let movement = LastMove {
             id: moved.id(),
@@ -38,10 +39,10 @@ impl DraftsWindow {
                 .action(move |_, _, _| {
                     let owner = owner.clone();
                     Button::new("undo-move")
-                        .label("Undo")
+                        .label(tr("Undo"))
                         .small()
                         .tooltip_with_action(
-                            "Undo last move",
+                            tr("Undo last move"),
                             &commands::UndoMove,
                             Some(DRAFTS_CONTEXT),
                         )
@@ -68,11 +69,11 @@ impl DraftsWindow {
         });
         match result {
             Err(error) => {
-                report(window, cx, "Couldn’t undo the move.", &error);
+                report(window, cx, tr("Couldn’t undo the move."), &error);
                 return;
             }
             Ok(None) => window.push_notification(
-                Notification::warning("This draft was moved again or deleted."),
+                Notification::warning(tr("This draft was moved again or deleted.")),
                 cx,
             ),
             Ok(Some(draft)) => {
@@ -168,14 +169,14 @@ impl DraftsWindow {
             )
             .when(count > 0, |row| {
                 row.children([
-                    "J/K Navigate",
-                    "A Archive",
-                    "T Trash",
-                    "F Flag",
-                    "Enter Edit",
+                    tr("J/K Navigate"),
+                    tr("A Archive"),
+                    tr("T Trash"),
+                    tr("F Flag"),
+                    tr("Enter Edit"),
                 ])
             })
-            .when(self.last_move.is_some(), |row| row.child("Z Undo"))
-            .child("Esc Exit")
+            .when(self.last_move.is_some(), |row| row.child(tr("Z Undo")))
+            .child(tr("Esc Exit"))
     }
 }

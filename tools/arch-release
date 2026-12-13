@@ -23,7 +23,9 @@ cp "$scratch/$prefix/resources/arch/PKGBUILD" "$scratch/$prefix/target/arch/"
 (
     cd "$scratch/$prefix/target/arch"
     PKGDEST="$out" makepkg --clean --force
-    "$scratch/$prefix/tools/test-upgrade" "$(PKGDEST="$out" makepkg --packagelist)"
+    package=$(PKGDEST="$out" makepkg --packagelist)
+    "$scratch/$prefix/tools/test-upgrade" "$package"
+    "$scratch/$prefix/tools/test-omarchy-package" "$package"
     "$scratch/$prefix/tools/package-plugin" "$out"
 )
 (

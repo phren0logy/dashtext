@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Inspect a downstream pilot without installing or running its payload.
+set -euo pipefail
+export LC_ALL=C
+if (( $# != 1 )); then
+    echo "Usage: $0 path/to/dashtext-omarchy-*.pkg.tar.zst" >&2
+    exit 2
+fi
+root=$(realpath "$(dirname "$0")/..")
+pkg=$(realpath -e "$1")
+name=dashtext-omarchy
+version=$(sed -n 's/^pkgver=//p' "$root/resources/arch/PKGBUILD")
+revision=$(sed -n 's/^pkgrel=//p' "$root/resources/arch/PKGBUILD")
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+
+bsdtar -xOf "$pkg" .PKGINFO > "$tmp/info"
+bsdtar -tf "$pkg" > "$tmp/files"
+require() {
+    grep -Fxq -- "$2" "$tmp/$1" || { echo "Missing $1 entry: $2" >&2; exit 1; }
+}
+require info "pkgname = $name"
+require info "pkgver = $version-$revision"
+require info "arch = x86_64"
+require info "provides = dashtext=$version"
+require info "conflict = dashtext"
+
+# Dashtext needs no special groups, writable shared paths, links or install hooks.
+bsdtar -tvf "$pkg" --numeric-owner > "$tmp/modes"
+awk '
+    $3 != 0 || $4 != 0 || !/^(-rw-r--r--|-rwxr-xr-x|drwxr-xr-x) / {
+        print "Unexpected owner or permissions:", $0; bad=1
+    }
+    END { exit bad }
+' "$tmp/modes"
+for command in dashtext dashtext-share; do
+    grep -Eq "^-rwxr-xr-x .* usr/bin/$command$" "$tmp/modes" || {
+        echo "Missing executable: usr/bin/$command" >&2
+        exit 1
+    }
+done
+awk '
+    !/^(\.PKGINFO|\.BUILDINFO|\.MTREE|usr\/.*)$/ || /(^|\/)\.\.(\/|$)/ || /^usr\/share\/omarchy\// {
+        print "Unexpected package path:", $0; bad=1
+    }
+    END { exit bad }
+' "$tmp/files"
+require files usr/share/applications/app.dashtext.Dashtext.desktop
+require files usr/share/licenses/$name/LICENSE
+for asset in integration.py dashtext.lua dashtext.json.tpl phren0logy.dashtext/{manifest.json,BarWidget.qml,Panel.js,reader.py,i18n/en.json}; do
+    require files "usr/share/dashtext/omarchy/$asset"
+done
+echo "PASS: downstream $name $version-$revision package layout and metadata"
+
+if [[ -z ${OMARCHY_PKGS_DIR:-} ]]; then
+    echo "Skipped upstream checks. Set OMARCHY_PKGS_DIR to a trusted omacom/omarchy-pkgs checkout."
+    exit 0
+fi
+
+# Regenerate from local assets, isolating the selected revision from older builds.
+mkdir "$tmp/assets"
+ln -s "$pkg" "$(dirname "$pkg")/$name-$version.tar.gz" "$tmp/assets/"
+"$root/tools/aur-recipes" "v$version" "$tmp/aur" --local "$tmp/assets"
+export PKGBUILDS_DIR="$tmp/pkgbuilds"
+recipe="$PKGBUILDS_DIR/$name"
+mkdir -p "$recipe/.omarchy"
+cp "$tmp/aur/$name/PKGBUILD" "$recipe/"
+cp "$root/resources/arch/package.json" "$recipe/.omarchy/"
+# shellcheck source=/dev/null
+source "$OMARCHY_PKGS_DIR/helpers/package-owners.sh"
+# shellcheck source=/dev/null
+source "$OMARCHY_PKGS_DIR/helpers/package-metadata.sh"
+check_package_owners "$pkg"
+validate_package_metadata "$recipe"
+python3 "$OMARCHY_PKGS_DIR/tests/recipe-hygiene.py"
+echo "PASS: local Omarchy ownership, metadata and recipe checks"

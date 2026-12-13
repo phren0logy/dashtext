@@ -61,19 +61,18 @@ Click the count for Inbox, right-click for Quick Capture, or middle-click to sea
 
 Choose **Capture from clipboard history…** to view up to ten text previews from Omarchy’s local clipboard history. Choose one to save it to Inbox without changing the clipboard. Dashtext reads history only on request, excludes images and entries marked sensitive, and clears previews when the menu closes. If the history changes before you choose, reopen it to see the new list. Turning off `showTitles` also hides this feature. Other clips may still contain private information.
 
-Widget 0.6.2 uses Python 3 to limit how much data it reads. It stops stalled reads after two seconds. Closing the menu cancels pending title and clipboard reads.
+The widget uses Python 3 to limit how much data it reads. It stops stalled reads after two seconds. Closing the menu cancels pending title and clipboard reads.
 
-A dot marks unfinished capture text. A brief confirmation shows where a capture was saved. The widget checks `dashtext list --widget-state` at startup and when the menu opens. Local save events refresh it immediately, even when the 30-second fallback timer is disabled. These events contain no draft titles or text.
+A dot marks unfinished capture text. A brief confirmation shows where a capture was saved. Dashtext sends local change events without draft titles or text. The widget also checks the Inbox count and pending capture at startup, when you open the menu, when the bar reappears and when you return after a minute of inactivity.
 
-Hide titles for screen sharing, disable periodic checks or turn off save confirmations independently. Each option accepts `true` to restore the default.
+Hide titles for screen sharing or turn off save confirmations independently. Each option accepts `true` to restore the default.
 
 ```sh
 omarchy bar set phren0logy.dashtext showTitles false --json
-omarchy bar set phren0logy.dashtext autoRefresh false --json
 omarchy bar set phren0logy.dashtext confirmSaves false --json
 ```
 
-The chevron and hover marker follow Omarchy’s animation settings and accent color. The timer pauses while the widget is hidden or covered by a fullscreen window. No Dashtext background service is required.
+The bundled widget includes all 50 current Omarchy languages and mirrors icon spacing for right-to-left text. The chevron and hover marker follow Omarchy’s animation settings and accent color. The widget skips checks while hidden, locked or covered by a fullscreen window. It no longer polls on a timer. No Dashtext background service is required.
 
 Run `dashtext omarchy widget remove` to remove the widget independently of your shortcuts and theme integration.
 

@@ -12,6 +12,10 @@ Follow [Drafts](https://docs.getdrafts.com/) for terminology, workflows, and key
 
 For example, keep `Ctrl+Shift+P` for the action picker on Linux, matching the [Drafts command palette](https://docs.getdrafts.com/docs/drafts/command-palette) with the platform modifier. Keep `Super+D` for [quick capture](https://docs.getdrafts.com/docs/extensions/capture-window) on Omarchy because `Super+Shift+2` moves a window to workspace 2.
 
+## Desktop acceptance
+
+Apply the [Omarchy acceptance criteria](README.md#omarchy-acceptance-criteria) to every desktop change. Keep Rust and GPUI. Check keyboard access, focus, recovery, live desktop preferences and idle behavior. Exercise a standalone desktop too. Preserve user configuration on install, upgrade and removal. Run the relevant integration checks below the criteria and report any gaps.
+
 ## Development Commands
 
 ```bash

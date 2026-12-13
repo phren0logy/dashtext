@@ -74,6 +74,7 @@ use self::list::DraftList;
 use self::list::DraftListView;
 use crate::commands;
 use crate::commands::DRAFTS_CONTEXT;
+use crate::i18n::tr;
 use crate::library::Library;
 use crate::library::LibraryEvent;
 use crate::menus;
@@ -149,6 +150,7 @@ impl DraftsWindow {
 
         let processing = cx.focus_handle();
         let subscriptions = vec![
+            cx.observe_global::<crate::i18n::Language>(Self::language_changed),
             cx.on_blur(&processing, window, |_, _, cx| cx.notify()),
             cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
                 LibraryEvent::Saved(draft) => this.apply_saved(draft, window, cx),
@@ -160,7 +162,7 @@ impl DraftsWindow {
                 DraftEditorEvent::Created(id) => this.select_in_list(*id, window, cx),
                 DraftEditorEvent::Conflict(id) => {
                     if this.editor.read(cx).draft_id()==Some(*id){this.select_in_list(*id,window,cx);}
-                    window.push_notification(Notification::warning("Another edit arrived. Saved your text as a new Inbox draft tagged conflict."),cx);
+                    window.push_notification(Notification::warning(tr("Another edit arrived. Saved your text as a new Inbox draft tagged conflict.")),cx);
                 }
             }),
             cx.observe_window_activation(window, Self::activation_changed),
@@ -240,6 +242,16 @@ impl DraftsWindow {
     fn save_pending(&self, cx: &mut Context<Self>) -> bool {
         self.editor.update(cx, DraftEditor::save);
         self.editor.read(cx).error().is_none()
+    }
+
+    fn language_changed(&mut self, cx: &mut Context<Self>) {
+        self.list.update(cx, |list, cx| {
+            list.delegate_mut().refresh_language();
+            cx.notify();
+        });
+        self.menu_state = None;
+        self.sync_menus(cx);
+        cx.notify();
     }
 
     fn scope(&self) -> Scope {
@@ -471,7 +483,7 @@ impl DraftsWindow {
         match result {
             // Unflagging in the Flagged view takes the draft out of the list.
             Ok(saved) => self.move_on_if_gone(&saved, neighbor, window, cx),
-            Err(error) => report(window, cx, "Couldn’t change the flag.", &error),
+            Err(error) => report(window, cx, tr("Couldn’t change the flag."), &error),
         }
     }
 
@@ -514,7 +526,7 @@ impl DraftsWindow {
         {
             Ok(moved) => moved,
             Err(error) => {
-                report(window, cx, "Couldn’t move the draft.", &error);
+                report(window, cx, tr("Couldn’t move the draft."), &error);
                 return;
             }
         };
@@ -559,16 +571,16 @@ impl DraftsWindow {
             return;
         }
         let title = match draft.title() {
-            "" => "Delete this draft?".to_owned(),
-            title => format!("Delete “{}”?", truncate(title, 40)),
+            "" => tr("Delete this draft?").to_owned(),
+            title => tr("Delete “%1”?").replace("%1", &truncate(title, 40)),
         };
         let this = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let this = this.clone();
             dialog
                 .title(title.clone())
-                .description("This can’t be undone.")
-                .ok_text("Delete")
+                .description(tr("This can’t be undone."))
+                .ok_text(tr("Delete"))
                 .ok_variant(ButtonVariant::Danger)
                 .show_cancel(true)
                 .on_ok(move |_, window, cx| {
@@ -590,7 +602,7 @@ impl DraftsWindow {
             .library
             .update(cx, |library, cx| library.delete(draft.id(), cx))
         {
-            report(window, cx, "Couldn’t delete the draft.", &error);
+            report(window, cx, tr("Couldn’t delete the draft."), &error);
             return;
         }
         match neighbor {
@@ -606,16 +618,16 @@ impl DraftsWindow {
         }
         let this = cx.entity().downgrade();
         let title = if count == 1 {
-            "Delete 1 draft in the trash?".to_owned()
+            tr("Delete 1 draft in the trash?").to_owned()
         } else {
-            format!("Delete {count} drafts in the trash?")
+            tr("Delete %1 drafts in the trash?").replace("%1", &count.to_string())
         };
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let this = this.clone();
             dialog
                 .title(title.clone())
-                .description("This can’t be undone.")
-                .ok_text("Empty Trash")
+                .description(tr("This can’t be undone."))
+                .ok_text(tr("Empty Trash"))
                 .ok_variant(ButtonVariant::Danger)
                 .show_cancel(true)
                 .on_ok(move |_, window, cx| {
@@ -631,7 +643,9 @@ impl DraftsWindow {
                                 log::debug!("drafts window closed: {error}");
                             }
                         }
-                        Ok(Err(error)) => report(window, cx, "Couldn’t empty the trash.", &error),
+                        Ok(Err(error)) => {
+                            report(window, cx, tr("Couldn’t empty the trash."), &error);
+                        }
                         Err(error) => log::debug!("drafts window closed: {error}"),
                     }
                     true
@@ -661,13 +675,13 @@ impl DraftsWindow {
             .w_56()
             // Room for the traffic lights, level with the pane headers.
             .when(cfg!(target_os = "macos"), |this| this.header(div().h_9()))
-            .child(SidebarGroup::new("Library").child(SidebarMenu::new().children(items)))
+            .child(SidebarGroup::new(tr("Library")).child(SidebarMenu::new().children(items)))
             .child(self.workspace_menu(cx))
             .when(
                 crate::preferences::Preferences::current(cx).tag_source == 1,
                 |sidebar| {
                     sidebar.child(
-                        SidebarGroup::new("System").child(
+                        SidebarGroup::new(tr("System")).child(
                             SidebarMenu::new().child(
                                 SidebarMenuItem::new("Omatags…")
                                     .icon(IconName::Tags)
@@ -693,9 +707,9 @@ impl DraftsWindow {
                                 .small()
                                 .w_full()
                                 .icon(IconName::CalendarDays)
-                                .label("Today’s Note")
+                                .label(tr("Today’s Note"))
                                 .tooltip_with_action(
-                                    "Open today’s note",
+                                    tr("Open today’s note"),
                                     &commands::DailyNote,
                                     Some(DRAFTS_CONTEXT),
                                 )
@@ -709,9 +723,9 @@ impl DraftsWindow {
                                 .small()
                                 .w_full()
                                 .icon(IconName::Zap)
-                                .label("Quick Capture")
+                                .label(tr("Quick Capture"))
                                 .tooltip_with_action(
-                                    "Open quick capture",
+                                    tr("Open quick capture"),
                                     &commands::QuickCapture,
                                     None,
                                 )
@@ -811,7 +825,7 @@ impl DraftsWindow {
                             Button::new("show-editor")
                                 .ghost()
                                 .small()
-                                .label("Editor")
+                                .label(tr("Editor"))
                                 .on_click(|_, w, c| {
                                     w.dispatch_action(commands::ToggleLibrary.boxed_clone(), c);
                                 }),
@@ -822,7 +836,7 @@ impl DraftsWindow {
                             Button::new("empty-trash")
                                 .ghost()
                                 .small()
-                                .label("Empty Trash…")
+                                .label(tr("Empty Trash…"))
                                 .disabled(count == 0)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.confirm_empty_trash(window, cx);
@@ -835,7 +849,7 @@ impl DraftsWindow {
                             .small()
                             .icon(IconName::SquarePen)
                             .tooltip_with_action(
-                                "New draft",
+                                tr("New draft"),
                                 &commands::NewDraft,
                                 Some(DRAFTS_CONTEXT),
                             )
@@ -861,6 +875,17 @@ impl DraftsWindow {
             )
     }
 
+    fn location_label(&self, folder: Option<Folder>) -> Option<&'static str> {
+        // Views spanning folders say where the draft lives; elsewhere the
+        // list header already does.
+        match (self.scope(), folder) {
+            (Scope::Flagged | Scope::All, Some(Folder::Inbox)) => Some(tr("In Inbox")),
+            (Scope::Flagged | Scope::All, Some(Folder::Archive)) => Some(tr("In Archive")),
+            (_, None) => Some(tr("New draft")),
+            _ => None,
+        }
+    }
+
     fn render_toolbar(&self, single: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let draft = self.current_draft(cx);
         let exists = draft.is_some();
@@ -870,15 +895,7 @@ impl DraftsWindow {
             .as_ref()
             .is_some_and(|d| self.list.read(cx).delegate().pins.contains(&d.id()));
         let in_trash = folder == Some(Folder::Trash);
-        // Views spanning folders say where the draft lives; elsewhere the
-        // list header already does.
-        let location = match (self.scope(), folder) {
-            (Scope::Flagged | Scope::All, Some(Folder::Inbox)) => Some("In Inbox"),
-            (Scope::Flagged | Scope::All, Some(Folder::Archive)) => Some("In Archive"),
-            (_, None) => Some("New draft"),
-            _ => None,
-        };
-
+        let location = self.location_label(folder);
         h_flex()
             .h_12()
             .bg(cx.theme().title_bar)
@@ -899,9 +916,9 @@ impl DraftsWindow {
                     })
                     .tooltip_with_action(
                         if single {
-                            "Show library"
+                            tr("Show library")
                         } else {
-                            "Hide library"
+                            tr("Hide library")
                         },
                         &commands::ToggleLibrary,
                         Some(DRAFTS_CONTEXT),
@@ -928,7 +945,11 @@ impl DraftsWindow {
                     .toggled(pinned)
                     .disabled(!exists || in_trash)
                     .tooltip_with_action(
-                        if pinned { "Unpin draft" } else { "Pin draft" },
+                        if pinned {
+                            tr("Unpin draft")
+                        } else {
+                            tr("Pin draft")
+                        },
                         &commands::TogglePin,
                         Some(DRAFTS_CONTEXT),
                     )
@@ -939,7 +960,7 @@ impl DraftsWindow {
                     .ghost()
                     .small()
                     .icon(IconName::Tags)
-                    .tooltip_with_action("Edit tags", &commands::EditTags, Some(DRAFTS_CONTEXT))
+                    .tooltip_with_action(tr("Edit tags"), &commands::EditTags, Some(DRAFTS_CONTEXT))
                     .disabled(!exists || in_trash)
                     .on_click(|_, w, c| w.dispatch_action(commands::EditTags.boxed_clone(), c)),
             )
@@ -949,7 +970,7 @@ impl DraftsWindow {
                     .small()
                     .icon(IconName::Eye)
                     .tooltip_with_action(
-                        "Markdown preview",
+                        tr("Markdown preview"),
                         &commands::Preview,
                         Some(DRAFTS_CONTEXT),
                     )
@@ -983,7 +1004,7 @@ impl DraftsWindow {
                     .toggled(flagged)
                     .disabled(!exists)
                     .tooltip_with_action(
-                        if flagged { "Unflag" } else { "Flag" },
+                        if flagged { tr("Unflag") } else { tr("Flag") },
                         &commands::ToggleFlag,
                         Some(DRAFTS_CONTEXT),
                     )
@@ -1000,7 +1021,11 @@ impl DraftsWindow {
                     })
                     .disabled(!exists)
                     .tooltip_with_action(
-                        if archived { "Move to Inbox" } else { "Archive" },
+                        if archived {
+                            tr("Move to Inbox")
+                        } else {
+                            tr("Archive")
+                        },
                         &commands::ToggleArchive,
                         Some(DRAFTS_CONTEXT),
                     )
@@ -1013,7 +1038,7 @@ impl DraftsWindow {
                     .icon(IconName::Trash)
                     .disabled(!exists)
                     .tooltip_with_action(
-                        "Move to Trash",
+                        tr("Move to Trash"),
                         &commands::ToggleTrash,
                         Some(DRAFTS_CONTEXT),
                     )
@@ -1030,9 +1055,9 @@ impl DraftsWindow {
                     .ghost()
                     .small()
                     .icon(ComponentIconName::Undo2)
-                    .label("Restore")
+                    .label(tr("Restore"))
                     .tooltip_with_action(
-                        "Move to Inbox",
+                        tr("Move to Inbox"),
                         &commands::ToggleTrash,
                         Some(DRAFTS_CONTEXT),
                     )
@@ -1042,9 +1067,9 @@ impl DraftsWindow {
                 Button::new("delete")
                     .ghost()
                     .small()
-                    .label("Delete…")
+                    .label(tr("Delete…"))
                     .tooltip_with_action(
-                        "Delete permanently",
+                        tr("Delete permanently"),
                         &commands::DeleteDraft,
                         Some(DRAFTS_CONTEXT),
                     )
@@ -1055,11 +1080,14 @@ impl DraftsWindow {
     fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let editor = self.editor.read(cx);
         let stats = editor.stats();
-        let words = plural(stats.words(), "word", "words");
-        let characters = plural(stats.characters(), "character", "characters");
-        let modified: Option<SharedString> = editor
-            .draft()
-            .map(|draft| format!("Modified {}", time_format::relative(draft.modified_at())).into());
+        let words = crate::i18n::count_label(stats.words(), "%1 word", "%1 words");
+        let characters =
+            crate::i18n::count_label(stats.characters(), "%1 character", "%1 characters");
+        let modified: Option<SharedString> = editor.draft().map(|draft| {
+            tr("Modified %1")
+                .replace("%1", &time_format::relative(draft.modified_at()))
+                .into()
+        });
         let error = editor.error().map(ToOwned::to_owned);
 
         h_flex()
@@ -1073,12 +1101,16 @@ impl DraftsWindow {
             .text_xs()
             .text_color(cx.theme().muted_foreground)
             .map(|this| match error {
-                Some(error) => {
-                    this.child(div().flex_1().text_color(cx.theme().danger).child(error))
-                        .child(Button::new("retry-save").small().label("Retry").on_click(
-                            |_, w, c| w.dispatch_action(commands::SaveDraft.boxed_clone(), c),
-                        ))
-                }
+                Some(error) => this
+                    .child(div().flex_1().text_color(cx.theme().danger).child(error))
+                    .child(
+                        Button::new("retry-save")
+                            .small()
+                            .label(tr("Retry"))
+                            .on_click(|_, w, c| {
+                                w.dispatch_action(commands::SaveDraft.boxed_clone(), c);
+                            }),
+                    ),
                 None => this
                     .child(format!("{words} · {characters}"))
                     .child(div().flex_1())
@@ -1328,11 +1360,11 @@ fn load_drafts(library: &Entity<Library>, workspace: &Workspace, cx: &gpui_kit::
 
 fn scope_label(scope: Scope) -> &'static str {
     match scope {
-        Scope::Inbox => "Inbox",
-        Scope::Flagged => "Flagged",
-        Scope::Archive => "Archive",
-        Scope::All => "All",
-        Scope::Trash => "Trash",
+        Scope::Inbox => tr("Inbox"),
+        Scope::Flagged => tr("Flagged"),
+        Scope::Archive => tr("Archive folder"),
+        Scope::All => tr("All"),
+        Scope::Trash => tr("Trash"),
     }
 }
 
@@ -1344,10 +1376,6 @@ fn scope_icon(scope: Scope) -> IconName {
         Scope::All => IconName::FileText,
         Scope::Trash => IconName::Trash,
     }
-}
-
-fn plural(count: usize, one: &str, many: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { many })
 }
 
 fn truncate(text: &str, max_chars: usize) -> String {

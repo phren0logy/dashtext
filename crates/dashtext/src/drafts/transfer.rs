@@ -4,13 +4,14 @@ use gpui_kit::PathPromptOptions;
 use gpui_kit::component::select::Select;
 
 use super::*;
+use crate::i18n::tr;
 
 impl DraftsWindow {
     pub(super) fn backup(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.editor.update(cx, DraftEditor::save);
         if self.editor.read(cx).error().is_some() {
             window.push_notification(
-                Notification::error("Save your draft before backing up."),
+                Notification::error(tr("Save your draft before backing up.")),
                 cx,
             );
             return;
@@ -19,7 +20,7 @@ impl DraftsWindow {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Save a library backup here".into()),
+            prompt: Some(tr("Save a library backup here").into()),
         });
         window
             .spawn(cx, async move |cx| {
@@ -50,7 +51,7 @@ impl DraftsWindow {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Import Markdown folder".into()),
+            prompt: Some(tr("Import Markdown folder").into()),
         });
         let library = self.library.clone();
         window
@@ -74,7 +75,10 @@ impl DraftsWindow {
     pub(super) fn export_view(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.editor.update(cx, DraftEditor::save);
         if self.editor.read(cx).error().is_some() {
-            window.push_notification(Notification::error("Save the draft before exporting."), cx);
+            window.push_notification(
+                Notification::error(tr("Save the draft before exporting.")),
+                cx,
+            );
             return;
         }
         // The save event may still be queued. Apply it before snapshotting
@@ -88,14 +92,14 @@ impl DraftsWindow {
         }
         let drafts = self.list.read(cx).delegate().visible_drafts();
         if drafts.is_empty() {
-            window.push_notification(Notification::info("No visible drafts to export."), cx);
+            window.push_notification(Notification::info(tr("No visible drafts to export.")), cx);
             return;
         }
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Export visible drafts here".into()),
+            prompt: Some(tr("Export visible drafts here").into()),
         });
         window
             .spawn(cx, async move |cx| {
@@ -137,7 +141,7 @@ fn review_import(
     }
     let drafts = std::rc::Rc::new(drafts);
     let policy = tools::choice(
-        vec!["Skip conflicting files", "Keep both copies"],
+        vec![tr("Skip conflicting files"), tr("Keep both copies")],
         0,
         window,
         cx,
@@ -148,15 +152,17 @@ fn review_import(
         let policy = policy.clone();
         let drafts = std::rc::Rc::clone(&drafts);
         dialog
-            .title("Import Markdown")
+            .title(tr("Import Markdown"))
             .child(summary.to_string())
             .when(conflicts, |dialog| {
                 dialog
-                    .child("Some files have the same ID as a local draft but different text.")
+                    .child(tr(
+                        "Some files have the same ID as a local draft but different text.",
+                    ))
                     .child(Select::new(&policy))
             })
-            .child("Existing drafts will stay unchanged.")
-            .footer(tools::buttons("Import"))
+            .child(tr("Existing drafts will stay unchanged."))
+            .footer(tools::buttons(tr("Import")))
             .on_ok(move |_, window, cx| {
                 let action = if !conflicts {
                     ConflictPolicy::Abort
@@ -177,7 +183,7 @@ fn review_import(
                         true
                     }
                     Err(error) => {
-                        report(window, cx, "Couldn’t import drafts.", &error);
+                        report(window, cx, tr("Couldn’t import drafts."), &error);
                         false
                     }
                 }

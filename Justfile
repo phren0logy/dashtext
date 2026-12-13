@@ -70,7 +70,7 @@ test-themes binary="target/release-fast/dashtext":
 test-omarchy:
     python3 tools/omarchy-test.py
     python3 tools/test-update.py
-    node --test tools/test-widget.mjs
+    node --test tools/test-widget.mjs tools/test-widget-languages.mjs
     omarchy plugin validate resources/omarchy/phren0logy.dashtext
 
 # Upgrade an existing user-local installation from this checkout.

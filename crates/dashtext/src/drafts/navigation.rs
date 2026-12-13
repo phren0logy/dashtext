@@ -5,6 +5,7 @@ use gpui_kit::component::list::List;
 use gpui_kit::component::select::Select;
 
 use super::*;
+use crate::i18n::tr;
 use crate::picker::Entry;
 use crate::picker::Picker;
 use crate::picker::{
@@ -36,7 +37,7 @@ impl DraftsWindow {
             }
             match this.library.update(c, Library::daily) {
                 Ok(d) => this.open_id(d.id(), w, c),
-                Err(e) => report(w, c, "Couldn’t open today’s note.", &e),
+                Err(e) => report(w, c, tr("Couldn’t open today’s note."), &e),
             }
         }))
         .on_action(cx.listener(|this, _: &commands::TogglePin, w, c| {
@@ -57,14 +58,14 @@ impl DraftsWindow {
                     });
                     w.push_notification(
                         Notification::info(if pinned {
-                            "Pinned in Quick Open"
+                            tr("Pinned in Quick Open")
                         } else {
-                            "Unpinned"
+                            tr("Unpinned")
                         }),
                         c,
                     );
                 }
-                Err(e) => report(w, c, "Couldn’t change pin.", &e),
+                Err(e) => report(w, c, tr("Couldn’t change pin."), &e),
             }
         }))
         .on_action(cx.listener(|this, _: &commands::CopyLink, w, c| {
@@ -76,7 +77,7 @@ impl DraftsWindow {
                     "dashtext://open/{}",
                     d.id()
                 )));
-                w.push_notification(Notification::info("Copied draft link"), c);
+                w.push_notification(Notification::info(tr("Copied draft link")), c);
             }
         }))
     }
@@ -100,7 +101,7 @@ impl DraftsWindow {
                 self.open(d, window, cx);
                 self.focus_editor(window, cx);
             }
-            _ => window.push_notification(Notification::error("Draft unavailable."), cx),
+            _ => window.push_notification(Notification::error(tr("Draft unavailable.")), cx),
         }
     }
 
@@ -111,7 +112,7 @@ impl DraftsWindow {
         let (drafts, pins) = match picker::recent(self.library.read(cx)) {
             Ok(notes) => notes,
             Err(e) => {
-                report(window, cx, "Couldn’t load drafts.", &e);
+                report(window, cx, tr("Couldn’t load drafts."), &e);
                 return;
             }
         };
@@ -153,16 +154,16 @@ impl DraftsWindow {
             .collect();
         if entries.is_empty() && matches!(mode, Mode::Templates) {
             window.push_notification(
-                Notification::info("Tag a draft “template” to reuse it here."),
+                Notification::info(tr("Tag a draft “template” to reuse it here.")),
                 cx,
             );
             return;
         }
         let owner = cx.weak_entity();
         let title = match mode {
-            Mode::Recent => "Quick Open · Pinned and recent",
-            Mode::Templates => "New from Template",
-            Mode::Links => "Links → and backlinks ←",
+            Mode::Recent => tr("Quick Open · Pinned and recent"),
+            Mode::Templates => tr("New from Template"),
+            Mode::Links => tr("Links → and backlinks ←"),
         };
         picker::choose(title, entries, window, cx, move |id, w, c| {
             _ = owner.update(c, |this, c| {
@@ -187,7 +188,7 @@ impl DraftsWindow {
                         .update(c, |lib, c| lib.create_tagged(&text, false, &tags, c))
                     {
                         Ok(new) => this.open_id(new.id(), w, c),
-                        Err(e) => report(w, c, "Couldn’t create from template.", &e),
+                        Err(e) => report(w, c, tr("Couldn’t create from template."), &e),
                     }
                 } else {
                     this.open_id(id, w, c);
@@ -203,7 +204,7 @@ impl DraftsWindow {
         let rows = self.list.read(cx).delegate().visible_drafts();
         if rows.is_empty() || self.scope() == Scope::Trash {
             window.push_notification(
-                Notification::info("Select a view with drafts outside Trash."),
+                Notification::info(tr("Select a view with drafts outside Trash.")),
                 cx,
             );
             return;
@@ -214,18 +215,8 @@ impl DraftsWindow {
             window,
             cx,
         );
-        let action = tools::choice(
-            vec![
-                "Add tags",
-                "Archive",
-                "Move to Inbox",
-                "Merge into new draft and archive originals",
-            ],
-            0,
-            window,
-            cx,
-        );
-        let tags = tools::field("", "Comma-separated tags", window, cx);
+        let action = bulk_choice(window, cx);
+        let tags = tools::field("", tr("Comma-separated tags"), window, cx);
         let owner = cx.weak_entity();
         let focus = list.focus_handle(cx);
         window.open_dialog(cx, move |dialog, _, c| {
@@ -240,7 +231,7 @@ impl DraftsWindow {
                 .child(
                     Button::new("batch-visible")
                         .small()
-                        .label("Toggle all matches")
+                        .label(tr("Toggle all matches"))
                         .on_click(move |_, _, c| {
                             all.update(c, |l, c| {
                                 l.delegate_mut().select_matches();
@@ -248,12 +239,16 @@ impl DraftsWindow {
                             });
                         }),
                 )
-                .child(List::new(&list).search_placeholder("Filter drafts…").h_40())
+                .child(
+                    List::new(&list)
+                        .search_placeholder(tr("Filter drafts…"))
+                        .h_40(),
+                )
                 .child(Select::new(&action))
                 .when(tools::selected(&action, c) == 0, |d| {
                     d.child(Input::new(&tags))
                 })
-                .footer(tools::buttons("Apply"))
+                .footer(tools::buttons(tr("Apply")))
                 .on_ok(move |_, w, c| {
                     let ids = list.read(c).delegate().ids();
                     let input = tags.read(c).value();
@@ -298,4 +293,18 @@ impl DraftsWindow {
         });
         focus.focus(window, cx);
     }
+}
+
+fn bulk_choice(window: &mut Window, cx: &mut gpui_kit::App) -> tools::Choice {
+    tools::choice(
+        vec![
+            tr("Add tags"),
+            tr("Archive"),
+            tr("Move to Inbox"),
+            tr("Merge into new draft and archive originals"),
+        ],
+        0,
+        window,
+        cx,
+    )
 }

@@ -2,6 +2,7 @@
 use gpui_kit::component::Icon;
 
 use super::*;
+use crate::i18n::tr;
 
 const EXAMPLES: &[&str] = &[
     "# Saturday market\n\n- [ ] Bread from the bakery\n- [ ] Flowers for the table\n- [ ] Pick up coffee beans",
@@ -32,7 +33,7 @@ impl DraftsWindow {
                 self.open_first(window, cx);
                 self.focus_editor(window, cx);
             }
-            Err(error) => report(window, cx, "Couldn’t add examples.", &error),
+            Err(error) => report(window, cx, tr("Couldn’t add examples."), &error),
         }
     }
 
@@ -40,7 +41,7 @@ impl DraftsWindow {
         let start = Button::new("start-writing")
             .small()
             .primary()
-            .label("Start writing")
+            .label(tr("Start writing"))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.welcome = false;
                 this.focus_editor(window, cx);
@@ -48,7 +49,7 @@ impl DraftsWindow {
         let examples = Button::new("add-examples")
             .small()
             .ghost()
-            .label("Add two examples")
+            .label(tr("Add two examples"))
             .on_click(cx.listener(|this, _, window, cx| this.add_examples(window, cx)));
         let theme = cx.theme();
         let heading = h_flex()
@@ -58,11 +59,11 @@ impl DraftsWindow {
                 div()
                     .text_lg()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Welcome to Dashtext"),
+                    .child(tr("Welcome to Dashtext")),
             );
-        let hint = div().text_sm().text_color(theme.muted_foreground).child(
+        let hint = div().text_sm().text_color(theme.muted_foreground).child(tr(
             "Start typing below. Your first line becomes the title and every draft saves locally.",
-        );
+        ));
         v_flex()
             .flex_none()
             .bg(theme.sidebar)

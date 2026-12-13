@@ -24,6 +24,7 @@ use gpui_kit::div;
 use markdown::mdast::Node;
 
 use super::DraftEditor;
+use crate::i18n::tr;
 
 struct Heading {
     depth: u8,
@@ -52,7 +53,7 @@ fn headings(source: &str) -> Vec<Heading> {
                 line: pos.start.line,
                 offset: pos.start.offset,
                 title: if title.is_empty() {
-                    "Untitled heading".into()
+                    tr("Untitled heading").into()
                 } else {
                     title
                 },
@@ -89,7 +90,7 @@ impl DraftEditor {
                     }
                     if headings.is_empty() {
                         w.push_notification(
-                            Notification::info("No Markdown headings in this draft."),
+                            Notification::info(tr("No Markdown headings in this draft.")),
                             c,
                         );
                         return;
@@ -113,9 +114,9 @@ impl DraftEditor {
                     });
                     let focus = list.focus_handle(c);
                     w.open_dialog(c, move |dialog, _, _| {
-                        dialog.title("Draft Outline").child(
+                        dialog.title(tr("Draft Outline")).child(
                             List::new(&list)
-                                .search_placeholder("Search headings…")
+                                .search_placeholder(tr("Search headings…"))
                                 .h_56(),
                         )
                     });
@@ -167,7 +168,7 @@ impl ListDelegate for Outline {
         _: &mut Window,
         _: &mut Context<ListState<Self>>,
     ) -> impl IntoElement {
-        div().p_4().child("No matching headings")
+        div().p_4().child(tr("No matching headings"))
     }
     fn render_item(
         &mut self,
@@ -193,7 +194,7 @@ impl ListDelegate for Outline {
                         div()
                             .text_xs()
                             .text_color(muted)
-                            .child(format!("Line {}", h.line)),
+                            .child(tr("Line %1").replace("%1", &h.line.to_string())),
                     ),
             ),
         )
@@ -221,7 +222,7 @@ impl ListDelegate for Outline {
             _ = input.update(c, |input, c| {
                 if input.value() != source {
                     w.push_notification(
-                        Notification::info("The draft changed. Reopen the outline."),
+                        Notification::info(tr("The draft changed. Reopen the outline.")),
                         c,
                     );
                     return;

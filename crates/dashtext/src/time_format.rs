@@ -6,6 +6,17 @@ use chrono::Local;
 use chrono::TimeZone;
 use dashtext_core::Timestamp;
 
+use crate::i18n::current;
+use crate::i18n::tr;
+
+fn clock() -> &'static str {
+    if current() == "en" {
+        "%-I:%M %p"
+    } else {
+        "%H:%M"
+    }
+}
+
 /// A compact date for list rows: the time for today, `Yesterday`, the weekday
 /// within the last week, then the date.
 pub fn short(timestamp: Timestamp) -> String {
@@ -35,8 +46,10 @@ where
         return String::new();
     };
     match days_between(&time, now) {
-        0 => time.format("%-I:%M %p").to_string(),
-        1 => "Yesterday".to_owned(),
+        0 => time.format(clock()).to_string(),
+        1 => tr("Yesterday").to_owned(),
+        _ if current() == "de" => time.format("%d.%m.%Y").to_string(),
+        _ if current() != "en" => time.format("%d/%m/%Y").to_string(),
         2..=6 => time.format("%A").to_string(),
         _ if time.year() == now.year() => time.format("%b %-d").to_string(),
         _ => time.format("%b %-d, %Y").to_string(),
@@ -52,12 +65,12 @@ where
     };
     let minutes = (now.clone() - time.clone()).num_minutes();
     match (minutes, days_between(&time, now)) {
-        (..1, _) => "just now".to_owned(),
-        (1, _) => "1 minute ago".to_owned(),
-        (2..60, _) => format!("{minutes} minutes ago"),
-        (_, 0) => format!("today at {}", time.format("%-I:%M %p")),
-        (_, 1) => format!("yesterday at {}", time.format("%-I:%M %p")),
-        _ => format!("on {}", short_in(timestamp, now)),
+        (..1, _) => tr("just now").to_owned(),
+        (1, _) => tr("1 minute ago").to_owned(),
+        (2..60, _) => tr("%1 minutes ago").replace("%1", &minutes.to_string()),
+        (_, 0) => tr("today at %1").replace("%1", &time.format(clock()).to_string()),
+        (_, 1) => tr("yesterday at %1").replace("%1", &time.format(clock()).to_string()),
+        _ => tr("on %1").replace("%1", &short_in(timestamp, now)),
     }
 }
 
