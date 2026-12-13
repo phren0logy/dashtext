@@ -108,7 +108,11 @@ pub fn init(cx: &mut App) {
             return;
         }
     }
-    apply(supported("en"), cx);
+    #[cfg(target_os = "macos")]
+    let language = sys_locale::get_locale().as_deref().map_or("en", supported);
+    #[cfg(not(target_os = "macos"))]
+    let language = supported("en");
+    apply(language, cx);
 }
 
 #[cfg(target_os = "linux")]

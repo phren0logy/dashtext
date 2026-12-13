@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Create an ad-hoc signed app for local Mac testing. Never install or replace an app."""
+import argparse
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("binary", type=Path, help="native dashtext executable")
+parser.add_argument("destination", type=Path, help="output directory")
+args = parser.parse_args()
+if sys.platform != "darwin":
+    parser.error("run on macOS")
+binary = args.binary.resolve(strict=True)
+output = args.destination / "Dashtext.app"
+if output.exists() or output.is_symlink():
+    parser.error(f"{output} already exists")
+output.parent.mkdir(parents=True, exist_ok=True)
+
+
+def run(*cmd):
+    subprocess.run(cmd, check=True)
+
+
+with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+    stage = Path(tmp)
+    contents = stage / "Dashtext.app/Contents"
+    resources = contents / "Resources"
+    resources.mkdir(parents=True)
+    executable = contents / "MacOS/dashtext"
+    executable.parent.mkdir()
+    shutil.copy2(binary, executable)
+    version = subprocess.check_output([executable, "--version"], text=True).strip()
+    if not version.startswith("dashtext "):
+        parser.error("expected a Dashtext executable")
+    version = version.split()[1]
+    icons = stage / "Dashtext.iconset"
+    icons.mkdir()
+    source = root / "resources/browser/icon-128.png"
+    if shutil.which("rsvg-convert"):
+        source = stage / "icon.png"
+        run("rsvg-convert", "-w", "1024", "-o", source,
+            root / "resources/linux/app.dashtext.Dashtext.svg")
+    for size in (16, 32, 128, 256, 512):
+        for scale, suffix in ((1, ""), (2, "@2x")):
+            pixels = str(size * scale)
+            run("sips", "-z", pixels, pixels, source, "--out",
+                icons / f"icon_{size}x{size}{suffix}.png")
+    run("iconutil", "-c", "icns", icons, "-o", resources / "Dashtext.icns")
+    (contents / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": "app.dashtext.Dashtext",
+        "CFBundleName": "Dashtext",
+        "CFBundleExecutable": "dashtext",
+        "CFBundlePackageType": "APPL",
+        "CFBundleIconFile": "Dashtext.icns",
+        "CFBundleShortVersionString": version,
+        "CFBundleVersion": version,
+        "CFBundleDevelopmentRegion": "en",
+        "NSHighResolutionCapable": True,
+        "NSLocalNetworkUsageDescription": "Sync drafts with your own devices over Tailscale.",
+    }))
+    run("plutil", "-lint", contents / "Info.plist")
+    run("codesign", "--force", "--sign", "-", contents.parent)
+    run("codesign", "--verify", "--strict", contents.parent)
+    contents.parent.rename(output)
+print(output)

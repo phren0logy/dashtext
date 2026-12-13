@@ -49,7 +49,7 @@ struct Windows {
 
 impl Global for Windows {}
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn flush_for_sync(id: dashtext_core::DraftId, cx: &mut App) -> bool {
     cx.global::<Windows>()
         .drafts

@@ -11,7 +11,8 @@ from uuid import UUID
 binary = Path(sys.argv[1]).resolve()
 guide = (Path(__file__).resolve().parents[1] / "skills/dashtext/SKILL.md").read_bytes()
 
-with tempfile.TemporaryDirectory() as tmp:
+# macOS keeps the instance socket under HOME and limits its path to 103 bytes.
+with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None) as tmp:
     home = Path(tmp)
     env = dict(HOME=tmp, PATH=os.defpath, DASHTEXT_SYNC_OFF="1", XDG_RUNTIME_DIR=tmp)
     for key in ("DATA", "STATE", "CONFIG", "CACHE"):
@@ -108,6 +109,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert annotated.read_bytes().startswith(b"---\n")
     assert annotated.read_bytes().endswith(b"---\n" + plain)
     env["XDG_DATA_HOME"] = str(home / "restored")
+    if sys.platform == "darwin":
+        # ProjectDirs uses Application Support on macOS, ignoring XDG_DATA_HOME.
+        (home / "restored").mkdir()
+        env["HOME"] = str(home / "restored")
     run("import", "yaml")
     assert read("get", uid) == before
     annotated.write_bytes(annotated.read_bytes().replace(b"tags:", b"edited:", 1))

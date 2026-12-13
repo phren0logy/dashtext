@@ -32,8 +32,13 @@ use super::merge;
 use super::runtime;
 use super::tombstones;
 
-const PORT: u16 = 49374;
-const APP: &str = "dashtext/2";
+// A paired test must never join a running desktop's exchange.
+const PORT: u16 = if cfg!(test) { 49375 } else { 49374 };
+const APP: &str = if cfg!(test) {
+    "dashtext-test/2"
+} else {
+    "dashtext/2"
+};
 const INTERVAL: Duration = Duration::from_secs(30);
 type Docs = BTreeMap<DraftId, Vec<u8>>;
 
@@ -248,6 +253,14 @@ fn discover_peers(rt: &Runtime) -> Result<Network> {
     let p = Policy::load(&rt.policy)?;
     ensure!(p.enabled, "sync off");
     let net = discover()?;
+    #[cfg(test)]
+    let net = {
+        let mut net = net;
+        let peer = std::env::var("DASHTEXT_TEST_SYNC_PEER")?;
+        net.peers.retain(|p| p.id == peer);
+        ensure!(net.peers.len() == 1, "expected one test peer");
+        net
+    };
     if p.tailnet.is_none() {
         rt.change(|p| p.pin(&net.tailnet))?;
     } else if p.tailnet.as_deref() != Some(&net.tailnet) {

@@ -35,6 +35,8 @@ pub(crate) fn build(state: MenuState) -> Vec<Menu> {
     let in_trash = folder == Some(Folder::Trash);
 
     vec![
+        #[cfg(target_os = "macos")]
+        application_menu(),
         file_menu(),
         Menu::new(tr("Edit")).items([
             MenuItem::action(tr("Undo"), input::Undo),
@@ -128,6 +130,15 @@ pub(crate) fn build(state: MenuState) -> Vec<Menu> {
     ]
 }
 
+#[cfg(target_os = "macos")]
+fn application_menu() -> Menu {
+    Menu::new("Dashtext").items([
+        MenuItem::action(tr("Settings…"), commands::Settings),
+        MenuItem::separator(),
+        MenuItem::action(tr("Quit"), commands::Quit),
+    ])
+}
+
 fn file_menu() -> Menu {
     Menu::new(tr("File")).items([
         MenuItem::action(tr("New Draft"), commands::NewDraft),
@@ -143,9 +154,11 @@ fn file_menu() -> Menu {
             commands::ExportWithFrontmatter,
         ),
         MenuItem::action(tr("Keyboard shortcuts"), commands::KeyboardShortcuts),
+        #[cfg(not(target_os = "macos"))]
         MenuItem::action(tr("Settings…"), commands::Settings),
         MenuItem::action(tr("Capture API…"), commands::CaptureClients),
         MenuItem::action(tr("Close Window"), commands::CloseWindow),
+        #[cfg(not(target_os = "macos"))]
         MenuItem::action(tr("Quit"), commands::Quit),
     ])
 }

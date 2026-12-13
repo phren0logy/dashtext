@@ -259,6 +259,55 @@ pub fn start(path: PathBuf, cx: &mut App) {
 mod tests {
     use super::*;
 
+    #[gpui_kit::test]
+    #[ignore = "requires two devices with DASHTEXT_TEST_SYNC_PEER set to each other"]
+    fn paired_desktop_sync(cx: &mut gpui_kit::TestAppContext) {
+        // The real network worker wakes the GPUI executor from another thread.
+        cx.executor().allow_parking();
+        let peer = std::env::var("DASHTEXT_TEST_SYNC_PEER").expect("test peer");
+        let net = tailnet_sync::discover().expect("Tailscale");
+        assert!(net.peers.iter().any(|p| p.id == peer && p.online));
+        let (ours, theirs) = if net.me.id < peer {
+            ("left", "right")
+        } else {
+            ("right", "left")
+        };
+        let dir = crate::test_support::init(cx, &[ours]);
+        let db = dir.path().join("library.db");
+        let policy = dir.path().join("sync.json");
+        let reader = Store::open(&db).expect("test database");
+        cx.update(|cx| {
+            crate::app::init(cx);
+            Library::global(cx)
+                .read(cx)
+                .sync_reader()
+                .sync_init()
+                .expect("sync tables");
+            start(db, cx);
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_mins(2);
+        loop {
+            cx.run_until_parked();
+            if Policy::load(&policy)
+                .expect("policy")
+                .last_sync
+                .contains_key(&peer)
+            {
+                let drafts = reader.sync_drafts().expect("drafts");
+                assert_eq!(drafts.len(), 2);
+                for content in [ours, theirs] {
+                    assert!(drafts.iter().any(|d| d.content == content));
+                }
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no paired sync receipt"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
     #[test]
     fn inherit_only_preferences_once() -> Result<()> {
         let dir = tempfile::tempdir()?;

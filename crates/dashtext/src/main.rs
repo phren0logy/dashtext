@@ -24,7 +24,7 @@ mod preferences;
 #[cfg(target_os = "linux")]
 mod shortcuts;
 mod snapshots;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod sync;
 mod tag_completion;
 #[cfg(test)]
@@ -91,7 +91,7 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
         )
     })?;
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if sync::available() {
         store.sync_init()?;
     }
@@ -110,7 +110,7 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
         i18n::init(cx);
         theme::init(cx);
         app::init(cx);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if sync::available() {
             sync::start(library_path, cx);
         }
@@ -131,7 +131,10 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
         .detach();
 
         app::handle(request, cx);
-        cx.activate(true);
+        // A Mac capture panel takes keyboard focus without activating the Inbox.
+        if !cfg!(target_os = "macos") || request != Request::Capture {
+            cx.activate(true);
+        }
     });
 
     Ok(())

@@ -54,11 +54,11 @@ impl Preferences {
     }
     pub(super) fn shortcut(&self, script: &Script) -> Option<String> {
         let modifier = if cfg!(target_os = "macos") {
-            "Cmd"
+            "Cmd+Option"
         } else {
-            "Ctrl"
+            "Ctrl+Alt"
         };
-        Some(format!("{modifier}+Alt+{}", self.slot(script)?))
+        Some(format!("{modifier}+{}", self.slot(script)?))
     }
 
     pub(super) fn matches(&self, scripts: &[Script], query: &str) -> Vec<usize> {

@@ -16,6 +16,8 @@ Prefer an existing command, action or public integration API. Keep system tag UI
 
 Follow [Drafts](https://docs.getdrafts.com/) for terminology and workflows. Follow each host desktop for interaction conventions. **On Omarchy, Omarchy conventions take precedence.** Check existing bindings with `omarchy menu keybindings --print` before choosing an Omarchy shortcut. Preserve user bindings and keep Omarchy wiring in the optional integration.
 
+Keep the same key and modifier pattern for each in-app command across platforms. Use GPUI’s `secondary` modifier for Ctrl on Linux and Windows and Command on Mac. Label Alt as Option on Mac. Document exceptions only for specific platform conventions.
+
 For example, keep `Ctrl+Shift+P` for the action picker on Linux, matching the [Drafts command palette](https://docs.getdrafts.com/docs/drafts/command-palette) with the platform modifier. Keep `Super+D` for [quick capture](https://docs.getdrafts.com/docs/extensions/capture-window) on Omarchy because `Super+Shift+2` moves a window to workspace 2.
 
 ## Tagging

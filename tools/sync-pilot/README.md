@@ -4,7 +4,7 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 ## Shared dependency
 
-`../tailnet-sync` is a source snapshot (excluding upstream scripts) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `636cded7e1c8f26ecc55be5f0ae252aeb00d9c94` (v0.1.2). Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
+`../tailnet-sync` is a source snapshot (excluding upstream scripts) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `c3b146a9bd35f4fbba93664572720f4ad2e99b53` (macOS candidate). Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
 
 ## Who owns sync
 
@@ -19,9 +19,19 @@ Dashtext uses one session per round. The shared library checks identity and poli
 
 After committing locally, exchange `committed` or `partial` frames. Only two complete results advance `last_sync`. Check `allows` again inside the locked policy update. An exclusion, a missing acknowledgement or a 12-second frame timeout can leave saved drafts without a new receipt. Keep those commits and retry with a fresh session. A later round skips matching documents.
 
+## Paired desktop test
+
+On two eligible devices, set `DASHTEXT_TEST_SYNC_PEER` on each to the other device’s stable Tailscale node ID. Run this on both within two minutes.
+
+```sh
+cargo test --locked -p dashtext paired_desktop_sync -- --ignored --test-threads=1
+```
+
+The test runs the desktop worker and GPUI writer with temporary libraries, a single peer, TCP 49375 and the separate `dashtext-test/2` protocol. Each side checks both drafts and a fresh sync receipt. This needs a real Tailscale connection. It opens no desktop windows.
+
 ## Desktop integration
 
-Native Linux builds use the regular library and store preferences in `sync.json` beside it. The desktop uses protocol `dashtext/2`. Both peers need Tailscale IPv4, the Tailscale CLI and access to TCP 49374 on their Tailscale interfaces. The application never changes the tailnet policy. Each Tailscale command has a four-second deadline and a 16 MiB reply limit. Only the test harness needs GNU `timeout`.
+Native Linux and Mac builds use the regular library and store preferences in `sync.json` beside it. The desktop uses protocol `dashtext/2`. Both peers need Tailscale IPv4, the Tailscale CLI and access to TCP 49374 on their Tailscale interfaces. The application never changes the tailnet policy. Each Tailscale command has a four-second deadline and a 16 MiB reply limit. Only the test harness needs GNU `timeout`.
 
 The lower stable node ID initiates. Discovery retries after five seconds, then roughly every 30 seconds. The listener stays open during refreshes. On connection both sides compare UUIDs and SHA-256 hashes. They exchange only changed or missing Automerge documents, including their history. This is a document-level transfer, not a per-keystroke delta. Up to 250,000 drafts can participate. A round carries up to 512 documents or 64 MiB each way in frames of at most 2 MiB. Larger batches continue in later rounds. A document over 32 MiB remains pending. A partial round never advances the last successful sync time.
 

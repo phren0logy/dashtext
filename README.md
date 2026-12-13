@@ -12,10 +12,10 @@ If you use an iPhone, iPad, or Mac, please **[download Drafts](https://getdrafts
 
 The native build shares the original Dashtext library location, application ID, and `dashtext` command. The Arch package is named `dashtext-omarchy` and conflicts with the original package.
 
-It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Component](https://github.com/longbridge/gpui-component). Linux is the first-class target; macOS and Windows should work but are not yet tested.
+It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Component](https://github.com/longbridge/gpui-component). Linux is the primary target. The [Mac port](#macos-development-build) is in development. Windows remains unverified.
 
 > [!IMPORTANT]
-> **[Back up your library](#back-up-and-recover-a-library) before upgrading.** Native Linux now [syncs drafts](#draft-sync) by default between eligible devices on your Tailscale account. To start offline, quit Dashtext and run `DASHTEXT_SYNC_OFF=1 dashtext inbox`. Keep your pre-upgrade backup for rollback. The old Tauri 0.3 database cannot be imported directly.
+> **[Back up your library](#back-up-and-recover-a-library) before upgrading.** Native Linux and Mac development builds [sync drafts](#draft-sync) by default between eligible devices on your Tailscale account. To start offline, quit Dashtext and run `DASHTEXT_SYNC_OFF=1 dashtext inbox`. Keep your pre-upgrade backup for rollback. The old Tauri 0.3 database cannot be imported directly.
 
 ## What’s new in 0.9
 
@@ -260,6 +260,8 @@ If the shared picker is unavailable, Dashtext offers a manual editor. It uses th
 
 ### Keyboard shortcuts
 
+Use the same letter on each desktop. On Mac, use **Command** for Ctrl and **Option** for Alt. For example, Process Inbox is **Command+Option+I** on Mac and **Ctrl+Alt+I** on Linux and Windows. [Global shortcuts](#global-shortcuts-on-linux) follow the desktop.
+
 Press **F1** in the editor, Quick Capture or floating Scratchpad. Search by command, key or window name. Press **Esc** to return to your text. You can also choose **File → Keyboard shortcuts**.
 
 Quick Capture shows save and append keys as you type. The action picker shows assigned shortcuts beside each action. Its footer changes as you select an action or browse history.
@@ -281,7 +283,9 @@ Quick Capture shows save and append keys as you type. The action picker shows as
 | New draft | `Ctrl+N` |
 | Save now or retry a failed save | `Ctrl+S` |
 | Quick capture | `Ctrl+Shift+N` |
-| Edit tags | `Ctrl+Shift+T` |
+| Edit local tags in a draft or capture | `Ctrl+Shift+T` |
+| Edit system tags / browse by system tag | `Ctrl+Alt+Shift+T` / `Ctrl+Alt+Y` |
+| Save Quick Capture and open Heddly | `Ctrl+Alt+T` |
 | New workspace | `Ctrl+Alt+N` |
 | Markdown preview | `Ctrl+P` |
 | Version history | `Ctrl+Shift+H` |
@@ -295,9 +299,8 @@ Quick Capture shows save and append keys as you type. The action picker shows as
 | Move to trash / restore | `Ctrl+Shift+Backspace` |
 | Delete permanently (in the trash) | `Ctrl+Shift+Delete` |
 | Inbox, Flagged, Archive, All, Trash | `Ctrl+1` … `Ctrl+5` |
-| Save capture | `Ctrl+Enter` |
-
-On macOS, `Cmd` replaces `Ctrl`.
+| Save capture / send Scratchpad to Inbox | `Ctrl+Enter` |
+| Close window / quit | `Ctrl+W` / `Ctrl+Q` |
 
 ### Where your drafts live
 
@@ -364,6 +367,22 @@ install -Dm644 resources/linux/app.dashtext.Dashtext.svg ~/.local/share/icons/hi
 
 The desktop entry includes a *Quick Capture* action, so launchers and docks can open the capture window directly.
 
+### macOS development build
+
+On a Mac with Rust, Xcode command line tools and Python 3, run these commands from the repository root. The last command opens the Inbox with sync off for this session. Quit any running Dashtext instance first.
+
+```sh
+cargo build --locked -p dashtext
+tools/package-macos target/debug/dashtext target/mac
+open --env DASHTEXT_SYNC_OFF=1 target/mac/Dashtext.app
+```
+
+The packager creates an ad-hoc signed app for local testing. It refuses to replace an existing bundle. Choose a fresh output directory for another build. This app uses your regular Mac library. [Back up](#back-up-and-recover-a-library) before testing with existing drafts.
+
+Press **Command+Shift+N** in Dashtext to open Quick Capture. **Command+Enter** saves. **Esc** keeps unfinished text. Use **Command+,** for Settings and **Command+Q** to quit. To open capture from a shortcut while the app is running, run `target/mac/Dashtext.app/Contents/MacOS/dashtext capture` using its absolute path.
+
+Opening the app normally enables [draft sync](#draft-sync) by default. Tailscale can be in Applications or on your PATH. Use `python3 tools/test-agent.py target/mac/Dashtext.app/Contents/MacOS/dashtext` for a disposable offline test.
+
 ## Troubleshooting
 
 ### It feels slow
@@ -395,7 +414,7 @@ The CLI and portable skill cover local agent workflows. We’ll consider MCP if 
 
 ## Draft sync
 
-On native Linux, **sync is on by default** while Dashtext is running. Open Dashtext on two untagged devices you own on the same tailnet. Both must use the same Tailscale account. Shared devices, tagged devices and other users’ devices are excluded.
+On native Linux and the Mac development build, **sync is on by default** while Dashtext is running. Open Dashtext on two untagged devices you own on the same tailnet. Both must use the same Tailscale account. Shared devices, tagged devices and other users’ devices are excluded.
 
 Tailscale authenticates the device. Any process on an eligible device can claim to be Dashtext, so only use sync with devices you trust.
 
@@ -424,6 +443,7 @@ The `omarchy` branch carries this distribution. Keep general fixes in focused co
 Apply the shared criteria and the relevant platform criteria to every desktop change. These are design and review requirements. The macOS and Windows ports still need native verification.
 
 - Keep one Rust and GPUI app. Use Drafts as the workflow reference. Keep capture, editing, search, tags, history, sync and agent commands consistent across platforms. Follow the host desktop for shortcuts, menus and window behavior.
+- Keep the same keys across platforms. Map Ctrl to Command and Alt to Option on Mac. Document any exception and the platform convention it follows.
 - Make every action reachable by keyboard. Show active shortcuts beside actions and update hints as focus changes. Expose names and shortcuts to accessibility tools. Check global bindings for conflicts and preserve user overrides.
 - Quick Capture must accept the first keystroke. Enter adds a line, Command+Enter on Mac or Ctrl+Enter elsewhere saves, and Esc keeps unfinished text, tags and flags for reopening. A failed save leaves the text available for retry.
 - Follow live appearance, language, font, scale and motion preferences. Preserve focus, text and selection when they change. Check long translations, right-to-left layouts, input methods and large text. Translate complete labels and leave user content unchanged.

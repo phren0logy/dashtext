@@ -104,6 +104,19 @@ pub fn bind_keys(cx: &mut App) {
     let capture = Some(CAPTURE_CONTEXT);
     let editor = Some(EDITOR_CONTEXT);
 
+    // GPUI Component's debug inspector shadows Process Inbox on Mac and
+    // Import Folder elsewhere. Remove only its binding, leaving both commands intact.
+    #[cfg(debug_assertions)]
+    cx.bind_keys([KeyBinding::new(
+        if cfg!(target_os = "macos") {
+            "cmd-alt-i"
+        } else {
+            "ctrl-shift-i"
+        },
+        gpui_kit::Unbind("inspector::ToggleInspector".into()),
+        None,
+    )]);
+
     cx.bind_keys([
         KeyBinding::new("secondary-b", MarkdownBold, editor),
         KeyBinding::new("secondary-i", MarkdownItalic, editor),
@@ -171,4 +184,32 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-enter", SaveCapture, Some("Input")),
         KeyBinding::new("secondary-enter", SaveCapture, capture),
     ]);
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::Action;
+    use gpui_kit::KeyContext;
+    use gpui_kit::Keystroke;
+    use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn inbox_and_import_win_over_developer_shortcuts(cx: &mut TestAppContext) {
+        let _dir = crate::test_support::init(cx, &[]);
+        cx.update(|cx| {
+            let contexts = [super::DRAFTS_CONTEXT, super::EDITOR_CONTEXT, "Input"]
+                .map(|context| KeyContext::parse(context).expect("key context"));
+            for (key, action) in [
+                ("secondary-alt-i", super::ProcessInbox.name()),
+                ("secondary-shift-i", super::ImportFolder.name()),
+            ] {
+                let key = Keystroke::parse(key).expect("shortcut");
+                let (bindings, _) = cx
+                    .key_bindings()
+                    .borrow()
+                    .bindings_for_input(&[key], &contexts);
+                assert_eq!(bindings.first().expect("binding").action().name(), action);
+            }
+        });
+    }
 }

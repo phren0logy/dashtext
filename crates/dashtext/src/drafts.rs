@@ -13,7 +13,7 @@ pub(crate) use processing::processing_keys;
 mod recovery;
 mod related;
 pub(crate) mod scratchpad;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod sync;
 pub(crate) mod system_tags;
 mod tools;
@@ -245,7 +245,7 @@ impl DraftsWindow {
         self.editor.update(cx, DraftEditor::finish)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn flush_for_sync(&self, id: DraftId, cx: &mut Context<Self>) -> bool {
         self.editor.read(cx).draft_id() != Some(id) || self.save_pending(cx)
     }
