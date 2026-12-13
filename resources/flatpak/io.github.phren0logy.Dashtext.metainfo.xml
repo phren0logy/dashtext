@@ -28,6 +28,9 @@
   <content_rating type="oars-1.1"/>
   <supports><control>keyboard</control><control>pointing</control></supports>
   <releases>
+    <release version="0.9.1" date="2026-12-13">
+      <description><p>Search shortcuts with F1, see action keys while editing and skip conflicting Markdown copies during import.</p></description>
+    </release>
     <release version="0.9.0" date="2026-12-13">
       <description><p>Navigate Markdown tables with Tab and Shift+Tab, edit local tags while processing the Inbox and keep flagged drafts open after a failed save.</p></description>
     </release>

@@ -18,6 +18,11 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.9.1 — 2026-12-13
+
+- Press F1 to search shortcuts. Quick Capture, Scratchpad, Inbox processing and the action picker show relevant keys.
+- Follow Omarchy’s interface font and language. Widget 0.6.4 shows configured shortcuts and navigation hints in 50 languages.
+
 - Quick Capture can open during another write when sync is already set up and no Trash needs purging.
 - Refresh overdue peer discovery after waking from sleep.
 - On Linux desktops without Omarchy, check the shortcut listener and find setup commands under **Settings → Shortcuts…**.
