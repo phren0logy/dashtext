@@ -388,6 +388,82 @@ fi
         assert!(summon_with(make, id, "private", "Work").is_err());
     }
 
+    // Only the recording shell sees these messages. Production delegates
+    // the socket lifetime, including cancellation, to the shared picker.
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Review {
+        prefill: Vec<String>,
+        names: Vec<String>,
+        unavailable: bool,
+        #[serde(default)]
+        pending: bool,
+    }
+
+    fn read_review(reader: impl Read) -> Result<Review> {
+        use std::io::BufRead as _;
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Update {
+            names: Vec<String>,
+            unavailable: bool,
+        }
+
+        let mut lines = std::io::BufReader::new(reader).lines();
+        let first = lines
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("Missing review"))??;
+        let mut review: Review = serde_json::from_str(&first)?;
+        if review.pending {
+            let second = lines
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Missing review result"))??;
+            let update: Update = serde_json::from_str(&second)?;
+            review.names = update.names;
+            review.unavailable = update.unavailable;
+            review.pending = false;
+        }
+        ensure!(lines.next().is_none(), "Unexpected review message");
+        Ok(review)
+    }
+
+    #[test]
+    fn review_accepts_one_shot_and_rejects_incomplete_or_private_messages() {
+        let original = r#"{"prefill":["inbox"],"names":["café"],"unavailable":false}"#;
+        let review = read_review(original.as_bytes()).unwrap();
+        assert_eq!(review.names, ["café"]);
+        assert_eq!(review.prefill, ["inbox"]);
+        assert!(!review.unavailable);
+        for extra in [r#","pending":true"#, r#","context":{"text":"private"}"#] {
+            let message = format!("{}{extra}}}", original.trim_end_matches('}'));
+            assert!(read_review(message.as_bytes()).is_err());
+        }
+        let manual = r#"{"prefill":[],"names":[],"unavailable":true,"pending":false}"#;
+        assert!(read_review(manual.as_bytes()).unwrap().unavailable);
+        assert!(read_review(format!("{manual}\n{original}").as_bytes()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pending_review_keeps_socket_open_and_preserves_prefill() {
+        let (client, mut server) = std::os::unix::net::UnixStream::pair().unwrap();
+        let sender = std::thread::spawn(move || {
+            writeln!(
+                server,
+                "{}",
+                json!({"prefill":["inbox"],"names":[],"unavailable":false,"pending":true})
+            )
+            .unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+            writeln!(server, "{}", json!({"names":["café"],"unavailable":false})).unwrap();
+        });
+        let review = read_review(client).unwrap();
+        sender.join().unwrap();
+        assert_eq!(review.names, ["café"]);
+        assert_eq!(review.prefill, ["inbox"]);
+        assert!(!review.pending && !review.unavailable);
+    }
+
     #[cfg(unix)]
     #[test]
     #[ignore = "requires OMATAGS_TEST_BIN with draft_review and enabled local model"]
@@ -446,15 +522,15 @@ echo ok
             let socket =
                 std::os::unix::net::UnixStream::connect(format!("/tmp/{ticket}/labels")).unwrap();
             socket
-                .set_read_timeout(Some(Duration::from_secs(6)))
+                .set_read_timeout(Some(Duration::from_secs(105)))
                 .unwrap();
-            let labels: Value = serde_json::from_reader(socket).unwrap();
+            let labels = read_review(socket).unwrap();
             launch.join().unwrap().unwrap();
             labels
         });
-        assert_eq!(labels["names"], json!(["home/kitchen/renovation"]));
-        assert_eq!(labels["prefill"], json!(["inbox"]));
-        assert!(!labels.to_string().contains("cabinets"));
+        assert_eq!(labels.names, ["home/kitchen/renovation"]);
+        assert_eq!(labels.prefill, ["inbox"]);
+        assert!(!labels.unavailable);
         let get = json!({"version":2,"op":"get","kind":"draft","target":format!("default:{id}")});
         assert_eq!(request_with(make(), &get).unwrap()["tags"], json!([]));
     }
