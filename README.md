@@ -354,11 +354,13 @@ Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
 ## Draft sync
 
-On native Linux, open Dashtext on two devices on the same Tailscale network. **Sync is on by default** while the app is running. Every eligible device running a compatible Dashtext build can receive your drafts. Use a personal tailnet where you trust those devices. Tailscale handles device trust and encryption without another login.
+On native Linux, **sync is on by default** while Dashtext is running. Open Dashtext on two untagged devices you own on the same tailnet. Both must use the same Tailscale account. Shared devices, tagged devices and other users’ devices are excluded.
+
+Tailscale authenticates the device. Any process on an eligible device can claim to be Dashtext, so only use sync with devices you trust.
 
 To keep a first launch offline, run `DASHTEXT_SYNC_OFF=1 dashtext inbox` before opening any other Dashtext window. This affects that process only. Flatpak has no network access.
 
-In **Settings → Draft sync…**, turn sync off, exclude a device, refresh the last sync time or review a conflict. Exclusion stops direct exchange. Other devices can still relay copies. A tailnet change pauses sync.
+In **Settings → Draft sync…**, turn sync off, exclude a device, refresh the last sync time or review a conflict. Exclusion stops direct exchange. Other devices can still relay copies. If an excluded device re-registers with a new Tailscale ID, exclude it again. A tailnet change pauses sync.
 
 Text, local tags, flags, Archive and Trash sync. The active Scratchpad, unsaved captures, Omatags bindings, settings and local revision lists stay on each device. Synced documents include Automerge edit history. When a draft is edited and trashed offline, both choices keep the edited text. Trash empties after 30 days. Permanent deletion syncs too. If another device edited a deleted draft offline, its changed version returns to the Inbox as a new draft. Unrelated versions of the same draft also get separate copies.
 

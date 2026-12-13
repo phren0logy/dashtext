@@ -4,7 +4,7 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 ## Shared dependency
 
-`../tailnet-sync` is an exact source snapshot of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `2507d7648ff9719cb56316c627451ac271905601`. Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Omatags keep separate namespaces, policy files, journals and merge rules.
+`../tailnet-sync` is a source snapshot (excluding upstream CI) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `c8f242b65af1d0bcd200540995bc095fa85f207c`. Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Omatags keep separate namespaces, policy files, journals and merge rules.
 
 ## Desktop integration
 
@@ -23,7 +23,7 @@ DASHTEXT_TEST_SYNC_SIDE=left DASHTEXT_TEST_SYNC_PEER=PEER_ID \
 
 ### Desktop results, December 13, 2026
 
-Strix and the XPS each created a tagged draft in a private Sway session. The packaged desktop apps discovered each other and received both drafts. With the apps stopped, one machine prepended text and the other appended text to the same draft. Both reopened with the complete merged text, two drafts, a fresh receipt and a clean SQLite integrity check. In the regular-library run, one machine also purged the second draft while the other edited it offline. Both retained exactly one tagged recovery copy in the Inbox and retired the old ID. The test limited discovery to those two machines. It did not exercise a large tailnet.
+Strix and the XPS each created a tagged draft in a private Sway session. The packaged desktop apps discovered each other and received both drafts. With the apps stopped, one machine prepended text and the other appended text to the same draft. Both reopened with the complete merged text, two drafts, a fresh receipt and a clean SQLite integrity check. In the regular-library run, one machine also purged the second draft while the other edited it offline. Both retained exactly one tagged recovery copy in the Inbox and retired the old ID. Both sides passed again with the same-owner checks in `c8f242b`. The test limited discovery to those two machines. It did not exercise a large tailnet.
 
 A separate optimized, in-memory test seeded 100,000 synthetic Automerge drafts in 5.28 s. Transferring 42 additions took 43 ms and replay took 29 ms with no documents resent. Each peer sends an 8 KiB summary to identify changed buckets before sending manifests. These timings exclude SQLite, Tailscale and the UI. The three-peer test also used in-memory transport.
 
