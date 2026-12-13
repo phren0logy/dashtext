@@ -1,5 +1,6 @@
-"""Offline checks for unsigned browser submissions and Flatpak packaging."""
+"""Offline packaging checks and opt-in verification of published release downloads."""
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import tarfile
 import tempfile
 import tomllib
 import unittest
+from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
@@ -25,6 +27,66 @@ METAINFO = FLATPAK / f"{APP_ID}.metainfo.xml"
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify_downloads(directory, assets, download):
+    # Derive names only from the trusted local build, never from remote paths.
+    local = {path.name: digest(path) for path in directory.iterdir() if path.is_file()}
+    checksums = directory / "SHA256SUMS"
+    expected = sorted(f"{sha}  ./{name}" for name, sha in local.items() if name != checksums.name)
+    if not expected or sorted(checksums.read_text().splitlines()) != expected:
+        raise ValueError("Local SHA256SUMS does not match the release files")
+    names = sorted(asset["name"] for asset in assets)
+    if names != sorted(local):
+        raise ValueError(f"Expected {sorted(local)}, found {names}")
+    for name in names:
+        with download(name) as response:
+            actual = hashlib.file_digest(response, "sha256").hexdigest()
+        if actual != local[name]:
+            raise ValueError(f"SHA-256 mismatch for {name}: expected {local[name]}, got {actual}")
+
+
+class PublishedRelease(unittest.TestCase):
+    def test_download_integrity(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        package = directory / "capture.zip"
+        package.write_bytes(b"package")
+        checksums = directory / "SHA256SUMS"
+        checksums.write_text(f"{digest(package)}  ./{package.name}\n")
+        assets = [{"name": package.name}, {"name": checksums.name}]
+        remote = {path.name: path.read_bytes() for path in directory.iterdir()}
+
+        def download(name):
+            return io.BytesIO(remote[name])
+
+        verify_downloads(directory, assets, download)
+        for invalid in (assets[:1], assets * 2, assets + [{"name": "extra"}]):
+            with self.assertRaisesRegex(ValueError, "Expected"):
+                verify_downloads(directory, invalid, download)
+        for name, data in remote.items():
+            remote[name] = data + b"changed"
+            with self.assertRaisesRegex(ValueError, f"mismatch for {name}"):
+                verify_downloads(directory, assets, download)
+            remote[name] = data
+        package.write_bytes(b"stale")
+        with self.assertRaisesRegex(ValueError, "Local SHA256SUMS"):
+            verify_downloads(directory, assets, download)
+
+    @unittest.skipUnless(os.getenv("DASHTEXT_RELEASE_DIR"), "no public release check requested")
+    def test_public_downloads(self):
+        directory = Path(os.environ["DASHTEXT_RELEASE_DIR"])
+        repository = PACKAGE["repository"]
+        slug = repository.removeprefix("https://github.com/")
+        tag = f"v{VERSION}"
+        with urlopen(f"https://api.github.com/repos/{slug}/releases/tags/{tag}", timeout=60) as response:
+            release = json.load(response)
+        self.assertEqual(release["tag_name"], tag)
+        self.assertFalse(release["draft"])
+
+        def download(name):
+            return urlopen(f"{repository}/releases/download/{tag}/{name}", timeout=60)
+
+        verify_downloads(directory, release["assets"], download)
 
 
 class Release(unittest.TestCase):

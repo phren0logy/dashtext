@@ -80,7 +80,9 @@ Quick Capture suggests **Paste** when empty, **+ #link** for a web URL, **Make c
 
 Separate tags with commas. Search for `tag:work -tag:later` to include `work` and its subtags such as `work/notes`, excluding drafts tagged `later`. Quote the full token for spaces, as in `"tag:next week"`. Use `--tags` with either `new` or `clipboard`.
 
-Press `Ctrl+Alt+N` to save a workspace. Choose a filter and sort by creation, modification or last access. Switch workspaces in the sidebar and edit or delete them from the Workspace menu. The last workspace reopens on launch. Use `dashtext inbox` to return to the unfiltered Inbox.
+Search for `is:untagged` to find drafts that still need local tags. Use `is:tagged` for drafts with at least one. Omatags assignments are separate. Quote an operator like `"is:untagged"` to search for the words themselves.
+
+Press `Ctrl+Alt+N` to save the current search as a workspace. Dashtext combines the current workspace filter and your search. Edit the filter and sort by creation, modification or last access. Switch workspaces in the sidebar and edit or delete them from the Workspace menu. The last workspace reopens on launch. Use `dashtext inbox` to return to the unfiltered Inbox.
 
 **Quick Open** (`Ctrl+O`) searches titles and tags, including partial matches such as `strdmkt` for “Saturday market”. Press `Ctrl+Alt+P` to pin the current draft above recently accessed drafts. In Quick Capture use Append or Prepend to choose a destination. The new text starts on its own line, tags combine and existing flags stay set. Simultaneous external edits are preserved in separate copies tagged `conflict` in the Inbox.
 
@@ -91,6 +93,8 @@ Press `Ctrl+Alt+N` to save a workspace. Choose a filter and sort by creation, mo
 **Templates** are drafts tagged `template`. New from Template copies the content and other tags, replacing `[[date]]` and `[[time]]` with the local date and time. Today’s Note opens the same draft throughout the local day, creating a fresh one if the previous one is in Trash.
 
 ### Writing
+
+Press `Enter` at the end of a Markdown list item to continue it. Numbers advance and new tasks start unchecked. Press `Enter` on an empty item to leave the list, or `Shift+Enter` for a plain line break.
 
 Use the Format menu while the editor has focus. Click the brackets in a Markdown task to check it off. The live preview is read-only. Search returns to the library.
 
@@ -343,7 +347,7 @@ Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
 - Flathub distribution
 - Signed browser extension distribution
-- **0.9 draft sync** — optionally sync drafts and their metadata between paired devices. Use Automerge to merge offline edits and encrypt transfers end to end. No central service required. Omatags stays separate.
+- **0.9 draft sync** — optionally sync drafts and their metadata between paired devices. Use Automerge to merge offline edits and encrypt transfers end to end. No central service required. Omatags stays separate. Run `just test-sync` for the [isolated two-device experiment](tools/sync-pilot/README.md). It uses synthetic drafts only.
 - Mobile apps later
 
 ## Contributing

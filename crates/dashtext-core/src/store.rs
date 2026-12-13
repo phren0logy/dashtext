@@ -825,6 +825,91 @@ mod tests {
     }
 
     #[test]
+    fn tag_presence_composes_with_negation_named_tags_and_text() {
+        let store = store();
+        let tagged = store
+            .create_tagged(
+                "Review is:untagged",
+                Folder::Inbox,
+                false,
+                "next week/calls",
+            )
+            .expect("tagged");
+        let bare = store
+            .create_draft("Review is:tagged is:later", Folder::Inbox, false)
+            .expect("untagged");
+        for (term, expected) in [
+            ("IS:Tagged", [true, false]),
+            ("is:untagged", [false, true]),
+            ("-is:tagged", [false, true]),
+            ("-is:untagged", [true, false]),
+            ("is:tagged is:untagged", [false, false]),
+            (
+                r#"review is:tagged "tag:next week" -tag:later"#,
+                [true, false],
+            ),
+            (r#""is:tagged""#, [false, true]),
+            (r#"-"is:tagged""#, [true, false]),
+            (r#""is:untagged""#, [true, false]),
+            ("is:later", [false, true]),
+        ] {
+            let query = crate::SearchQuery::parse(term);
+            assert!(!query.is_empty(), "{term}");
+            let results = [&tagged, &bare]
+                .map(|draft| query.matches_draft(draft, &draft.content().to_lowercase()));
+            assert_eq!(results, expected, "{term}");
+        }
+    }
+
+    #[test]
+    fn saved_untagged_inbox_tracks_tag_changes_and_respects_scope() {
+        let store = store();
+        let mut workspace = Workspace::new("Triage");
+        workspace.set_scope(Scope::Inbox);
+        workspace.set_filter("is:untagged -done");
+        store.save_workspace(&workspace).expect("save");
+        let saved = store
+            .workspaces()
+            .expect("reload")
+            .into_iter()
+            .find(|w| w.id() == workspace.id())
+            .expect("triage");
+        let query = crate::SearchQuery::parse(saved.filter());
+        let matches = |draft: &Draft| {
+            saved.scope().contains(draft)
+                && query.matches_draft(draft, &draft.content().to_lowercase())
+        };
+        let visible = || {
+            store
+                .drafts(saved.scope(), saved.sort())
+                .expect("load scope")
+                .into_iter()
+                .filter(|draft| matches(draft))
+                .map(|draft| draft.id())
+                .collect::<Vec<_>>()
+        };
+        for (content, folder) in [
+            ("other", Folder::Archive),
+            ("removed", Folder::Trash),
+            ("Done", Folder::Inbox),
+        ] {
+            assert!(!matches(
+                &store.create_draft(content, folder, false).expect("seed")
+            ));
+        }
+        let draft = store
+            .create_draft("Call", Folder::Inbox, false)
+            .expect("draft");
+        let id = draft.id();
+        assert!(matches(&draft));
+        assert_eq!(visible(), [id]);
+        assert!(!matches(&store.set_tags(id, "work/calls").expect("tag")));
+        assert!(visible().is_empty());
+        assert!(matches(&store.set_tags(id, "").expect("clear")));
+        assert_eq!(visible(), [id]);
+    }
+
+    #[test]
     fn saved_filters_are_independent_of_the_default_workspace() {
         let store = store();
         let default = store.default_workspace().expect("default");

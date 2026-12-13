@@ -148,7 +148,7 @@
   "Workspaces": "Espacios de trabajo",
   "Couldn’t remember workspace.": "No se pudo recordar el espacio de trabajo.",
   "Workspace name": "Nombre del espacio de trabajo",
-  "Search terms, tag:work, -tag:later": "Términos de búsqueda, tag:work, -tag:later",
+  "Search terms, -tag:later, is:untagged": "Términos de búsqueda, -tag:later, is:untagged",
   "New Workspace": "Nuevo espacio de trabajo",
   "Edit Workspace": "Editar espacio de trabajo",
   "Choose a unique workspace name.": "Elige un nombre único para el espacio de trabajo.",
@@ -352,6 +352,5 @@
   "↑ ↓ choose · Tab completes · Enter adds selection or saves": "↑ ↓ elegir · Tab completa · Enter agrega la selección o guarda",
   "Draft suggestions": "Sugerencias para borradores",
   "Use draft text": "Usar texto del borrador",
-  "Off": "Desactivadas",
-  "Opening Omatags with local draft suggestions…": "Abriendo Omatags con sugerencias locales…"
+  "Off": "Desactivadas"
 }

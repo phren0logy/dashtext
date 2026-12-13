@@ -42,6 +42,10 @@ lint *ARGS:
 test *ARGS:
     cargo test --workspace --locked --all-features {{ ARGS }}
 
+# Exercise offline draft merging without opening the desktop library.
+test-sync:
+    cargo test --locked --manifest-path tools/sync-pilot/Cargo.toml
+
 # Build a local Arch package without installing it or changing desktop settings.
 package-arch:
     mkdir -p target/arch

@@ -250,6 +250,17 @@ expect "SELECT value FROM settings WHERE key='capture.buffer'" 'Ready'
 press -M ctrl -k q -m ctrl
 wait "$app"
 unset app
+
+# Check list continuation with real keyboard input and an autosave.
+launch
+press -M ctrl -k n -m ctrl
+press -d 20 '1. [x] First' -k Return 'Second' -k Return -k Return 'Done'
+expect "SELECT count(*) FROM drafts WHERE content='1. [x] First
+2. [ ] Second
+Done'" 1
+press -M ctrl -k q -m ctrl
+wait "$app"
+unset app
 shopt -s nullglob
 snapshots=("$XDG_DATA_HOME"/dashtext/backups/auto-*.db)
 [[ ${#snapshots[@]} == 1 ]]

@@ -148,7 +148,7 @@
   "Workspaces": "Arbeitsbereiche",
   "Couldn’t remember workspace.": "Auswahl des Arbeitsbereichs konnte nicht gespeichert werden.",
   "Workspace name": "Name des Arbeitsbereichs",
-  "Search terms, tag:work, -tag:later": "Suchbegriffe, tag:work, -tag:later",
+  "Search terms, -tag:later, is:untagged": "Suchbegriffe, -tag:later, is:untagged",
   "New Workspace": "Neuer Arbeitsbereich",
   "Edit Workspace": "Arbeitsbereich bearbeiten",
   "Choose a unique workspace name.": "Wähle einen eindeutigen Namen für den Arbeitsbereich.",
@@ -352,6 +352,5 @@
   "↑ ↓ choose · Tab completes · Enter adds selection or saves": "↑ ↓ wählen · Tab ergänzt · Enter übernimmt oder speichert",
   "Draft suggestions": "Tag-Vorschläge für Entwürfe",
   "Use draft text": "Entwurfstext verwenden",
-  "Off": "Aus",
-  "Opening Omatags with local draft suggestions…": "Omatags mit lokalen Tag-Vorschlägen öffnen…"
+  "Off": "Aus"
 }

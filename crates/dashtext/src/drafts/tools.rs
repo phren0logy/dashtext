@@ -109,6 +109,15 @@ impl DraftsWindow {
         self.open_first(window, cx);
     }
 
+    fn workspace_filter(&self, new: bool, cx: &App) -> String {
+        let saved = self.workspace.filter();
+        if new {
+            dashtext_core::SearchQuery::combine(saved, &self.list.read(cx).delegate().search_text)
+        } else {
+            saved.to_owned()
+        }
+    }
+
     pub(super) fn edit_workspace(&self, new: bool, window: &mut Window, cx: &mut Context<Self>) {
         let current = &self.workspace;
         let name = field(
@@ -118,8 +127,8 @@ impl DraftsWindow {
             cx,
         );
         let filter = field(
-            current.filter(),
-            tr("Search terms, tag:work, -tag:later"),
+            &self.workspace_filter(new, cx),
+            tr("Search terms, -tag:later, is:untagged"),
             window,
             cx,
         );

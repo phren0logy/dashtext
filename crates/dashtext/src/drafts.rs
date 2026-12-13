@@ -1881,6 +1881,37 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn new_workspace_preserves_the_search_and_parent_filter(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &["Buy oat milk", "Buy oat flour", "Milk"]);
+        let (window, drafts) = open_drafts(cx);
+        for key in [
+            "secondary-f",
+            "text:is:untagged",
+            "secondary-alt-n",
+            "text:Needs tags",
+            "enter",
+        ] {
+            type_keys(cx, window, &[key]);
+        }
+        for key in [
+            "secondary-f",
+            "text:\"Buy oat\" -flour",
+            "secondary-alt-n",
+            "text:Shopping",
+            "enter",
+        ] {
+            type_keys(cx, window, &[key]);
+        }
+        cx.update(|cx| {
+            let view = drafts.read(cx);
+            assert_eq!(view.workspace.name(), "Shopping");
+            assert_eq!(view.workspace.filter(), r#"is:untagged "Buy oat" -flour"#);
+            assert_eq!(view.list.read(cx).delegate().len(), 1);
+            assert!(view.list.read(cx).delegate().search_text.is_empty());
+        });
+    }
+
+    #[gpui_kit::test]
     fn search_filters_the_list(cx: &mut TestAppContext) {
         let _library =
             test_support::init(cx, &["Buy oat milk", "Call the dentist", "Milk the cow"]);

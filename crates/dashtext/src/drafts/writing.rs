@@ -4,10 +4,14 @@ use std::ops::Range;
 
 use gpui_kit::Context;
 use gpui_kit::Div;
+use gpui_kit::EntityInputHandler as _;
+use gpui_kit::Focusable as _;
 use gpui_kit::InteractiveElement as _;
 use gpui_kit::MouseButton;
 use gpui_kit::MouseUpEvent;
 use gpui_kit::Window;
+use gpui_kit::component::input::Enter;
+use gpui_kit::component::input::RopeExt as _;
 use gpui_kit::component::v_flex;
 
 use super::DraftEditor;
@@ -35,6 +39,7 @@ impl DraftEditor {
         v_flex()
             .key_context(commands::EDITOR_CONTEXT)
             .on_mouse_up(MouseButton::Left, cx.listener(Self::click_task))
+            .capture_action(cx.listener(Self::continue_list))
             .on_action(cx.listener(|this, _: &commands::MarkdownBold, w, c| {
                 this.format(Format::Inline("**"), w, c);
             }))
@@ -72,6 +77,49 @@ impl DraftEditor {
                 this.preview = false;
                 c.notify();
             }))
+    }
+
+    fn continue_list(&mut self, action: &Enter, window: &mut Window, cx: &mut Context<Self>) {
+        if action.secondary
+            || action.shift
+            || !self.input.focus_handle(cx).is_focused(window)
+            || self
+                .draft()
+                .is_some_and(|draft| draft.folder() == Folder::Trash)
+        {
+            return;
+        }
+        self.input.update(cx, |input, c| {
+            let selection = input.selected_range();
+            if !selection.is_empty() || input.marked_text_range(window, c).is_some() {
+                return;
+            }
+            // Leave splitting lines and replacing selections to the editor.
+            let cursor = selection.start;
+            let text = input.text();
+            let row = text.offset_to_point(cursor).row;
+            if cursor != text.line_end_offset(row) {
+                return;
+            }
+            let start = text.line_start_offset(row);
+            let current = text.slice(start..cursor);
+            // A paragraph can be many kilobytes long. Check the first
+            // non-indent byte before allocating even the current line.
+            let marker = current.bytes().find(|b| !matches!(b, b' ' | b'\t'));
+            if !matches!(marker, Some(b'-' | b'+' | b'*' | b'0'..=b'9')) {
+                return;
+            }
+            let line = current.to_string();
+            let Some(next) = next_item(&line) else { return };
+            if !list_context(&text.slice(..start).to_string(), &line) {
+                return;
+            }
+            c.stop_propagation();
+            if next.is_empty() {
+                input.set_selected_range(start..cursor, c);
+            }
+            input.replace(next, window, c);
+        });
     }
 
     fn click_task(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -187,6 +235,87 @@ fn task_offset(line: &str) -> Option<usize> {
         .or_else(|| task.strip_prefix("[x]"))
         .or_else(|| task.strip_prefix("[X]"))?;
     (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(line.len() - task.len())
+}
+
+// Return an empty replacement to remove an empty item and leave the list.
+fn next_item(line: &str) -> Option<String> {
+    let body = line.trim_start_matches([' ', '\t']);
+    let text = list_text(body)?;
+    let marker = body.chars().next()?;
+    if matches!(marker, '-' | '*')
+        && body
+            .chars()
+            .all(|ch| ch == marker || matches!(ch, ' ' | '\t'))
+        && body.matches(marker).count() >= 3
+    {
+        return None; // Thematic break.
+    }
+    let task = task_offset(line).is_some();
+    let content = if task { &text[3..] } else { text };
+    if content.starts_with("```") || content.starts_with("~~~") {
+        return None;
+    }
+    if content.trim().is_empty() {
+        return Some(String::new());
+    }
+
+    let mut prefix = line[..line.len() - text.len()].to_owned();
+    if marker.is_ascii_digit() {
+        let digits = body.len() - body.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let next = body[..digits].parse::<u32>().ok()? + 1;
+        if next > 999_999_999 {
+            return None;
+        }
+        let start = line.len() - body.len();
+        prefix.replace_range(start..start + digits, &format!("{next:0digits$}"));
+    }
+    if task {
+        prefix.push_str("[ ]");
+        prefix.push_str(&content[..content.len() - content.trim_start_matches([' ', '\t']).len()]);
+    }
+    Some(format!("\n{prefix}"))
+}
+
+// Scan only on likely list items. Parsing the entire Markdown document on
+// each keystroke would block typing in large drafts.
+fn list_context(before: &str, line: &str) -> bool {
+    let mut fence = None;
+    for previous in before.lines() {
+        let body = previous.trim_start_matches([' ', '\t']);
+        let body = if fence.is_none() {
+            list_text(body).unwrap_or(body)
+        } else {
+            body
+        };
+        if let Some(ch @ ('`' | '~')) = body.chars().next() {
+            let rest = body.trim_start_matches(ch);
+            let len = body.len() - rest.len();
+            if let Some((open, width)) = fence {
+                if open == ch && len >= width && rest.trim().is_empty() {
+                    fence = None;
+                }
+            } else if len >= 3 && (ch == '~' || !rest.contains('`')) {
+                fence = Some((ch, len));
+            }
+        }
+    }
+    if fence.is_some() {
+        return false;
+    }
+    // Four columns at the top level are indented code. Continue deeper
+    // indentation only inside a list.
+    if line.starts_with("    ") || line.trim_start_matches(' ').starts_with('\t') {
+        return before
+            .lines()
+            .rev()
+            .take_while(|s| !s.trim().is_empty())
+            .any(|s| {
+                !s.starts_with("    ")
+                    && !s.trim_start_matches(' ').starts_with('\t')
+                    && list_text(s.trim_start()).is_some()
+            });
+    }
+    true
 }
 
 fn format_line(line: &str, format: Format) -> String {
@@ -428,6 +557,72 @@ mod tests {
         assert_eq!(test_support::contents(cx, Scope::Inbox), ["replaced"]);
     }
 
+    #[test]
+    fn continue_lists_without_treating_code_or_rules_as_items() {
+        for (line, next) in [
+            ("+ a", "\n+ "),
+            ("  09.  [X] кофе", "\n  10.  [ ] "),
+            ("  2)\t日", "\n  3)\t"),
+            ("- [x]link", "\n- "),
+            ("  * [ ] ", ""),
+            ("7) ", ""),
+        ] {
+            assert_eq!(next_item(line).as_deref(), Some(next));
+        }
+        for line in ["plain text", "-1", "3.14", "- - -", "* * *", "999999999. a"] {
+            assert_eq!(next_item(line), None);
+        }
+        assert!(!list_context("~~~md\n", "- code"));
+        assert_eq!(next_item("- ~~~md"), None);
+        assert!(!list_context("- ~~~md\n", "  - code"));
+        assert!(!list_context("````\n```\n", "- code"));
+        assert!(list_context("````\n````\n", "- list"));
+        assert!(!list_context("", "    - code"));
+        assert!(list_context("- list\n", "    - nested"));
+    }
+
+    #[gpui_kit::test]
+    fn list_enter_continues_exits_and_undoes_as_one_edit(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _) = open(cx);
+        keys(cx, window, &["text:  9) [x] café 🍵", "enter"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["  9) [x] café 🍵\n  10) [ ] "]
+        );
+        keys(cx, window, &["enter", "secondary-z"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["  9) [x] café 🍵\n  10) [ ] "]
+        );
+        keys(cx, window, &["end", "enter", "text:Notes"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["  9) [x] café 🍵\nNotes"]
+        );
+        keys(
+            cx,
+            window,
+            &["secondary-a", "text:* 水", "enter", "secondary-z"],
+        );
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["* 水"]);
+        keys(cx, window, &["shift-enter", "text:Next"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["* 水\nNext"]);
+    }
+
+    #[gpui_kit::test]
+    fn enter_in_code_and_inside_a_list_line_keeps_native_behavior(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _) = open(cx);
+        keys(cx, window, &["text:```md\n- example", "enter", "text:more"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["```md\n- example\nmore"]
+        );
+        keys(cx, window, &["secondary-a", "text:- abc", "left", "enter"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["- ab\nc"]);
+    }
+
     #[gpui_kit::test]
     fn keyboard_formatting_and_undo_reach_storage(cx: &mut TestAppContext) {
         let _dir = test_support::init(cx, &[]);
@@ -527,7 +722,7 @@ mod tests {
     fn clicking_brackets_toggles_only_the_clicked_task(cx: &mut TestAppContext) {
         let _dir = test_support::init(cx, &[]);
         let (window, editor) = open(cx);
-        keys(cx, window, &["text:- [ ] tea", "enter", "text:- [x] bread"]);
+        keys(cx, window, &["text:- [ ] tea\n- [x] bread"]);
         cx.update_window(window.into(), |_, window, cx| {
             window.render_frame(cx);
             let position = editor

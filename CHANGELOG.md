@@ -18,6 +18,10 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Ignore repeated Omatags requests while the picker opens and keep late failures from interrupting a different draft.
+- Continue Markdown lists with Enter. Press Enter on an empty item to finish.
+- Find drafts with `is:untagged` or `is:tagged` and save the current search as a workspace.
+
 ## 0.8.1 — 2026-12-13
 
 - Complete existing tags with Tab in Quick Capture and the Tags dialog.

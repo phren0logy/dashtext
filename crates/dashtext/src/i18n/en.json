@@ -148,7 +148,7 @@
   "Workspaces": "Workspaces",
   "Couldn’t remember workspace.": "Couldn’t remember workspace.",
   "Workspace name": "Workspace name",
-  "Search terms, tag:work, -tag:later": "Search terms, tag:work, -tag:later",
+  "Search terms, -tag:later, is:untagged": "Search terms, -tag:later, is:untagged",
   "New Workspace": "New Workspace",
   "Edit Workspace": "Edit Workspace",
   "Choose a unique workspace name.": "Choose a unique workspace name.",
@@ -352,6 +352,5 @@
   "↑ ↓ choose · Tab completes · Enter adds selection or saves": "↑ ↓ choose · Tab completes · Enter adds selection or saves",
   "Draft suggestions": "Draft suggestions",
   "Use draft text": "Use draft text",
-  "Off": "Off",
-  "Opening Omatags with local draft suggestions…": "Opening Omatags with local draft suggestions…"
+  "Off": "Off"
 }

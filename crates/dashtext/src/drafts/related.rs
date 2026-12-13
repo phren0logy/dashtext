@@ -270,16 +270,12 @@ fn search_field(input: &Entity<InputState>, results: &Rc<RefCell<Results>>) -> i
 
 pub(super) fn browse(window: &mut Window, cx: &mut Context<DraftsWindow>) {
     let owner = cx.weak_entity();
-    window
-        .spawn(cx, async move |cx| {
-            if !cx
-                .background_spawn(async { !cfg!(test) && omatags::summon_browser() })
-                .await
-            {
-                _ = cx.update(|w, c| compatibility_browser(owner, w, c));
-            }
-        })
-        .detach();
+    super::system_tags::launch(
+        window,
+        cx,
+        async { !cfg!(test) && omatags::summon_browser() },
+        move |w, c| compatibility_browser(owner, w, c),
+    );
 }
 
 fn compatibility_browser(owner: WeakEntity<DraftsWindow>, window: &mut Window, cx: &mut App) {

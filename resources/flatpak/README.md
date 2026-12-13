@@ -27,6 +27,19 @@ Run `just test-release` with Python 3.11 or later, AppStream (`appstreamcli`) an
 
 After preparing the archive, run `DASHTEXT_FLATHUB_DIR=target/flatpak just test-release`. This compares the generated manifest, release URL and SHA-256 against the local archive and checks the packaged Cargo manifest, lockfile, vendor configuration and Flatpak metadata against the checkout. No runtime or SDK is needed for these checks. A full sandbox build still requires flatpak-builder.
 
+## Verify the published release
+
+From the matching checkout, point both checks at the complete local release directory. For v0.8.1 this downloads about 180 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
+
+```sh
+release=target/release-arch/dashtext-omarchy-0.8.1
+DASHTEXT_RELEASE_DIR="$release" DASHTEXT_FLATHUB_DIR="$release" just test-release
+```
+
+The public check compares the GitHub asset list with every top-level file in the local directory. It verifies the local `SHA256SUMS` and hashes every download, including the checksum file. Use the original trusted build output. This checks consistency with that build and does not establish publisher identity.
+
+Before submitting to Flathub, build the downloaded JSON manifest with flatpak-builder against the published source URL, lint the manifest and resulting repository, and test a bundle from that build as described below.
+
 ## Test an installed bundle
 
 Run as an unprivileged user with Flatpak, OSTree, Python 3, Sway (including swaymsg), wtype and the Freedesktop 26.08 runtime with Mesa installed. The test uses the user runtime if available, otherwise the system runtime. No running desktop or network connection is needed.

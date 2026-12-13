@@ -51,6 +51,8 @@ pub struct DraftList {
     selected: Option<IndexPath>,
     rows: Vec<Row>,
     query: SearchQuery,
+    // Preserve spelling, operators and quoted phrases for New Workspace.
+    pub(super) search_text: String,
     saved: SearchQuery,
     hide_previews: bool,
     /// Indices into `rows` that match `query`, in display order.
@@ -175,6 +177,7 @@ impl DraftList {
             hide_previews: workspace.hide_previews(),
             rows: Vec::new(),
             query: SearchQuery::default(),
+            search_text: String::new(),
             matches: Vec::new(),
         };
         list.set_drafts(workspace, drafts);
@@ -382,6 +385,7 @@ impl ListDelegate for DraftList {
         _: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Task<()> {
+        query.clone_into(&mut self.search_text);
         self.query = SearchQuery::parse(query);
         self.rematch();
         cx.notify();

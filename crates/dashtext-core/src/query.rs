@@ -97,22 +97,56 @@ impl Sort {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum TagFilter {
+    Any,
+    Named(String),
+}
+
+impl TagFilter {
+    fn matches(&self, draft: &Draft) -> bool {
+        match self {
+            Self::Any => !draft.tags().is_empty(),
+            Self::Named(tag) => draft.has_tag(tag),
+        }
+    }
+}
+
 /// A parsed search string.
 ///
 /// Words must all appear in the draft, `"quoted phrases"` must appear
 /// verbatim, and a leading `-` excludes drafts containing the term. Matching
-/// ignores case.
+/// ignores case. Use `is:tagged` or `is:untagged` to filter by the presence
+/// of local tags. Quote either operator to find it in the text instead.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SearchQuery {
     include: Vec<String>,
     exclude: Vec<String>,
-    tags: Vec<(String, bool)>,
+    tags: Vec<(TagFilter, bool)>,
     sources: Vec<(String, bool)>,
 }
 
 impl SearchQuery {
     #[must_use]
     pub fn parse(input: &str) -> Self {
+        Self::parse_filter(input).0
+    }
+
+    /// Save a workspace filter and the search within it as one editable query.
+    /// An unfinished phrase in the first filter must not swallow the second.
+    #[must_use]
+    pub fn combine(filter: &str, search: &str) -> String {
+        match (filter.trim(), search.trim()) {
+            ("", term) | (term, "") => term.to_owned(),
+            (base, extra) => {
+                let close = if Self::parse_filter(base).1 { "\"" } else { "" };
+                format!("{base}{close} {extra}")
+            }
+        }
+    }
+
+    fn parse_filter(input: &str) -> (Self, bool) {
+        let mut open_phrase = false;
         let mut query = Self::default();
         let mut chars = input.chars().peekable();
 
@@ -128,9 +162,12 @@ impl SearchQuery {
             }
 
             let mut term = String::new();
-            if chars.next_if_eq(&'"').is_some() {
+            let quoted = chars.next_if_eq(&'"').is_some();
+            if quoted {
+                open_phrase = true;
                 for c in chars.by_ref() {
                     if c == '"' {
+                        open_phrase = false;
                         break;
                     }
                     term.push(c);
@@ -145,8 +182,12 @@ impl SearchQuery {
             if term.is_empty() {
                 continue;
             }
-            if let Some(tag) = term.strip_prefix("tag:").filter(|tag| !tag.is_empty()) {
-                query.tags.push((tag.to_owned(), negated));
+            if !quoted && term == "is:tagged" {
+                query.tags.push((TagFilter::Any, negated));
+            } else if !quoted && term == "is:untagged" {
+                query.tags.push((TagFilter::Any, !negated));
+            } else if let Some(tag) = term.strip_prefix("tag:").filter(|tag| !tag.is_empty()) {
+                query.tags.push((TagFilter::Named(tag.to_owned()), negated));
             } else if let Some(source) = term.strip_prefix("source:").filter(|s| !s.is_empty()) {
                 query.sources.push((source.into(), negated));
             } else if negated {
@@ -156,7 +197,7 @@ impl SearchQuery {
             }
         }
 
-        query
+        (query, open_phrase)
     }
 
     #[must_use]
@@ -171,7 +212,7 @@ impl SearchQuery {
     pub fn matches_draft(&self, draft: &Draft, lowercase: &str) -> bool {
         self.tags
             .iter()
-            .all(|(tag, negated)| draft.has_tag(tag) != *negated)
+            .all(|(tag, negated)| tag.matches(draft) != *negated)
             && self.sources.iter().all(|(label, negated)| {
                 draft.source().is_some_and(|s| s.to_lowercase() == *label) != *negated
             })
@@ -223,6 +264,18 @@ mod tests {
         assert!(query.matches("todo: write docs"));
         assert!(!query.matches("todo: done"));
         assert!(!query.matches("todo: on hold"));
+    }
+
+    #[test]
+    fn saved_search_preserves_quoted_boundaries() {
+        assert_eq!(
+            SearchQuery::combine(r#""buy milk"#, "is:untagged"),
+            r#""buy milk" is:untagged"#
+        );
+        assert_eq!(
+            SearchQuery::combine(r#"12" wide"#, "tag:home"),
+            r#"12" wide tag:home"#
+        );
     }
 
     #[test]
