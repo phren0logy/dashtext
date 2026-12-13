@@ -6,6 +6,19 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 `../tailnet-sync` is a source snapshot (excluding upstream CI) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `c8f242b65af1d0bcd200540995bc095fa85f207c` (v0.1.0). Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Omatags keep separate namespaces, policy files, journals and merge rules.
 
+## Who owns sync
+
+- Tailscale authenticates devices and encrypts traffic. The app name separates protocols. It cannot authenticate a program on a trusted device.
+- `tailnet-sync` owns discovery, same-owner eligibility, socket binding, peer verification, frame limits and policy storage. Use `discover`, `listen` and `Session`. Keep Tailscale commands off the UI thread.
+- Dashtext owns scheduling, retries, the draft protocol, SQLite commits, Automerge merges, recovery and status text. A discovered device is eligible. Only an acknowledged exchange counts as a sync. Bump the protocol name when the wire format changes.
+- Omatags owns its own sync and tag data. Each app has a separate policy file. Keep `sync.json` limited to the shared `Policy` schema and use `Policy::update` for every write.
+
+## When an exchange counts
+
+Dashtext uses one session per round. The shared library checks identity and policy before sending and on both sides of each receive. The UI writer checks the current policy against the session’s tailnet and device IDs before each queued mutation. It never runs a daemon lookup per draft.
+
+After committing locally, exchange `committed` or `partial` frames. Only two complete results advance `last_sync`. Check `allows` again inside the locked policy update. An exclusion, a missing acknowledgement or a 12-second frame timeout can leave saved drafts without a new receipt. Keep those commits and retry with a fresh session. A later round skips matching documents.
+
 ## Desktop integration
 
 Native Linux builds use the regular library and store preferences in `sync.json` beside it. The desktop uses protocol `dashtext/2`. Both peers need Tailscale IPv4, the Tailscale CLI, GNU timeout and access to TCP 49374 on their Tailscale interfaces. The application never changes the tailnet policy.

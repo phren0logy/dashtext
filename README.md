@@ -359,7 +359,7 @@ Dashtext helps you capture text quickly, work through your Inbox and send drafts
 
 - **Dashtext** owns editing, local tags, search, actions, history, recovery and how draft changes merge.
 - **Omatags** owns system tags, the shared picker, recommendations and provider consent. Local tags work without it.
-- **Tailscale** authenticates devices and encrypts traffic. **[tailnet-sync](https://github.com/phren0logy/tailnet-sync)** handles peer checks, connections and device exclusions. Dashtext exposes its own sync controls and decides which draft data travels.
+- **Tailscale** authenticates devices and encrypts traffic. **[tailnet-sync](https://github.com/phren0logy/tailnet-sync)** discovers eligible peers, checks connections and enforces each app’s policy. Dashtext schedules exchanges and retries.
 - **Omarchy** sets desktop conventions. The optional integration connects shortcuts, menus, themes and the bar to existing Dashtext commands. The editor works on its own.
 
 ## Roadmap
@@ -374,7 +374,9 @@ Tailscale authenticates the device. Any process on an eligible device can claim 
 
 To keep a first launch offline, run `DASHTEXT_SYNC_OFF=1 dashtext inbox` before opening any other Dashtext window. This affects that process only. Flatpak has no network access.
 
-In **Settings → Draft sync…**, turn sync off, exclude a device, refresh the last sync time or review a conflict. Exclusion stops direct exchange. Other devices can still relay copies. If an excluded device re-registers with a new Tailscale ID, exclude it again. A tailnet change pauses sync.
+In **Settings → Draft sync…**, turn sync off, exclude a device, refresh the last sync time or review a conflict. Exclusion stops direct exchange. Other devices can still relay copies. If an excluded device re-registers with a new Tailscale ID, exclude it again. A tailnet change pauses sync. Dashtext and Omatags have separate sync switches and exclusions.
+
+The last sync time advances only when both devices confirm a complete exchange. If the connection drops, saved changes stay in place. Dashtext retries automatically.
 
 Text, local tags, flags, Archive and Trash sync. The active Scratchpad, unsaved captures, Omatags bindings, settings and local revision lists stay on each device. Synced documents include Automerge edit history. When a draft is edited and trashed offline, both choices keep the edited text. Trash empties after 30 days. Permanent deletion syncs too. If another device edited a deleted draft offline, its changed version returns to the Inbox as a new draft. Unrelated versions of the same draft also get separate copies.
 
