@@ -419,16 +419,39 @@ The `omarchy` branch carries this distribution. Keep general fixes in focused co
 
 `just release-arch` builds a clean committed revision, source archive, checksums and both AUR recipes under `target/release-arch`. The Arch workflow prepares a draft release on a matching version tag. Manual runs build artifacts only. AUR publishing is opt-in and disabled by default. See [release instructions](resources/arch/README.md).
 
-### Omarchy acceptance criteria
+### Desktop acceptance criteria
+
+Apply the shared criteria and the relevant platform criteria to every desktop change. These are design and review requirements. The macOS and Windows ports still need native verification.
+
+- Keep one Rust and GPUI app. Use Drafts as the workflow reference. Keep capture, editing, search, tags, history, sync and agent commands consistent across platforms. Follow the host desktop for shortcuts, menus and window behavior.
+- Make every action reachable by keyboard. Show active shortcuts beside actions and update hints as focus changes. Expose names and shortcuts to accessibility tools. Check global bindings for conflicts and preserve user overrides.
+- Quick Capture must accept the first keystroke. Enter adds a line, Command+Enter on Mac or Ctrl+Enter elsewhere saves, and Esc keeps unfinished text, tags and flags for reopening. A failed save leaves the text available for retry.
+- Follow live appearance, language, font, scale and motion preferences. Preserve focus, text and selection when they change. Check long translations, right-to-left layouts, input methods and large text. Translate complete labels and leave user content unchanged.
+- Keep desktop integrations optional, event-driven and reversible. Preserve the library, settings and shortcut choices through upgrades.
+
+Verify affected flows on each affected OS with a disposable library. Capture, dismiss, reopen, save, find the draft in the Inbox and reopen it after restart. Check focus return, idle activity and recovery after a failed write. Report the OS, checks run and any gaps. A successful build alone leaves desktop behavior unverified.
+
+#### Omarchy acceptance criteria
 
 Keep the native Rust and GPUI app usable without Omarchy. Follow Drafts for familiar workflows and give Omarchy conventions priority on its desktop.
 
-- Make each action reachable by keyboard. Preserve focus and unsaved text through dismissal, errors and desktop preference changes.
-- Before adding a global shortcut, check `omarchy menu keybindings --print`. Leave existing bindings and user configuration intact unless the user opts in.
-- Follow the desktop palette, font, scale, rounding, motion and language. Translate complete labels and keep user text and commands unchanged.
-- Use events for idle widgets. Keep integrations optional and make installation, upgrades and removal reversible.
+- Check `omarchy menu keybindings --print` before adding a global shortcut. Keep Super+D for Quick Capture where available. Change existing bindings only with consent.
+- Match the Omarchy palette, typography, rounding, scale, motion and language. Preserve Quickshell widget placement and menu customizations.
+- Exercise standalone Wayland too. Capture, editing and retrieval must work without Omarchy or Quickshell.
 
 Run `just test-omarchy` for integration changes. Use `just test-wayland`, `just test-themes` and `just test-widget` for the affected surfaces with a built binary. For packaging, run `just test-release` and `just test-upgrade CANDIDATE PREVIOUS` with trusted packages.
+
+#### macOS acceptance criteria
+
+- Use a sidebar with standard window controls, a readable draft list and a quiet editor. Use system typography, accent color, light and dark appearances and Reduce Motion.
+- Put commands in native menus with Command shortcuts. Offer menu bar access to capture, search and clipboard capture. Keep Command+Shift+P for the action picker.
+- Open Quick Capture as a floating panel and return focus to the previous app on dismissal. Closing the last window keeps the app available. Reopening from the Dock restores the drafts window. Command+Q saves pending work before quitting.
+
+#### Windows acceptance criteria
+
+- Follow Fluent conventions for sidebar selection, the command bar and window controls. Support snapping, keyboard navigation, Segoe UI, system accent, contrast themes and reduced motion.
+- Use Ctrl shortcuts, including Ctrl+Shift+P for the action picker. Make global capture configurable. Raise one compact capture window and return focus to the previous app when done.
+- Quit on last close by default. In **Stay ready** mode, provide tray access to capture, reopen and quit. Verify that repeated launches reuse the running instance.
 
 ### Development
 

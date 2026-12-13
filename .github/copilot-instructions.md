@@ -1,5 +1,7 @@
 # GitHub Copilot Instructions
 
+For desktop work, apply the [shared and platform-specific acceptance criteria](../README.md#desktop-acceptance-criteria). Report native checks and gaps for each affected OS.
+
 ## Issue Tracking with bd
 
 This project uses **bd (beads)** for issue tracking - a Git-backed tracker designed for AI-supervised coding workflows.

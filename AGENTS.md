@@ -14,7 +14,7 @@ Prefer an existing command, action or public integration API. Keep system tag UI
 
 ## Interaction conventions
 
-Follow [Drafts](https://docs.getdrafts.com/) for terminology, workflows, and keyboard shortcuts wherever practical. **Omarchy conventions take precedence when the two conflict.** Check existing bindings with `omarchy menu keybindings --print` before choosing a global shortcut. Preserve user bindings and keep desktop-specific behavior in the optional Omarchy integration.
+Follow [Drafts](https://docs.getdrafts.com/) for terminology and workflows. Follow each host desktop for interaction conventions. **On Omarchy, Omarchy conventions take precedence.** Check existing bindings with `omarchy menu keybindings --print` before choosing an Omarchy shortcut. Preserve user bindings and keep Omarchy wiring in the optional integration.
 
 For example, keep `Ctrl+Shift+P` for the action picker on Linux, matching the [Drafts command palette](https://docs.getdrafts.com/docs/drafts/command-palette) with the platform modifier. Keep `Super+D` for [quick capture](https://docs.getdrafts.com/docs/extensions/capture-window) on Omarchy because `Super+Shift+2` moves a window to workspace 2.
 
@@ -24,7 +24,7 @@ Favor reusing and composing existing tags over creating new ones. Let people com
 
 ## Desktop acceptance
 
-Apply the [Omarchy acceptance criteria](README.md#omarchy-acceptance-criteria) to every desktop change. Keep Rust and GPUI. Check keyboard access, focus, recovery, live desktop preferences and idle behavior. Exercise a standalone desktop too. Preserve user configuration on install, upgrade and removal. Run the relevant integration checks below the criteria and report any gaps.
+Apply the [shared desktop criteria](README.md#desktop-acceptance-criteria) and the relevant [Omarchy and standalone Linux](README.md#omarchy-acceptance-criteria), [macOS](README.md#macos-acceptance-criteria) and [Windows](README.md#windows-acceptance-criteria) criteria when designing, implementing and reviewing desktop changes. Keep one Rust and GPUI app. Report native checks and unverified behavior per affected OS.
 
 Keep existing Dashtext installations on the latest validated build without a separate preview track. Back up each library first, preserve local settings and report any skipped devices. Use disposable libraries for network tests and set `DASHTEXT_SYNC_OFF=1` in unrelated desktop tests.
 
