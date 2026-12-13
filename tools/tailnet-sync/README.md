@@ -11,8 +11,16 @@ namespace, storage (Automerge, SQLite, ...), merge and conflict rules, UI and
 scheduling. There are no extra keys and no pairing step: membership of the
 same tailnet, as reported by the local Tailscale daemon, is the credential.
 
-Status: pilot, used by Dashtext and Heddly. Linux is the tested platform.
-Pin an exact git revision until a release is tagged.
+Status: pilot release `v0.1.1`, used by Dashtext and Heddly. Linux only
+today. macOS and Windows builds compile but have never run: they need the
+`tailscale` command on the search path (on macOS it lives inside the
+Tailscale app), and the interface binding is Linux-only. Desktop only (see
+[docs/decisions.md](docs/decisions.md)). Not on crates.io; depend on
+a git tag:
+
+```toml
+tailnet-sync = { git = "https://github.com/phren0logy/tailnet-sync", tag = "v0.1.1" }
+```
 
 ## Model
 
@@ -22,11 +30,13 @@ Pin an exact git revision until a release is tagged.
   at the start of a session is a consistency check, not a credential.
 - **Eligible devices** are this person's own devices: in the current
   tailnet's network map, owned by the same Tailscale user as this device,
-  untagged, authorized, not expired, not shared in from another tailnet,
+  untagged, not expired, not shared in from another tailnet,
   with exactly one Tailscale IPv4 address and a single-label name under the
   tailnet's MagicDNS suffix. Other members' devices in a shared or work
-  tailnet are never eligible. Any ambiguity (two devices with one ID or
-  address) stops discovery.
+  tailnet are never eligible. This device must also be authorized; peer
+  lookups omit that flag, and Tailscale leaves unauthorized peers out of the
+  network map. Any ambiguity (two devices with one ID or address) stops
+  discovery.
 - **Policy is per app and local.** Sync is on by default. Each app stores a
   `Policy` file with `enabled`, the pinned stable tailnet ID, `excluded`
   device IDs and `last_sync` times. Only a missing file means "first run";
@@ -81,11 +91,11 @@ fn main() -> anyhow::Result<()> {
 | --- | --- |
 | `discover() -> Network` | Ask the daemon for this device (`me`), eligible `peers` and the stable `tailnet` ID. Candidates only. |
 | `verify(&Network, IpAddr) -> Device` | Re-run discovery and `whois` for a socket's peer address. Sessions call this for you. |
-| `Device { id, name, ip, online }` | `id` is Tailscale's stable node ID; use it for exclusions and receipts. `name` is the MagicDNS host label. |
+| `Device { id, name, ip, online }` | `id` is Tailscale's stable node ID; use it for exclusions and receipts (it changes if the device logs out and back in). `name` is the MagicDNS host label, for display only. |
 | `Policy` | `load`, `save`, `update`, `pin`, `allows`. Prefer `update` for writes; it locks `<path>.lock`. |
 | `listen(&Network, port) -> TcpListener` | Listener on the Tailscale address, interface-bound on Linux, `SO_REUSEADDR` for quick restarts (never a shared live port). |
-| `Session::connect` / `Session::accept` | Open a session. `app` is the protocol name and namespace, such as `"heddly/1"`; both ends must match. |
-| `Session::send` / `receive` | One frame each, at most `MAX_FRAME` (2 MiB), 12 s deadline per frame. |
+| `Session::connect` / `Session::accept` | Open a session. `app` is the protocol name, version and namespace, such as `"heddly/2"`; both ends must match exactly, so bump it when your wire format changes. |
+| `Session::send` / `receive` | One frame each, at most `MAX_FRAME` (2 MiB), 12 s deadline per frame. The deadline includes waiting for the peer to start sending, so keep work between frames short; a full frame needs roughly 1.4 Mbit/s. |
 | `Session::peer`, `tailnet`, `check` | The verified peer, the pinned tailnet ID, and an explicit re-check. |
 
 Errors are `anyhow::Error`. Treat any error as the end of the session: drop
@@ -121,10 +131,14 @@ it, keep your own durable state, and retry later with a new session.
 
 ## Platform notes
 
-- Requires the `tailscale` CLI and the coreutils `timeout` command. Each
-  daemon query is limited to about 4 seconds.
+- Requires the `tailscale` command on the search path. Each daemon query is
+  limited to 4 seconds and a 16 MiB reply; the crate kills a command that
+  takes longer, with no external `timeout` command.
 - Each `Session::check` runs three short `tailscale` commands (status, plus
   `whois` for this device and the peer); `receive` checks twice.
+- Discovery runs `tailscale status` and one `whois`. A listener should
+  refresh its `Network` on a timer or after a failed connection, not for
+  every incoming connection, so unknown addresses stay cheap to refuse.
 - Interface binding is Linux-only and needs Linux 5.7 or later for
   unprivileged use. Other platforms bind only the address.
 
@@ -136,16 +150,29 @@ We reviewed existing libraries in December 2026, including Tailscale's own
 extra keys, extra devices or weaker identity checks, so we are not using them
 for now. We will keep reviewing them. The reasons, and what would make us
 revisit each one, are in [docs/alternatives.md](docs/alternatives.md).
+Other product decisions, such as same-owner sync and desktop only, are in
+[docs/decisions.md](docs/decisions.md).
 
 ## Development
 
 ```sh
-cargo test
-cargo clippy --all-targets
+scripts/check.sh
 ```
+
+This is the project's CI and runs locally. It checks formatting, runs
+clippy and the tests on the host, then uses Rust containers (Podman or
+Docker) to check the minimum supported Rust version and that the crate
+compiles for macOS and Windows. Run it before every push and tag.
 
 Tests are synthetic: they use fake daemon replies over loopback and never
 call Tailscale or touch real app data.
+
+## Versioning
+
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). Within `0.1.x` the API
+only grows: no signature changes or removals. Changes that make eligibility
+stricter (as the same-owner rule did) are released only after both apps pass
+their synthetic two-device tests on the exact revision.
 
 ## License
 

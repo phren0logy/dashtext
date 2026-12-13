@@ -1,0 +1,50 @@
+# Changelog
+
+## 0.1.2 — 2026-12-13
+
+No API or eligibility changes.
+
+- The crate no longer runs the coreutils `timeout` command. It starts
+  `tailscale` directly, reads its output on a separate thread, and kills it
+  after 4 seconds. This removes an outside dependency on Linux and one of
+  the blockers for macOS and Windows (which still need the `tailscale`
+  command on the search path and have never been run).
+- Replies from `tailscale` are capped at 16 MiB.
+
+## 0.1.1 — 2026-12-13
+
+Fixes from an outside review. No API changes.
+
+- A signal delivered to the app no longer ends a session: interrupted socket
+  reads and writes are retried. A socket timeout now reports "frame timed
+  out".
+- Sessions set `TCP_NODELAY`, so small frames no longer wait for a delayed
+  ACK (about 40 ms).
+- `Policy::save` and `Policy::update` accept a bare file name such as
+  `policy.json`; before, they replaced the file and then reported an error.
+- `listen` sets `SO_REUSEADDR` only on Unix; on Windows it would let another
+  program share the port.
+- Docs: Linux only today (macOS and Windows lack `timeout`); the 12 s
+  deadline includes waiting for the peer; listeners should refresh
+  discovery on a timer, not per connection; `Policy::update` is not
+  re-entrant; `listen` does not block same-machine connections.
+- Also documented: product decisions and the ownership split
+  (`docs/decisions.md`), alternatives considered (`docs/alternatives.md`),
+  API docs for every public item, local checks (`scripts/check.sh`) in place
+  of hosted CI.
+
+## 0.1.0 — 2026-12-13
+
+First pilot release, tested by Dashtext and Heddly between two Linux
+devices with synthetic libraries.
+
+- `discover`, `verify`, `Device`, `Network`: identity from the local
+  Tailscale daemon only. Eligible peers are the same owner's untagged,
+  unexpired devices in this tailnet. Missing or ambiguous data fails closed.
+- `Policy` with `load`, `save`, `update`, `pin`, `allows`. Sync is on by
+  default; `update` locks so concurrent writers cannot undo an exclusion.
+- `listen` and `Session::connect` bind to this device's Tailscale address and,
+  on Linux, to the interface that owns it.
+- `Session`: opaque frames up to 2 MiB with a 12 second deadline each.
+  Identity and policy are re-checked around every frame, so exclusion, sync
+  off, an account switch or a reassigned address ends the session.

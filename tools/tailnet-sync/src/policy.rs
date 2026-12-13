@@ -19,12 +19,17 @@ use tempfile::NamedTempFile;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+/// One app's sync settings, stored as JSON. The default is sync on, not yet
+/// pinned to a tailnet, nothing excluded.
 pub struct Policy {
+    /// Master switch for this app's sync.
     pub enabled: bool,
+    /// The stable tailnet ID sync is pinned to; `None` until the first pin.
     // Require an explicit null for an unpinned policy. Serde normally treats
     // a missing Option as None, which could silently drop the network pin.
     #[serde(deserialize_with = "Option::deserialize")]
     pub tailnet: Option<String>,
+    /// Device IDs that must never sync with this app.
     pub excluded: BTreeSet<String>,
     /// Last successful sync by ID, in Unix seconds.
     #[serde(deserialize_with = "unique_times")]
@@ -43,6 +48,8 @@ impl Default for Policy {
 }
 
 impl Policy {
+    /// Read the policy. A missing file gives the default; any other problem
+    /// (malformed JSON, unknown fields, a symlink) is an error, never a reset.
     pub fn load(path: &Path) -> Result<Self> {
         match fs::symlink_metadata(path) {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Self::default()),
@@ -64,7 +71,7 @@ impl Policy {
     /// based on an earlier load can undo an exclusion made in between.
     pub fn save(&self, path: &Path) -> Result<()> {
         self.validate()?;
-        let dir = path.parent().context("missing policy directory")?;
+        let dir = parent(path)?;
         fs::create_dir_all(dir)?;
         // Same-directory rename keeps readers from seeing partial writes.
         // NamedTempFile creates a private (0600 on Unix) file.
@@ -84,8 +91,11 @@ impl Policy {
     /// save can otherwise lose an update, for example a `last_sync` write
     /// silently undoing an exclusion the user just added. Nothing is written
     /// if `f` fails or leaves the policy unchanged. Readers need no lock.
+    ///
+    /// Do not call `update` for the same path inside `f`: the lock is not
+    /// re-entrant, so the inner call waits forever.
     pub fn update<T>(path: &Path, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        let dir = path.parent().context("missing policy directory")?;
+        let dir = parent(path)?;
         let name = path.file_name().context("missing policy file name")?;
         fs::create_dir_all(dir)?;
         let mut lock_name = name.to_owned();
@@ -107,6 +117,8 @@ impl Policy {
         Ok(value)
     }
 
+    /// Pin sync to `tailnet` on first use. Fails if sync is off or already
+    /// pinned to a different tailnet, for example after an account switch.
     pub fn pin(&mut self, tailnet: &str) -> Result<()> {
         ensure!(self.enabled, "sync is disabled");
         ensure!(valid_name(tailnet), "invalid tailnet");
@@ -117,6 +129,7 @@ impl Policy {
         Ok(())
     }
 
+    /// Whether sync is on, pinned to `tailnet`, and `id` is not excluded.
     #[must_use]
     pub fn allows(&self, tailnet: &str, id: &str) -> bool {
         self.enabled
@@ -140,6 +153,18 @@ impl Policy {
         );
         Ok(())
     }
+}
+
+/// The directory that holds `path`. A bare file name means the current
+/// directory; Rust reports its parent as an empty path, which cannot be
+/// opened for the directory sync.
+fn parent(path: &Path) -> Result<&Path> {
+    let dir = path.parent().context("missing policy directory")?;
+    Ok(if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    })
 }
 
 fn valid_name(value: &str) -> bool {
@@ -235,6 +260,14 @@ mod tests {
             fs::write(&path, json)?;
             assert!(Policy::load(&path).is_err(), "{json}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn bare_file_name_uses_the_current_directory() -> Result<()> {
+        assert_eq!(parent(Path::new("policy.json"))?, Path::new("."));
+        assert_eq!(parent(Path::new("app/policy.json"))?, Path::new("app"));
+        assert!(parent(Path::new("/")).is_err());
         Ok(())
     }
 

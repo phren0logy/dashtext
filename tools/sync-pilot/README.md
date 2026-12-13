@@ -4,7 +4,7 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 ## Shared dependency
 
-`../tailnet-sync` is a source snapshot (excluding upstream CI, with Heddly named in documentation examples) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `c8f242b65af1d0bcd200540995bc095fa85f207c` (v0.1.0). Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
+`../tailnet-sync` is a source snapshot (excluding upstream scripts) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `636cded7e1c8f26ecc55be5f0ae252aeb00d9c94` (v0.1.2). Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
 
 ## Who owns sync
 
@@ -21,7 +21,7 @@ After committing locally, exchange `committed` or `partial` frames. Only two com
 
 ## Desktop integration
 
-Native Linux builds use the regular library and store preferences in `sync.json` beside it. The desktop uses protocol `dashtext/2`. Both peers need Tailscale IPv4, the Tailscale CLI, GNU timeout and access to TCP 49374 on their Tailscale interfaces. The application never changes the tailnet policy.
+Native Linux builds use the regular library and store preferences in `sync.json` beside it. The desktop uses protocol `dashtext/2`. Both peers need Tailscale IPv4, the Tailscale CLI and access to TCP 49374 on their Tailscale interfaces. The application never changes the tailnet policy. Each Tailscale command has a four-second deadline and a 16 MiB reply limit. Only the test harness needs GNU `timeout`.
 
 The lower stable node ID initiates. Discovery retries after five seconds, then roughly every 30 seconds. The listener stays open during refreshes. On connection both sides compare UUIDs and SHA-256 hashes. They exchange only changed or missing Automerge documents, including their history. This is a document-level transfer, not a per-keystroke delta. Up to 250,000 drafts can participate. A round carries up to 512 documents or 64 MiB each way in frames of at most 2 MiB. Larger batches continue in later rounds. A document over 32 MiB remains pending. A partial round never advances the last successful sync time.
 
@@ -36,7 +36,7 @@ DASHTEXT_TEST_SYNC_SIDE=left DASHTEXT_TEST_SYNC_PEER=PEER_ID \
 
 ### Desktop results, December 13, 2026
 
-Strix and the XPS exchanged 1,026 synthetic drafts and both test tags over Tailscale. Each device started with 513 drafts. After restarting, independent edits merged and a draft purged while the other device edited it returned as one tagged Inbox copy under a new ID. Both libraries passed SQLite integrity checks. Discovery was restricted to those two machines.
+With tailnet-sync v0.1.2, Strix and the XPS exchanged 1,026 synthetic drafts and both test tags over Tailscale. Each device started with 513 drafts. After restarting, independent edits merged and a draft purged while the other device edited it returned as one tagged Inbox copy under a new ID. Both libraries passed SQLite integrity checks. Discovery was restricted to those two machines.
 
 Additional tests use separate SQLite libraries with the production worker. They cover offline edits, a failed commit, restart, repeated delivery, deletion relayed by a third peer and interruption between saving a recovery copy and updating the original. A three-peer test exercises 4,096 changes across a checkpoint and restart. A separate test cuts a transfer at every frame boundary, retries it and checks that replay sends no documents. The wake test advances the wall clock while the monotonic clock stays fixed. These tests simulate delivery and suspend without network sockets or putting the host to sleep.
 
@@ -54,7 +54,7 @@ The separate Strix CLI comparison alternated the candidate with the previous bui
 
 ## Standalone two-machine check
 
-The separate command below uses the local Tailscale daemon, GNU timeout and TCP 49372 on the Tailscale IPv4 address. Each side checks the current network map, exact local DNS suffix, sharing flags and socket identity. The local tailnet ID is pinned on first use. No app pairing or extra keys are needed.
+The separate command below uses the local Tailscale daemon and TCP 49372 on the Tailscale IPv4 address. Each side checks the current network map, exact local DNS suffix, sharing flags and socket identity. The local tailnet ID is pinned on first use. No app pairing or extra keys are needed.
 
 In this directory on each machine, run
 
