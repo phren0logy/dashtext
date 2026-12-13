@@ -10,12 +10,12 @@ If you use an iPhone, iPad, or Mac, please **[download Drafts](https://getdrafts
 
 ## About this fork
 
-This fork shares the original Dashtext library location, application ID, and `dashtext` command. The Arch package is named `dashtext-omarchy` and conflicts with the original package.
+The native build shares the original Dashtext library location, application ID, and `dashtext` command. The Arch package is named `dashtext-omarchy` and conflicts with the original package.
 
 It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Component](https://github.com/longbridge/gpui-component). Linux is the first-class target; macOS and Windows should work but are not yet tested.
 
-> [!NOTE]
-> Back up your library before changing builds. The native GPUI app can upgrade earlier GPUI databases. It cannot import the Tauri 0.3 database directly.
+> [!IMPORTANT]
+> This guide covers 0.7 in development. The [published Arch beta](https://github.com/phren0logy/dashtext/releases/tag/v0.6.0) is 0.6. **[Back up your library](#back-up-and-recover-a-library) before trying 0.7.** Opening it upgrades the database to speed up Recent. To return to 0.6, restore your pre-upgrade backup. The old Tauri 0.3 database cannot be imported directly.
 
 ## Features
 
@@ -116,9 +116,11 @@ For backups while the app is closed, the Arch package also includes an independe
 
 ### Capture from other apps
 
-The [Chromium and Firefox extension](resources/browser/README.md) captures a selection or page title with its source URL. It uses the local API described below. The [Linux share helper](resources/share/README.md) adds a file-manager action and a pipeline command. For example, `git diff | dashtext-share --tags review --tee | less` saves a copy and passes the original bytes to the pager. Use `dashtext new --verbatim` to keep trailing whitespace from standard input.
+The [Chromium and Firefox extension](resources/browser/README.md) saves selected text or a page title. Review the text and source URL before saving. The extension removes common tracking parameters. Choose **Original** to restore them or clear the URL to leave it out.
 
-Dashtext has an optional **write-only local API**. The desktop works independently and starts no listener. Open **File → Capture API…** to create a named token, see activity or revoke access. The secret appears once. Anyone with it can add drafts while the service is running. Keep it out of documents, scripts and action files that you share.
+The [Linux share helper](resources/share/README.md) adds a file-manager action and a pipeline command. For example, `git diff | dashtext-share --tags review --tee | less` saves a copy and passes the original bytes to the pager. Use `dashtext new --verbatim` to keep trailing whitespace from standard input.
+
+Dashtext has an optional **local capture API**. The desktop works independently and starts no listener. Open **File → Capture API…** to create a named token, see activity or revoke access. The secret appears once. Anyone with it can add drafts while the service is running. Keep it out of documents, scripts and action files that you share.
 
 For an Arch installation, use `systemctl --user start dashtext-capture.service` for the current session and `systemctl --user stop dashtext-capture.service` to stop. To opt in at login, run `systemctl --user enable --now dashtext-capture.service`. For a source build, run `dashtext api serve` in a separate terminal. The service binds only to `127.0.0.1`. Use `--port` to change the default port of 38471.
 
@@ -146,21 +148,25 @@ unset token
 | `application/json` | Required `content` string. Optional `source`, `source_url` (HTTP or HTTPS), `created_at` (RFC 3339), `tags` (array of strings) and `flagged` (boolean). |
 | `application/x-www-form-urlencoded` | Same fields. Separate tags with commas or repeat `tags`. Use `true` or `false` for `flagged`. |
 
+The extension checks your token with `GET /api/connection`. It sends no page content and creates no draft. On 0.6, the first save checks the token instead. Neither version lets the extension read your drafts.
+
 The client label supplies the source when omitted. Search for `source:reader` or `"source:reading list"` and use `[[source]]` or `[[source_url]]` in actions. Markdown metadata sidecars preserve both fields.
 
-A successful request returns HTTP 201 and a draft ID. An optional `Idempotency-Key` of 1–128 visible ASCII characters identifies a retry for that token. Reuse the same content type and identical body to receive HTTP 200 with the existing ID. A different payload for that key returns 409. Permanently deleting a draft or revoking the token removes its receipt.
+A successful `POST /api/drafts` returns HTTP 201 and a draft ID. An optional `Idempotency-Key` of 1–128 visible ASCII characters identifies a retry for that token. Reuse the same content type and identical body to receive HTTP 200 with the existing ID. A different payload for that key returns 409. Permanently deleting a draft or revoking the token removes its receipt.
 
 Blank or invalid input returns 400, missing or revoked credentials 401, oversize input 413 and unsupported formats 415. Each token can create up to 60 drafts in a rolling minute. On 429, wait for the interval in `Retry-After` before trying again. On 503, retry later with the same key.
 
-### Global capture shortcut
+### Global shortcuts on Linux
 
-Wayland does not let applications grab global shortcuts themselves, so bind one in your desktop environment to run `dashtext capture`:
+On Omarchy, use the [built-in setup](#omarchy-integration). On other desktops with the GlobalShortcuts portal, run `dashtext shortcuts`. Your desktop chooses or asks you to assign keys for Quick Capture and Inbox. Keep the command running. Press Ctrl+C to stop listening.
 
-- **GNOME**: Settings → Keyboard → Keyboard Shortcuts → Custom Shortcuts
-- **KDE Plasma**: System Settings → Shortcuts → Add New → Command
-- **Sway / i3**: `bindsym $mod+Shift+d exec dashtext capture`
-- **Hyprland** (hyprlang): `bind = SUPER SHIFT, D, exec, dashtext capture`
-- **Omarchy**: see [Omarchy integration](#omarchy-integration) below
+You can also bind `dashtext capture` or `dashtext inbox` directly. Choose an unused key.
+
+- **GNOME** — Settings → Keyboard → Keyboard Shortcuts → Custom Shortcuts
+- **KDE Plasma** — System Settings → Shortcuts → Add New → Command
+- **Sway or i3** — `bindsym $mod+Mod1+n exec dashtext capture`
+- **Niri** — add `Mod+Alt+N { spawn "dashtext" "capture"; }` inside `binds`
+- **Hyprland** (hyprlang) — `bind = SUPER ALT, N, exec, dashtext capture`
 
 ### Omarchy integration
 
@@ -183,80 +189,15 @@ Install the package, then run `dashtext doctor` and `dashtext omarchy setup --dr
 
 ### Actions (Linux and macOS)
 
-Press `Ctrl+Shift+P` or open **Draft → Run Action…**. Search by group or name, choose an action with the arrow keys and press Enter. Esc cancels. Dashtext saves pending edits first. Blank drafts and drafts in Trash are excluded.
+Press `Ctrl+Shift+P` or open **Draft → Run Action…**. Type a name or try `@markdown` to see quote, checklist and bullet list actions. Choose with the arrow keys and press Enter. Esc cancels. Dashtext saves pending edits first. Blank drafts and drafts in Trash are excluded.
 
-**Preview before running.** Highlight an action and press `Ctrl+Enter` to review the steps, rendered text and destinations without running scripts, sending requests or writing files. The preview shortens long text, hides HTTP header values and shows only the HTTP origin. Results that depend on a script or server remain unknown until execution. Press Esc to cancel or Enter to run.
+**Append to Draft…** and **Prepend to Draft…** copy the selection or the whole note to another draft. Search by title or tag to choose where it goes. The source stays open.
 
-**Draft → Action Log…** (`Ctrl+Alt+L`) shows the last 25 completed attempts on the open draft. The library records only the action filename, time and success status against that draft. Clear the log here or permanently delete the draft to remove it. To retry, choose a run, then review the currently installed definition with the current text and selection. Running again starts at step one and can repeat earlier effects.
+Use **Draft → Manage Actions…** to import or export a collection. The [actions guide](resources/actions.md) shows how to ask for input, reuse steps and share a group.
 
-**Draft → Manage Actions…** creates a starter action, opens an existing definition in the default editor or reveals the actions folder. Save the file and reopen the picker to see changes. The folder is `$XDG_CONFIG_HOME/dashtext/actions` (usually `~/.config/dashtext/actions`) on Linux and `~/Library/Application Support/app.dashtext.Dashtext/actions/` on macOS.
+Press `Ctrl+Enter` to preview steps before running them. Actions can write files, send requests and run scripts. Only install actions you trust.
 
-**Review actions before installing them.** Actions can send text to websites, write files and run installed scripts with your user permissions. Importing a definition checks the structure and templates. It does not run the action or install scripts.
-
-#### Try the examples
-
-From the checkout on Linux, copy the examples you want. With the Arch package, use `/usr/share/dashtext/actions/*` as the source for all six examples.
-
-```bash
-actions="${XDG_CONFIG_HOME:-$HOME/.config}/dashtext/actions"
-mkdir -p "$actions"
-cp -n resources/actions/* "$actions/"
-# Optional Omarchy launchers
-cp -n resources/omarchy/actions/* "$actions/"
-```
-
-- **Append to daily note** writes to `~/Documents/Daily/YYYY-MM-DD.md`. Set `DASHTEXT_NOTES_DIR` to choose another folder.
-- **Copy to clipboard** uses `wl-copy` from `wl-clipboard`.
-- **Log and archive** writes a timestamped entry to `~/Documents/Dashtext/Log.md` and archives the draft on success.
-- **Search the web for selection** sends selected text to DuckDuckGo through your default browser.
-- **Open copy in editor** and **Read in terminal** open a private Markdown copy under `$XDG_RUNTIME_DIR/dashtext` using Omarchy's launchers. Copies last until the runtime directory is cleared. Edits to a copy stay separate from the original.
-
-#### Build a multi-step action
-
-Save this as `meeting.action.json` in the actions folder. It copies the title, appends the complete note to a Markdown file and archives it. The optional `shortcut` field assigns `Ctrl+Alt+1` in the drafts window. Slots 1–9 are available. Conflicting assignments disable that shortcut until you resolve them.
-
-```json
-{
-  "name": "File meeting notes",
-  "group": "Work",
-  "shortcut": 1,
-  "archive": true,
-  "steps": [
-    { "type": "copy", "text": "[[title]]" },
-    { "type": "append", "path": "~/Documents/Meetings.md", "text": "## [[date]]\\n\\n[[draft]]\\n\\n" }
-  ]
-}
-```
-
-| Step | Behavior |
-| --- | --- |
-| `copy` | Copy `text` with `wl-copy` on Wayland or `pbcopy` on macOS. |
-| `append` | Append `text` exactly, creating parent folders as needed. Use a fixed absolute or `~/` path. |
-| `open_url` | Open the rendered HTTP or HTTPS `url` in the default browser. |
-| `script` | Send `text` to the executable named by `script` in the actions folder. Its UTF-8 output becomes `[[result]]`. |
-| `http` | GET the rendered `url`, or POST a plain-text `body` if supplied. Requires curl. Only 2xx responses succeed. The UTF-8 response becomes `[[result]]`. Requests time out after 30 seconds and have an 8 MiB response limit. |
-| `replace` | Stage `text` as the new draft. Use `"text": "[[result]]"` after a script or HTTP step. Empty replacements are refused. |
-
-For an HTTP step, optional `headers` override the default plain-text content type and may include template values. For example, use `"headers": {"Content-Type": "application/json"}` with `"body": "{\"note\":\"[[draft|json_escape]]\"}"`. The URL, headers and body travel to curl through standard input. Exported definitions contain every configured value, so keep secrets out of shared files.
-
-The default `text` for copy, append and script is `[[draft]]`. Other tags include `[[title]]`, `[[first_line]]`, `[[body]]`, `[[selection]]`, `[[tags]]`, `[[uuid]]`, `[[created_at]]`, `[[updated_at]]`, `[[date]]`, `[[date|%Y-%m]]` and `[[time]]`. Chain filters as in `[[selection|trim|url_encode]]`. Other filters include `json_escape`, `html_escape`, `uppercase`, `lowercase` and `truncate:80`.
-
-Steps read the original draft and selection. The last replacement and optional archive apply after all steps succeed, provided the same draft is still open and unchanged. The first failure stops execution. Earlier external effects such as appends and requests cannot be undone. Use Version History to recover previous draft text.
-
-Standalone executable scripts with a shebang still receive the entire draft on standard input. Dashtext discards their output and reports the exit status. Hidden files and symlinks are skipped.
-
-#### Manage action files from the terminal
-
-Use the filename without `.action.json` for edit and export. New files and imports never overwrite existing files. Share any referenced scripts separately.
-
-```bash
-dashtext actions new meeting
-dashtext actions edit meeting
-dashtext actions list
-dashtext actions check ./log.action.json
-dashtext actions import ./log.action.json
-dashtext actions export meeting ./meeting.action.json
-```
+**Draft → Action Log…** (`Ctrl+Alt+L`) shows the last 25 attempts for this draft. A retry uses the current action, text and selection. It repeats every step, including any that already succeeded.
 
 ### Processing your Inbox
 
@@ -320,7 +261,7 @@ To build locally on Omarchy or x86-64 Arch Linux, run these commands from this c
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-omarchy-0.6.0-1-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.7.0-1-x86_64.pkg.tar.zst
 ```
 
 If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.
@@ -331,7 +272,9 @@ The package includes the desktop entry, icon, examples and optional Omarchy inte
 
 ### Other Linux distributions
 
-Binaries are not published yet. To build from source you need [Rust](https://rustup.rs/) and the native libraries GPUI uses. On Debian or Ubuntu:
+The [local Flatpak build](resources/flatpak/README.md) keeps its own library. Use a native build for the Omarchy widget or browser extension.
+
+For a native build, install [Rust](https://rustup.rs/) and the native libraries GPUI uses. On Debian or Ubuntu:
 
 ```bash
 sudo apt install build-essential clang cmake pkg-config \
@@ -370,7 +313,7 @@ The release profile uses thin LTO with a single codegen unit. On small machines,
 
 Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
-- Global shortcuts via the XDG GlobalShortcuts portal
+- Flathub distribution
 - Signed browser extension distribution
 - Sync and eventually mobile apps
 
@@ -392,6 +335,8 @@ Run `just` to see the development commands (`just test`, `just clippy`, `just fm
 ### Desktop verification
 
 `tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to a mapped Quick Capture window, windowless resident memory and five seconds of idle CPU. Software rendering results can differ from a hardware session.
+
+Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10,000 and 100,000 synthetic drafts. It times common commands and checks concurrent saves, interrupted writes and backup recovery. Add `--baseline PATH` to compare another binary.
 
 ### Headless Wayland test
 

@@ -1,6 +1,6 @@
 # A disposable Omarchy shell, without installing the desktop or its services.
 FROM archlinux:base-devel@sha256:4ae23828f35c51930f5c86bb48832100e371907cd9762bd1a1ff5dcee6dae062
-RUN pacman -Syu --noconfirm --needed sway grim wtype sqlite python nodejs jq lua \
+RUN pacman -Syu --noconfirm --needed sway grim wtype sqlite python python-dbus python-gobject dbus nodejs jq lua \
     quickshell vulkan-swrast mesa ttf-dejavu libxkbcommon-x11 just git qt6-5compat \
     && useradd -m tester
 RUN curl -fsSL --retry 3 https://pkgs.omarchy.org/stable/x86_64/omarchy-4.6.1-1-x86_64.pkg.tar.zst -o /tmp/omarchy.pkg \

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.phren0logy.Dashtext</id>
+  <name>Dashtext</name>
+  <summary>Capture thoughts and organize Markdown notes locally</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="io.github.phren0logy"><name>Dashtext for Omarchy contributors</name></developer>
+  <description>
+    <p>Open Quick Capture, write a note and press Ctrl+Enter to save it to the Inbox. Return later to add tags, flag drafts or organize them into saved workspaces.</p>
+    <p>Preview Markdown, recover earlier text from version history and back up your library locally. No account is required.</p>
+    <p>This community edition builds on Josh Thomas’s Dashtext. The sandbox keeps a separate library. The optional Omarchy bar integration and browser capture service require the native package.</p>
+  </description>
+  <launchable type="desktop-id">io.github.phren0logy.Dashtext.desktop</launchable>
+  <url type="homepage">https://github.com/phren0logy/dashtext</url>
+  <url type="vcs-browser">https://github.com/phren0logy/dashtext</url>
+  <provides><binary>dashtext</binary></provides>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Browse the Inbox and edit a Markdown draft</caption>
+      <image type="source" width="1280" height="800">https://raw.githubusercontent.com/phren0logy/dashtext/omarchy/assets/drafts-window.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Save a thought with Quick Capture</caption>
+      <image type="source" width="1280" height="800">https://raw.githubusercontent.com/phren0logy/dashtext/omarchy/assets/quick-capture.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <supports><control>keyboard</control><control>pointing</control></supports>
+  <releases>
+    <release version="0.7.0" type="development" date="2026-12-12">
+      <description><p>Request desktop shortcuts and reuse actions across drafts.</p></description>
+    </release>
+  </releases>
+</component>

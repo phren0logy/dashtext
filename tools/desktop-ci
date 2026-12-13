@@ -11,6 +11,7 @@ docker run --rm --network none --shm-size=512m \
     -v "$PWD/tools:/repo/tools:ro" -v "$bin:/repo/bin/dashtext:ro" \
     dashtext-desktop-ci bash -euc '
         just test-omarchy
+        python3 tools/test-shortcuts.py /repo/bin/dashtext
         just test-wayland /repo/bin/dashtext
         just test-widget /repo/bin/dashtext
         just test-themes /repo/bin/dashtext

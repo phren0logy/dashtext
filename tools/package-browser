@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Build deterministic store uploads from a strict allowlist. No signing or network."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile, ZipInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "resources/browser"
+FILES = ("capture.js", "popup.css", "popup.html", "popup.js",
+         "icon-16.png", "icon-32.png", "icon-48.png", "icon-128.png")
+
+
+def build(output):
+    manifest = json.loads((SOURCE / "manifest.json").read_text())
+    version = manifest["version"]
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError("Expected a three-part browser version")
+    files = {name: (SOURCE / name).read_bytes() for name in FILES}
+    files["LICENSE"] = (ROOT / "LICENSE").read_bytes()
+    if output.exists() and any(output.iterdir()):
+        raise ValueError("Choose an empty output directory")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output.parent) as temp:
+        stage = Path(temp) / "dist"
+        checksums = []
+        for browser in ("firefox", "chrome"):
+            settings = manifest.copy()
+            if browser == "chrome":
+                del settings["browser_specific_settings"]
+                settings["minimum_chrome_version"] = "116"
+            files["manifest.json"] = (json.dumps(settings, indent=2) + "\n").encode()
+            directory = stage / browser
+            directory.mkdir(parents=True)
+            package = stage / f"dashtext-capture-{version}-{browser}.zip"
+            with ZipFile(package, "w") as archive:
+                for name, data in sorted(files.items()):
+                    (directory / name).write_bytes(data)
+                    entry = ZipInfo(name)
+                    entry.create_system = 3
+                    entry.external_attr = 0o100644 << 16
+                    archive.writestr(entry, data)
+            checksums.append(f"{sha256(package.read_bytes()).hexdigest()}  {package.name}\n")
+        (stage / "SHA256SUMS").write_text("".join(checksums))
+        stage.replace(output)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    try:
+        build(parser.parse_args().output)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))

@@ -1,0 +1,12 @@
+{
+  "name": "Format project checklist",
+  "group": "Writing",
+  "prompts": [
+    { "key": "project", "label": "Project name" },
+    { "key": "due", "label": "Due date", "default": "[[date]]" }
+  ],
+  "steps": [
+    { "type": "template", "text": "## [[prompt:project|trim]] · [[prompt:due|trim]]\n\n[[draft|markdown_tasks]]" },
+    { "type": "replace", "text": "[[result]]" }
+  ]
+}

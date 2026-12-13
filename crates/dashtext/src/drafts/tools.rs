@@ -457,12 +457,26 @@ impl DraftsWindow {
                         report(window, cx, "Couldn’t open the actions folder.", &error);
                     }
                 });
+            let import = Button::new("collection-import")
+                .label("Import Collection…")
+                .on_click(|_, window, cx| {
+                    window.close_dialog(cx);
+                    window.defer(cx, actions::import);
+                });
+            let export = Button::new("collection-export")
+                .label("Export All…")
+                .on_click(|_, window, cx| {
+                    window.close_dialog(cx);
+                    window.defer(cx, actions::export);
+                });
             dialog
                 .title("Manage Actions")
                 .child(Select::new(&picker))
                 .when(index == 0, |this| this.child(Input::new(&name)))
                 .child("Edit the JSON in your default editor. Save to update the picker.")
                 .child(folder)
+                .child("Exports include secrets saved in JSON definitions. Scripts stay separate.")
+                .child(h_flex().gap_2().child(import).child(export))
                 .footer(buttons(if index == 0 { "Create" } else { "Edit" }))
                 .on_ok(move |_, window, cx| {
                     let command = match picker.read(cx).selected_index(cx).map_or(0, |ix| ix.row) {

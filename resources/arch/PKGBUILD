@@ -1,7 +1,7 @@
 # Local checkout build. Run via "just package-arch" from the project root.
 pkgname=dashtext-omarchy
 conflicts=('dashtext')
-pkgver=0.6.0
+pkgver=0.7.0
 provides=("dashtext=$pkgver")
 pkgrel=1
 pkgdesc='Quick capture and a Markdown inbox with optional Omarchy integration'
@@ -18,12 +18,14 @@ optdepends=('python: Omarchy setup, diagnostics and launcher'
             'xdg-utils: open URLs and manage action files'
             'less: read a draft in an Omarchy terminal'
             'libnotify: clipboard notifications on Omarchy'
-            'xdg-desktop-portal: native folder selection')
+            'xdg-desktop-portal: global shortcuts and native folder selection')
 makedepends=('cargo' 'git' 'pkgconf' 'clang' 'cmake')
 options=('!debug' '!lto' '!buildflags')
 
 build() {
     cd "$startdir/../.."
+    export DASHTEXT_PACKAGED=1
+    export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$PWD=/usr/src/dashtext"
     cargo build --profile release-fast --locked --target-dir target
 }
 
@@ -35,10 +37,10 @@ package() {
     install -Dm755 resources/share/dashtext-share "$pkgdir/usr/bin/dashtext-share"
     install -Dm644 -t "$pkgdir/usr/share/applications" resources/share/*.desktop
     install -Dm644 resources/share/README.md "$pkgdir/usr/share/doc/dashtext/share/README.md"
-    install -Dm644 -t "$pkgdir/usr/share/dashtext/browser" resources/browser/*.{js,css,html,json,md}
+    install -Dm644 -t "$pkgdir/usr/share/dashtext/browser" resources/browser/*.{js,css,html,json,md,png}
     install -Dm644 "resources/linux/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
     install -Dm644 "resources/linux/$id.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
-    install -Dm644 README.md "$pkgdir/usr/share/doc/dashtext/README.md"
+    install -Dm644 -t "$pkgdir/usr/share/doc/dashtext" README.md resources/actions.md
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 -t "$pkgdir/usr/share/dashtext/omarchy" resources/omarchy/*.lua resources/omarchy/*.tpl resources/omarchy/integration.py resources/omarchy/README.md
     cp -r resources/omarchy/phren0logy.dashtext "$pkgdir/usr/share/dashtext/omarchy/"

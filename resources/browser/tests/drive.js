@@ -7,11 +7,18 @@ const ready = new MutationObserver(async () => {
     field("token").value = secret;
     field("connect").requestSubmit();
     while (field("save").disabled) await new Promise(resolve => setTimeout(resolve, 20));
+    if (field("heading").hidden || field("original").hidden || field("canonical").hidden) return;
+    field("heading").click();
+    field("original").click();
+    if (!field("source").value.includes("utm_source")) return;
+    field("canonical").click();
+    if (!field("source").value.endsWith("/canonical")) return;
+    field("canonical").click();
     field("tags").value = "reading, web";
     field("flag").click();
     field("save").click();
   } else {
-    field("source").value = "";
+    field("clear").click();
     field("content").dispatchEvent(new KeyboardEvent("keydown", {
       key: "Enter", ctrlKey: true, bubbles: true,
     }));

@@ -32,7 +32,10 @@ use crate::instance::Request;
 use crate::library::Library;
 
 /// Application identifier: the Wayland app ID and the desktop entry name.
-pub const APP_ID: &str = "app.dashtext.Dashtext";
+pub const APP_ID: &str = match option_env!("DASHTEXT_APP_ID") {
+    Some(id) => id,
+    None => "app.dashtext.Dashtext",
+};
 
 /// The open windows. Each exists at most once; asking for it again brings
 /// the existing one forward.

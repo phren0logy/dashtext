@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { pageURL, pageDraft, operation, requestBody, send } from "../capture.js";
+import { pageURL, pageDraft, operation, requestBody, send, verify, cleanURL, readPage } from "../capture.js";
 
 const tab = { id: 27, title: "A page", url: "https://example.org/article?q=1" };
 const stored = { content: "β  \n", source_url: tab.url, tags: "read, work/tools", flagged: true };
@@ -18,9 +18,9 @@ test("manifest limits access to explicit user gestures and the local receiver", 
 test("selection is preferred, with a title fallback and credential-free HTTP sources", async () => {
   const scripting = { executeScript: async ({ target }) => {
     assert.deepEqual(target, { tabId: tab.id });
-    return [{ result: stored.content }];
+    return [{ result: { selection: stored.content } }];
   }};
-  assert.deepEqual(await pageDraft({ scripting }, tab), { content: stored.content, source_url: tab.url });
+  assert.deepEqual(await pageDraft({ scripting }, tab), { content: stored.content, source_url: tab.url, title: tab.title });
   assert.deepEqual(await pageDraft({}, tab), { content: tab.title, source_url: tab.url });
   for (const url of ["file:///tmp/test", "https://user:secret@example.org/", "about:config", "data:text/html,hello"]) {
     assert.equal(pageURL(url), "");
@@ -81,6 +81,10 @@ test("popup saves a local token, resumes an interrupted capture and handles a du
   globalThis.browser = { storage, tabs: { query: async () => [tab] } };
   const requests = [];
   globalThis.fetch = async (_, options) => {
+    if (options.method === "GET") {
+      if (options.headers.Authorization.endsWith("b")) return new Response(null, { status: 401 });
+      return Response.json({ connected: true });
+    }
     requests.push(options);
     if (requests.length === 1) throw new Error("connection interrupted");
     return Response.json({ id: "draft", duplicate: true });
@@ -96,6 +100,11 @@ test("popup saves a local token, resumes an interrupted capture and handles a du
   $("token").value = "dt_" + "a".repeat(43);
   await $("connect").onsubmit(event);
   assert.equal($("save").disabled, false);
+  $("token").value = "dt_" + "b".repeat(43);
+  await $("connect").onsubmit(event);
+  assert.match($("status").textContent, /Token rejected/);
+  assert.equal((await storage.local.get("token")).token, "dt_" + "a".repeat(43));
+  assert.equal(requests.length, 0);
   $("content").value = "Review this text";
   await $("capture").onsubmit(event);
   assert.equal($("save").textContent, "Retry");
@@ -109,4 +118,44 @@ test("popup saves a local token, resumes an interrupted capture and handles a du
   assert.equal($("content").value, tab.title);
   await $("forget").onclick();
   assert.equal((await storage.local.get("token")).token, undefined);
+});
+
+test("article metadata and original links stay editable, with same-origin canonicals only", async () => {
+  const url = "https://example.org/article?id=1%20A&utm_campaign=z&ID=2&fbclid=99#start";
+  const clean = "https://example.org/article?id=1%20A&ID=2#start";
+  const canonical = "https://example.org/article";
+  assert.equal(cleanURL(url), clean);
+  const read = async page => pageDraft({ scripting: {
+    executeScript: async () => [{ result: page }],
+  } }, { ...tab, url });
+  assert.deepEqual(await read({ title: "  Article\n heading ", canonical }), {
+    content: "Article heading", source_url: clean, original: url, canonical,
+  });
+  for (const bad of ["https://other.org/page", "https://evil@example.org/", "javascript:alert()"]) {
+    const draft = await read({ selection: "β", title: "Heading", canonical: bad });
+    assert.deepEqual(draft, { content: "β", title: "Heading", original: url, source_url: clean });
+  }
+});
+
+test("editable field contents are excluded", () => {
+  globalThis.document = { activeElement: { matches: () => true }, querySelector: () => null };
+  globalThis.window = { getSelection() { throw new Error("must not read"); } };
+  assert.equal(readPage().selection, "");
+});
+
+test("checking the token sends no article data, handles old receivers and rejects invalid responses", async () => {
+  const transport = async (url, options) => {
+    assert.equal(url, "http://127.0.0.1:38471/api/connection");
+    assert.equal(options.method, "GET");
+    assert.equal(options.body, undefined);
+    assert.equal(options.redirect, "error");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.headers.Authorization, "Bearer test");
+    return Response.json({ connected: true });
+  };
+  assert.equal(await verify("test", transport), true);
+  assert.equal(await verify("test", () => new Response(null, { status: 404 })), false);
+  await assert.rejects(verify("test", () => new Response(null, { status: 401 })), /Token rejected/);
+  await assert.rejects(verify("test", () => Response.json({})), /confirm/);
+  await assert.rejects(verify("test", () => { throw new Error("private"); }), /Start the local/);
 });

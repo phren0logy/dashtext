@@ -1,0 +1,121 @@
+# Actions in Dashtext
+
+Open a saved draft and press **Ctrl+Shift+P** on Linux or **Cmd+Shift+P** on macOS. Type an action name, or start with `@` to search groups. For example, `@markdown` lists Markdown actions and `@drafts/prepend` finds **Prepend to Draft…**. Matching ignores case and accepts group prefixes. Use the arrow keys to choose an action, Enter to run, Ctrl+Enter (Cmd+Enter on macOS) to preview, or Esc to cancel.
+
+## Built-in actions
+
+**Append to Draft…** and **Prepend to Draft…** copy the selection, or the entire draft when there is no nonblank selection. Search for a destination by title or tag. Pinned drafts come first. The current draft and Trash are excluded. A newline separates the two texts when needed. The source stays open and the destination keeps its version history.
+
+**Quote Draft**, **Make Checklist** and **Make Bullet List** operate on the entire draft. Preview the result first when working with complex Markdown. These transformations work line by line, including inside code blocks. They preserve indentation and line endings. List transformations keep completed checklist items checked. Use Version History to recover the earlier text.
+
+## Install and edit actions
+
+**Draft → Manage Actions…** creates a starter action, opens an existing definition in the default editor or reveals the actions folder. Save the file and reopen the picker to see changes. The folder is `$XDG_CONFIG_HOME/dashtext/actions` (usually `~/.config/dashtext/actions`) on Linux and `~/Library/Application Support/app.dashtext.Dashtext/actions/` on macOS.
+
+**Review actions before installing them.** Actions can send text to websites, write files and run installed scripts with your user permissions. Importing a definition checks the structure and templates. It does not run the action or install scripts.
+
+## Try the examples
+
+On Arch, copy examples from `/usr/share/dashtext/actions/`. From a Linux checkout, use the commands below.
+
+```bash
+actions="${XDG_CONFIG_HOME:-$HOME/.config}/dashtext/actions"
+mkdir -p "$actions"
+cp -n resources/actions/* "$actions/"
+# Optional Omarchy launchers
+cp -n resources/omarchy/actions/* "$actions/"
+```
+
+- **Append to daily note** writes to `~/Documents/Daily/YYYY-MM-DD.md`. Set `DASHTEXT_NOTES_DIR` to choose another folder.
+- **Copy to clipboard** uses `wl-copy` from `wl-clipboard`.
+- **Log and archive** writes a timestamped entry to `~/Documents/Dashtext/Log.md` and archives the draft on success.
+- **Search the web for selection** sends selected text to DuckDuckGo through your default browser.
+- **Open copy in editor** and **Read in terminal** open a private Markdown copy under `$XDG_RUNTIME_DIR/dashtext` using Omarchy's launchers. Copies last until the runtime directory is cleared. Edits to a copy stay separate from the original.
+
+## Build a reusable action
+
+Install [Format project checklist](actions/project-checklist.action.json) and [Format and copy checklist](actions/copy-project.action.json) together. Open **Draft → Manage Actions… → Open Actions Folder** to find the installation directory. Copy both files into it. Write a few tasks, one per line, then choose **Writing / Format project checklist**. Enter a project name and change the proposed date if needed. Review the result before confirming.
+
+The **Sharing** action reuses that definition by its filename without the `.action.json` suffix. It also copies the result to the clipboard. This step requires `wl-copy` on Wayland or `pbcopy` on macOS.
+
+```json
+{
+  "name": "Format and copy checklist",
+  "group": "Sharing",
+  "steps": [
+    { "type": "include", "action": "project-checklist" },
+    { "type": "copy", "text": "[[result]]" }
+  ]
+}
+```
+
+- Define required text fields in `prompts`. Each field has a unique `key` containing ASCII letters, digits or underscores, a `label`, and an optional `default` template. Use `[[prompt:project|trim]]` to insert an answer. Answers are literal text. Prompted actions always show a preview before running.
+- A `template` step renders its `text` into `[[result]]`. Other steps can reuse it. A later template, script or HTTP response replaces that value. `[[draft]]` continues to refer to the original snapshot.
+- Use `markdown_quote`, `markdown_tasks` and `markdown_bullets` as filters. For example, `[[selected_or_draft|markdown_quote]]` quotes a selection or the entire draft.
+- An `include` expands all steps in place. The included action’s archive flag applies to the full chain. Identical prompts are asked once. Missing files, symbolic links, cycles and conflicting prompts stop the action before execution. Limits are eight nested includes, 64 steps including references, eight fields and 8 MiB per rendered template.
+- Use `{ "type": "append_draft", "text": "[[result]]", "prepend": true }` as the final step to send text to the beginning of a chosen draft. Omit `prepend` to append. Actions targeting a second draft cannot also replace or archive their source.
+
+Dashtext asks for input and the destination before running any steps. A failure stops the chain. A replacement, archive or draft insertion applies only after the chain succeeds and the source draft is still open and unchanged. Earlier external effects such as network requests and clipboard changes may persist. Review the [action reference](#build-a-multi-step-action) before using scripts or HTTP requests.
+
+## Share a collection
+
+**Draft → Manage Actions… → Export All…** writes a timestamped `.actions.json` file to a folder you choose. **Import Collection…** validates the definitions and asks for confirmation. To share a single group from the terminal, run
+
+```sh
+dashtext actions export-collection sharing.actions.json --group Sharing
+dashtext actions import-collection sharing.actions.json
+```
+
+Group exports include referenced definitions from other groups. Collections can contain up to 128 JSON actions and 4 MiB. They exclude standalone executables and built-ins. Existing files are preserved. Resolve any name conflicts before importing.
+
+Only install collections you trust. Review embedded URLs, file paths, local script names, and shortcuts. Exported definitions include configured secrets such as HTTP headers. Remove those before sharing. Input supplied at run time stays out of the collection.
+
+## Build a multi-step action
+
+Save this as `meeting.action.json` in the actions folder. It copies the title, appends the complete note to a Markdown file and archives it. The optional `shortcut` field assigns `Ctrl+Alt+1` in the drafts window. Slots 1–9 are available. Conflicting assignments disable that shortcut until you resolve them.
+
+```json
+{
+  "name": "File meeting notes",
+  "group": "Work",
+  "shortcut": 1,
+  "archive": true,
+  "steps": [
+    { "type": "copy", "text": "[[title]]" },
+    { "type": "append", "path": "~/Documents/Meetings.md", "text": "## [[date]]\n\n[[draft]]\n\n" }
+  ]
+}
+```
+
+| Step | Behavior |
+| --- | --- |
+| `template` | Render text into `[[result]]` for the next steps. |
+| `include` | Run another action’s steps here. |
+| `append_draft` | Add text to another draft as the last step. Set `prepend` to `true` to insert at the start. |
+| `copy` | Copy `text` with `wl-copy` on Wayland or `pbcopy` on macOS. |
+| `append` | Append `text` exactly, creating parent folders as needed. Use a fixed absolute or `~/` path. |
+| `open_url` | Open the rendered HTTP or HTTPS `url` in the default browser. |
+| `script` | Send `text` to the executable named by `script` in the actions folder. Its UTF-8 output becomes `[[result]]`. |
+| `http` | GET the rendered `url`, or POST a plain-text `body` if supplied. Requires curl. Only 2xx responses succeed. The UTF-8 response becomes `[[result]]`. Requests time out after 30 seconds and have an 8 MiB response limit. |
+| `replace` | Stage `text` as the new draft. Use `"text": "[[result]]"` after a script or HTTP step. Empty replacements are refused. |
+
+For an HTTP step, optional `headers` override the default plain-text content type and may include template values. For example, use `"headers": {"Content-Type": "application/json"}` with `"body": "{\"note\":\"[[draft|json_escape]]\"}"`. The URL, headers and body travel to curl through standard input. Exported definitions contain every configured value, so keep secrets out of shared files.
+
+The default `text` for copy, append and script is `[[draft]]`. Other tags include `[[title]]`, `[[first_line]]`, `[[body]]`, `[[selection]]`, `[[tags]]`, `[[uuid]]`, `[[created_at]]`, `[[updated_at]]`, `[[date]]`, `[[date|%Y-%m]]` and `[[time]]`. Chain filters as in `[[selection|trim|url_encode]]`. Other filters include `json_escape`, `html_escape`, `uppercase`, `lowercase` and `truncate:80`.
+
+If several steps replace the draft, only the last replacement applies. Use Version History to recover previous text.
+
+Standalone executable scripts with a shebang still receive the entire draft on standard input. Dashtext discards their output and reports the exit status. Hidden files and symlinks are skipped.
+
+## Manage action files from the terminal
+
+Use the filename without `.action.json` for edit and export. New files and imports never overwrite existing files. Share any referenced scripts separately.
+
+```bash
+dashtext actions new meeting
+dashtext actions edit meeting
+dashtext actions list
+dashtext actions check ./log.action.json
+dashtext actions import ./log.action.json
+dashtext actions export meeting ./meeting.action.json
+```

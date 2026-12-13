@@ -1,4 +1,8 @@
 //! File-based actions. Only trusted, explicitly installed files are run.
+mod collection;
+pub use collection::Collection;
+pub use collection::read_file;
+mod chain;
 mod preview;
 pub use preview::Preview;
 pub use preview::excerpt;
@@ -29,13 +33,36 @@ pub struct Action {
     pub group: String,
     pub shortcut: Option<u8>,
     #[serde(default)]
+    pub prompts: Vec<Prompt>,
+    #[serde(default)]
     archive: bool,
     steps: Vec<Step>,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Prompt {
+    pub key: String,
+    pub label: String,
+    #[serde(default)]
+    pub default: String,
 }
 
 #[derive(Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
+    Include {
+        action: String,
+    },
+    Template {
+        text: String,
+    },
+    AppendDraft {
+        #[serde(default = "draft")]
+        text: String,
+        #[serde(default)]
+        prepend: bool,
+    },
     Copy {
         #[serde(default = "draft")]
         text: String,
@@ -68,7 +95,9 @@ fn draft() -> String {
     "[[draft]]".into()
 }
 
+#[derive(Default)]
 pub struct Outcome {
+    pub insertion: Option<(dashtext_core::DraftId, String, bool)>,
     pub replacement: Option<String>,
     pub archive: bool,
 }
@@ -89,38 +118,66 @@ pub fn parse(bytes: &[u8]) -> anyhow::Result<Action> {
         "shortcut must be 1 through 9"
     );
     ensure!(!action.steps.is_empty(), "action needs at least one step");
+    ensure!(action.steps.len() <= 64, "too many steps");
+    ensure!(action.prompts.len() <= 8, "too many prompts");
+    let mut keys = std::collections::HashSet::new();
+    for prompt in &action.prompts {
+        ensure!(
+            !prompt.key.is_empty()
+                && prompt
+                    .key
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && keys.insert(&prompt.key),
+            "invalid or duplicate prompt key"
+        );
+        ensure!(
+            !prompt.label.trim().is_empty() && !prompt.label.chars().any(char::is_control),
+            "invalid prompt label"
+        );
+        template::validate(&prompt.default, &[])?;
+    }
     for (index, step) in action.steps.iter().enumerate() {
-        let check = |s: &str| template::validate(s).with_context(|| format!("step {}", index + 1));
+        let check = |s: &str| {
+            template::validate(s, &action.prompts).with_context(|| format!("step {}", index + 1))
+        };
         match step {
             Step::Copy { text }
-            | Step::Append { text, .. }
-            | Step::Script { text, .. }
+            | Step::Template { text }
+            | Step::AppendDraft { text, .. }
             | Step::Replace { text } => check(text)?,
+            Step::Include { action } => ensure!(valid_name(action), "expected an action filename"),
+            Step::Script { script, text } => {
+                ensure!(
+                    valid_name(script)
+                        && !Path::new(script)
+                            .extension()
+                            .is_some_and(|e| e.eq_ignore_ascii_case("json")),
+                    "expected a local script filename"
+                );
+                check(text)?;
+            }
+            Step::Append { path, text } => {
+                ensure!(
+                    path.is_absolute() || path.starts_with("~/"),
+                    "use an absolute path or ~/"
+                );
+                check(text)?;
+            }
             Step::OpenUrl { url } => check(url)?,
             Step::Http { url, body, headers } => {
                 check(url)?;
                 request::validate(headers).with_context(|| format!("step {}", index + 1))?;
+                for value in headers.values() {
+                    check(value)?;
+                }
                 if let Some(text) = body {
                     check(text)?;
                 }
             }
         }
-        match step {
-            Step::Script { script, .. } => ensure!(
-                valid_name(script)
-                    && !Path::new(script)
-                        .extension()
-                        .is_some_and(|e| e.eq_ignore_ascii_case("json")),
-                "expected a local script filename"
-            ),
-            Step::Append { path, .. } => ensure!(
-                path.is_absolute() || path.starts_with("~/"),
-                "use an absolute path or ~/"
-            ),
-            Step::Copy { .. } | Step::OpenUrl { .. } | Step::Http { .. } | Step::Replace { .. } => {
-            }
-        }
     }
+    action.validate_destination()?;
     Ok(action)
 }
 
@@ -191,8 +248,55 @@ fn invoke(command: &mut Command, input: &str, capture: bool) -> anyhow::Result<S
 }
 
 impl Action {
+    pub fn builtins() -> impl Iterator<Item = (&'static str, Self)> {
+        let insert = |prepend| Step::AppendDraft {
+            text: "[[selected_or_draft]]".into(),
+            prepend,
+        };
+        let transform = |filter: &str| Step::Replace {
+            text: format!("[[draft|{filter}]]"),
+        };
+        [
+            ("append", "Drafts", "Append to Draft…", insert(false)),
+            ("prepend", "Drafts", "Prepend to Draft…", insert(true)),
+            (
+                "quote",
+                "Markdown",
+                "Quote Draft",
+                transform("markdown_quote"),
+            ),
+            (
+                "tasks",
+                "Markdown",
+                "Make Checklist",
+                transform("markdown_tasks"),
+            ),
+            (
+                "bullets",
+                "Markdown",
+                "Make Bullet List",
+                transform("markdown_bullets"),
+            ),
+        ]
+        .into_iter()
+        .map(|(id, group, name, step)| {
+            (
+                id,
+                Self {
+                    name: name.into(),
+                    group: group.into(),
+                    shortcut: None,
+                    prompts: Vec::new(),
+                    archive: false,
+                    steps: vec![step],
+                },
+            )
+        })
+    }
+
     pub fn run(&self, dir: &Path, snapshot: &Snapshot) -> anyhow::Result<Outcome> {
         let mut outcome = Outcome {
+            insertion: None,
             replacement: None,
             archive: self.archive,
         };
@@ -201,6 +305,18 @@ impl Action {
             let render = |s: &str| snapshot.render(s, &result);
             let mut execute = || -> anyhow::Result<Option<String>> {
                 match step {
+                    Step::Include { .. } => anyhow::bail!("unresolved action"),
+                    Step::Template { text } => return render(text).map(Some),
+                    Step::AppendDraft { text, prepend } => {
+                        let (id, _) = snapshot
+                            .target
+                            .as_ref()
+                            .context("select a destination draft")?;
+                        ensure!(*id != snapshot.draft.id(), "choose a different draft");
+                        let value = render(text)?;
+                        ensure!(!value.trim().is_empty(), "no text to insert");
+                        outcome.insertion = Some((*id, value, *prepend));
+                    }
                     Step::Copy { text } => {
                         invoke(
                             &mut Command::new(if cfg!(target_os = "macos") {
@@ -306,6 +422,14 @@ pub enum Management {
     Import { file: PathBuf },
     /// Copy one installed definition to a new file.
     Export { name: String, file: PathBuf },
+    /// Install a trusted collection without overwriting installed files.
+    ImportCollection { file: PathBuf },
+    /// Export declarative actions and any included definitions.
+    ExportCollection {
+        file: PathBuf,
+        #[arg(long)]
+        group: Option<String>,
+    },
     /// Check a JSON definition without executing it.
     Check { file: PathBuf },
     /// List installed definitions and their shortcut slots.
@@ -352,22 +476,34 @@ impl Management {
                     .and_then(|n| n.to_str())
                     .and_then(|n| n.strip_suffix(".action.json"))
                     .context("expected a .action.json file")?;
-                let bytes = fs::read(&file)?;
+                let bytes = read_file(&file)?;
                 parse(&bytes)?;
                 fs::create_dir_all(dir)?;
                 write_new(&installed(name)?, &bytes)?;
             }
             Self::Export { name, file } => {
-                let bytes = fs::read(installed(&name)?)?;
+                let bytes = read_file(&installed(&name)?)?;
                 parse(&bytes)?;
                 write_new(&file, &bytes)?;
             }
+            Self::ImportCollection { file } => {
+                let collection = Collection::read(&file)?;
+                collection.install(dir)?;
+                println!("Imported {} actions", collection.len());
+            }
+            Self::ExportCollection { file, group } => {
+                let collection = Collection::from_dir(dir, group.as_deref())?;
+                collection.save(&file)?;
+                println!("Exported {} actions", collection.len());
+            }
             Self::Check { file } => {
-                println!("Valid definition for {}", parse(&fs::read(file)?)?.name);
+                let dir = file.parent().context("missing definition directory")?;
+                let action = parse(&read_file(&file)?)?.resolve(dir)?;
+                println!("Valid definition for {}", action.name);
             }
             Self::List => {
                 for name in definitions(dir)? {
-                    match parse(&fs::read(installed(&name)?)?) {
+                    match parse(&read_file(&installed(&name)?)?) {
                         Ok(action) => println!(
                             "{name}\t{}\t{}\t{}",
                             action.group,

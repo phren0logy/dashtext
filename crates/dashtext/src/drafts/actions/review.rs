@@ -170,7 +170,7 @@ pub(in crate::drafts) fn log(
                     return false;
                 };
                 let selected = Paths::actions()
-                    .and_then(|dir| discover(&dir, |_| {}))
+                    .and_then(|dir| all_scripts(&dir, |_| {}))
                     .ok()
                     .and_then(|scripts| {
                         scripts.into_iter().find(|script| {
@@ -185,13 +185,15 @@ pub(in crate::drafts) fn log(
                     );
                     return false;
                 };
-                let owner = owner.clone();
-                let snapshot = Rc::clone(&snapshot);
-                window.close_dialog(cx);
-                window.defer(cx, move |window, cx| {
-                    preview(script, (*snapshot).clone(), owner, true, window, cx);
-                });
-                false
+                setup::prepare(
+                    script,
+                    (*snapshot).clone(),
+                    owner.clone(),
+                    LaunchMode::Retry,
+                    window,
+                    cx,
+                );
+                true
             })
     });
 }

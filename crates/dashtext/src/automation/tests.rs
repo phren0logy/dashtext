@@ -13,6 +13,8 @@ fn fixture(text: &str) -> Snapshot {
             .expect("draft"),
         selection: "café + β".into(),
         now: chrono::Local::now(),
+        answers: std::collections::HashMap::new(),
+        target: None,
     }
 }
 
@@ -161,4 +163,151 @@ fn preview_does_not_run_steps_or_disclose_request_credentials() {
     assert!(!rows.iter().any(|r| r.detail.contains("private")));
     assert!(rows.iter().any(|r| r.detail.contains("Depends on")));
     assert!(!path.exists());
+}
+
+const CHECKLIST: &[u8] =
+    include_bytes!("../../../../resources/actions/project-checklist.action.json");
+const SHARE: &[u8] = include_bytes!("../../../../resources/actions/copy-project.action.json");
+
+#[test]
+fn prompted_templates_and_includes_preview_exact_text() {
+    let dir = tempfile::tempdir().expect("temp");
+    fs::write(dir.path().join("project-checklist.action.json"), CHECKLIST).expect("template");
+    let chain = parse(SHARE)
+        .expect("chain")
+        .resolve(dir.path())
+        .expect("resolve");
+    assert_eq!(chain.prompts.len(), 2);
+    let mut snapshot = fixture("Check\n  * [x] Sent\n\n* Review\n");
+    assert!(chain.preview(&snapshot).is_err());
+    snapshot
+        .answers
+        .insert("project".into(), "  [[draft]] β   ".into());
+    snapshot.answers.insert("due".into(), "Monday".into());
+    let rows = chain.preview(&snapshot).expect("preview");
+    assert_eq!(rows.len(), 3);
+    let expected = "## [[draft]] β · Monday\n\n- [ ] Check\n  - [x] Sent\n\n- [ ] Review\n";
+    assert!(rows.iter().all(|r| r.detail == expected));
+    let staged = parse(CHECKLIST)
+        .expect("checklist")
+        .run(dir.path(), &snapshot)
+        .expect("run");
+    assert_eq!(staged.replacement.as_deref(), Some(expected));
+}
+
+#[test]
+fn invalid_prompts_and_dangerous_include_graphs_are_rejected() {
+    for json in [
+        r#"{"name":"bad","steps":[{"type":"template","text":"[[prompt:undefined]]"}]}"#,
+        r#"{"name":"bad","steps":[{"type":"include","action":"../outside"}]}"#,
+        r#"{"name":"bad","steps":[{"type":"append_draft"},{"type":"copy"}]}"#,
+        r#"{"name":"bad","archive":true,"steps":[{"type":"append_draft"}]}"#,
+        r#"{"name":"bad","prompts":[{"key":"a","label":"Name"},{"key":"a","label":"Other"}],"steps":[{"type":"copy"}]}"#,
+    ] {
+        assert!(parse(json.as_bytes()).is_err(), "{json}");
+    }
+    let dir = tempfile::tempdir().expect("dir");
+    let json = br#"{"name":"cycle","steps":[{"type":"include","action":"loop"}]}"#;
+    let action = parse(json).expect("valid reference");
+    assert!(action.clone().resolve(dir.path()).is_err());
+    let path = dir.path().join("loop.action.json");
+    std::os::unix::fs::symlink(dir.path().join("outside"), &path).expect("link");
+    fs::write(dir.path().join("outside"), CHECKLIST).expect("write");
+    assert!(action.clone().resolve(dir.path()).is_err());
+    fs::remove_file(&path).expect("unlink");
+    fs::write(path, json).expect("write");
+    assert!(action.resolve(dir.path()).is_err());
+}
+
+#[test]
+fn group_collection_includes_dependencies_and_never_overwrites() {
+    let dir = tempfile::tempdir().expect("temp");
+    let dest = tempfile::tempdir().expect("destination");
+    fs::write(dir.path().join("project-checklist.action.json"), CHECKLIST).expect("template");
+    fs::write(dir.path().join("copy-project.action.json"), SHARE).expect("share");
+    fs::write(dir.path().join("extra.action.json"), CHECKLIST).expect("unrelated");
+    fs::write(dir.path().join("script"), "#!/bin/sh").expect("script");
+    let file = dir.path().join("work.actions.json");
+    Management::ExportCollection {
+        file: file.clone(),
+        group: Some("Sharing".into()),
+    }
+    .execute(dir.path())
+    .expect("export");
+    let collection = Collection::read(&file).expect("read");
+    assert_eq!(collection.len(), 2);
+    assert!(collection.save(&file).is_err());
+    let existing = dest.path().join("project-checklist.action.json");
+    fs::write(&existing, b"local").expect("existing");
+    assert!(collection.install(dest.path()).is_err());
+    assert_eq!(
+        definitions(dest.path()).expect("preserved"),
+        ["project-checklist"]
+    );
+    assert_eq!(fs::read(&existing).expect("unchanged"), b"local");
+    fs::remove_file(existing).expect("remove");
+    Management::ImportCollection { file }
+        .execute(dest.path())
+        .expect("install");
+    assert_eq!(
+        definitions(dest.path()).expect("list"),
+        ["copy-project", "project-checklist"]
+    );
+    assert!(!dest.path().join("script").exists());
+    parse(SHARE)
+        .expect("share")
+        .resolve(dest.path())
+        .expect("dependency");
+}
+
+#[test]
+fn collection_rejects_escaping_names_and_unbundled_references() {
+    let dir = tempfile::tempdir().expect("temp");
+    let file = dir.path().join("collection.json");
+    for (name, def) in [
+        ("../escape", CHECKLIST),
+        (".hidden", CHECKLIST),
+        ("unresolved", SHARE),
+    ] {
+        let data = serde_json::json!({"version":1, "actions":[{"name":name,"definition":serde_json::from_slice::<serde_json::Value>(def).expect("example")}]});
+        fs::write(&file, data.to_string()).expect("write");
+        assert!(Collection::read(&file).is_err());
+    }
+}
+
+#[test]
+fn markdown_keeps_indentation_line_breaks_and_completed_tasks() {
+    let snap = fixture("a\r\n  + b\r\n\r\n* [X] c");
+    assert_eq!(
+        snap.render("[[draft|markdown_tasks]]", "").expect("tasks"),
+        "- [ ] a\r\n  - [ ] b\r\n\r\n- [X] c"
+    );
+    assert_eq!(
+        snap.render("[[draft|markdown_bullets]]", "")
+            .expect("bullets"),
+        "- a\r\n  - b\r\n\r\n- [X] c"
+    );
+    assert_eq!(
+        snap.render("[[draft|markdown_quote]]", "").expect("quote"),
+        "> a\r\n  > + b\r\n>\r\n> * [X] c"
+    );
+}
+
+#[test]
+fn destination_action_stages_selection_and_refuses_the_source() {
+    let mut snap = fixture("Source");
+    let action=parse(br#"{"name":"insert","steps":[{"type":"append_draft","prepend":true,"text":"[[selected_or_draft]]"}]}"#).expect("parse");
+    snap.target = Some((snap.draft.id(), "Source".into()));
+    assert!(action.run(Path::new("."), &snap).is_err());
+    let other = fixture("Target").draft.id();
+    snap.target = Some((other, "Target".into()));
+    assert_eq!(
+        action.run(Path::new("."), &snap).expect("run").insertion,
+        Some((other, snap.selection.clone(), true))
+    );
+    snap.selection.clear();
+    assert_eq!(
+        action.run(Path::new("."), &snap).expect("run").insertion,
+        Some((other, "Source".into(), true))
+    );
 }

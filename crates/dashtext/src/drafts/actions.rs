@@ -1,6 +1,8 @@
 //! Discover user actions and run them against a snapshot of the editor.
 
+mod exchange;
 mod review;
+mod setup;
 use std::fs;
 use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
@@ -12,6 +14,8 @@ use std::process::Stdio;
 use anyhow::Context as _;
 use anyhow::ensure;
 use dashtext_core::Folder;
+pub(super) use exchange::export;
+pub(super) use exchange::import;
 use gpui_kit::App;
 use gpui_kit::AppContext as _;
 use gpui_kit::Context;
@@ -30,6 +34,7 @@ use gpui_kit::component::list::ListItem;
 use gpui_kit::component::list::ListState;
 use gpui_kit::component::notification::Notification;
 pub(super) use review::log;
+use setup::LaunchMode;
 
 use super::DraftsWindow;
 use crate::automation;
@@ -64,8 +69,7 @@ fn discover(dir: &Path, mut warn: impl FnMut(String)) -> anyhow::Result<Vec<Scri
             continue;
         }
         if name.ends_with(".action.json") {
-            let action = match fs::read(entry.path())
-                .map_err(anyhow::Error::from)
+            let action = match automation::read_file(&entry.path())
                 .and_then(|bytes| automation::parse(&bytes))
             {
                 Ok(action) => action,
@@ -103,6 +107,30 @@ fn discover(dir: &Path, mut warn: impl FnMut(String)) -> anyhow::Result<Vec<Scri
     }
     scripts.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(scripts)
+}
+
+fn all_scripts(dir: &Path, warn: impl FnMut(String)) -> anyhow::Result<Vec<Script>> {
+    let mut scripts = discover(dir, warn)?;
+    for (id, action) in automation::Action::builtins() {
+        scripts.push(Script {
+            name: format!("{} / {}", action.group, action.name),
+            path: dir.join(format!(".builtin-{id}")),
+            action: Some(action),
+        });
+    }
+    scripts.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(scripts)
+}
+
+fn matches_query(script: &Script, query: &str) -> bool {
+    if let Some(group) = query.strip_prefix('@') {
+        let (group, name) = group.split_once('/').unwrap_or((group, ""));
+        return script.action.as_ref().is_some_and(|a| {
+            a.group.to_lowercase().starts_with(group.trim())
+                && a.name.to_lowercase().contains(name.trim())
+        });
+    }
+    script.name.to_lowercase().contains(query)
 }
 
 fn run(path: &Path, text: &str) -> anyhow::Result<()> {
@@ -152,6 +180,8 @@ fn snapshot(
         draft,
         selection: editor.selection(cx),
         now: chrono::Local::now(),
+        answers: std::collections::HashMap::new(),
+        target: None,
     })
 }
 
@@ -172,19 +202,9 @@ pub(super) fn show(
         );
         return;
     };
-    let scripts = match discover(&dir, |msg| {
+    let scripts = match all_scripts(&dir, |msg| {
         window.push_notification(Notification::error(msg), cx);
     }) {
-        Ok(scripts) if scripts.is_empty() => {
-            window.push_notification(
-                Notification::info(format!(
-                    "Install .action.json files or scripts in {}",
-                    dir.display()
-                )),
-                cx,
-            );
-            return;
-        }
         Ok(scripts) => scripts,
         Err(error) => {
             super::report(window, cx, "Couldn’t read the actions directory.", &error);
@@ -196,7 +216,9 @@ pub(super) fn show(
             .iter()
             .filter(|s| s.action.as_ref().and_then(|a| a.shortcut) == Some(slot));
         match (found.next(), found.next()) {
-            (Some(script), None) => start(script.clone(), snapshot, owner, window, cx),
+            (Some(script), None) => {
+                setup::prepare(script.clone(), snapshot, owner, LaunchMode::Run, window, cx);
+            }
             (None, _) => {
                 window.push_notification(Notification::info("Unassigned action shortcut"), cx);
             }
@@ -230,7 +252,7 @@ pub(super) fn show(
             })
             .child(
                 List::new(&list)
-                    .search_placeholder("Find an action…")
+                    .search_placeholder("Find an action or @group…")
                     .h_64(),
             )
     });
@@ -269,7 +291,7 @@ impl ListDelegate for Picker {
             .scripts
             .iter()
             .enumerate()
-            .filter_map(|(i, script)| script.name.to_lowercase().contains(&query).then_some(i))
+            .filter_map(|(i, script)| matches_query(script, &query).then_some(i))
             .collect();
         // ListState chooses from its previous row count during search. Restore
         // the first match when the preceding query had no results.
@@ -325,21 +347,16 @@ impl ListDelegate for Picker {
         };
         let script = script.clone();
         window.close_dialog(cx);
-        if secondary {
-            review::preview(
-                script,
-                self.snapshot.clone(),
-                self.owner.clone(),
-                false,
-                window,
-                cx,
-            );
-            return;
-        }
-        start(
+        let mode = if secondary {
+            LaunchMode::Preview
+        } else {
+            LaunchMode::Run
+        };
+        setup::prepare(
             script,
             self.snapshot.clone(),
             self.owner.clone(),
+            mode,
             window,
             cx,
         );
@@ -370,10 +387,7 @@ fn start(
                 .context("no actions directory")
                 .and_then(|dir| action.run(dir, &snapshot))
         } else {
-            run(&script.path, snapshot.draft.content()).map(|()| Outcome {
-                archive: false,
-                replacement: None,
-            })
+            run(&script.path, snapshot.draft.content()).map(|()| Outcome::default())
         };
         _ = sender.send_blocking(output);
     }) {
@@ -392,7 +406,7 @@ fn start(
                 .and_then(std::convert::identity);
             _ = cx.update(|window, cx| {
                 let applied = output.and_then(|out| {
-                    if out.archive || out.replacement.is_some() {
+                    if out.archive || out.replacement.is_some() || out.insertion.is_some() {
                         owner.update(cx, |this, cx| apply(this, &draft, out, window, cx))??;
                     }
                     Ok(())
@@ -427,6 +441,10 @@ fn apply(
         editor.draft() == Some(draft) && editor.action_text(cx) == draft.content(),
         "draft changed or switched, result skipped"
     );
+    if let Some((id, text, prepend)) = out.insertion {
+        this.library
+            .update(cx, |lib, cx| lib.extend_draft(id, &text, prepend, cx))?;
+    }
     if let Some(text) = out.replacement {
         this.editor
             .update(cx, |editor, cx| editor.restore(text, window, cx));
@@ -490,5 +508,65 @@ mod tests {
                 .to_string()
                 .contains("17")
         );
+    }
+
+    #[test]
+    fn group_search_only_matches_the_group_prefix() {
+        let dir = tempfile::tempdir().expect("temp");
+        let scripts = all_scripts(dir.path(), |_| {}).expect("discover");
+        let query = |text: &str| scripts.iter().filter(|s| matches_query(s, text)).count();
+        assert_eq!(query("@mark"), 3);
+        assert_eq!(query("@markdown/check"), 1);
+        assert_eq!(query("@drafts/prepend"), 1);
+        assert_eq!(query("@append"), 0);
+    }
+
+    #[gpui_kit::test]
+    fn append_changes_only_the_target_and_records_its_history(cx: &mut gpui_kit::TestAppContext) {
+        use dashtext_core::Scope;
+
+        use crate::test_support;
+        let dir = test_support::init(cx, &["Existing", "Source"]);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        let action = all_scripts(dir.path(), |_| {})
+            .expect("built-ins")
+            .into_iter()
+            .find(|script| matches_query(script, "@drafts/append"))
+            .expect("append")
+            .action
+            .expect("definition");
+        cx.update_window(window.into(), |_, window, cx| {
+            drafts.update(cx, |this, cx| {
+                let mut snap = snapshot(this, window, cx).expect("source draft");
+                assert_eq!(snap.draft.content(), "Source");
+                let library = this.library.clone();
+                let target = library
+                    .read(cx)
+                    .drafts(Scope::All, dashtext_core::Sort::default())
+                    .expect("list")
+                    .into_iter()
+                    .find(|d| d.title() == "Existing")
+                    .expect("target");
+                snap.target = Some((target.id(), target.title().to_owned()));
+                let outcome = action.run(dir.path(), &snap).expect("run");
+                apply(this, &snap.draft, outcome, window, cx).expect("apply");
+                assert_eq!(
+                    library
+                        .read(cx)
+                        .history(target.id())
+                        .expect("history")
+                        .first()
+                        .expect("prior")
+                        .2,
+                    "Existing"
+                );
+            });
+        })
+        .expect("window");
+        cx.run_until_parked();
+        let drafts = test_support::contents(cx, Scope::All);
+        assert!(drafts.iter().any(|d| d == "Existing\nSource"));
+        assert!(drafts.iter().any(|d| d == "Source"));
     }
 }

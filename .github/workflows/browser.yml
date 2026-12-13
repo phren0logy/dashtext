@@ -1,0 +1,49 @@
+name: Browser upload packages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [omarchy]
+    paths:
+      - resources/browser/**
+      - tools/package-browser
+      - .github/workflows/browser.yml
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.repository == 'phren0logy/dashtext'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test popup logic and build repeatable store uploads
+        run: |
+          node --test resources/browser/tests/capture.test.mjs
+          tools/package-browser target/browser
+          tools/package-browser "$RUNNER_TEMP/repeat"
+          diff -r target/browser "$RUNNER_TEMP/repeat"
+          (cd target/browser && sha256sum -c SHA256SUMS)
+          jq -e 'has("browser_specific_settings") | not' target/browser/chrome/manifest.json
+      - name: Validate the desktop Firefox submission
+        run: |
+          npm exec --yes --package=web-ext@10.10.0 -- web-ext lint --no-config-discovery \
+            --source-dir target/browser/firefox --output json > "$RUNNER_TEMP/lint.json"
+          # Android consent support started two releases after Firefox desktop.
+          jq '.errors, .warnings' "$RUNNER_TEMP/lint.json"
+          jq -e '.summary.errors == 0 and all(.warnings[]; .code == "KEY_FIREFOX_ANDROID_UNSUPPORTED_BY_MIN_VERSION")' "$RUNNER_TEMP/lint.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: dashtext-capture-unsigned
+          path: |
+            target/browser/*.zip
+            target/browser/SHA256SUMS
+            resources/browser/store/
+            resources/browser/icon-128.png
+            resources/browser/PRIVACY.md
+          if-no-files-found: error

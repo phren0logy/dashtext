@@ -4,7 +4,6 @@ import contextlib
 import http.server
 import json
 import os
-import shutil
 import signal
 import socket
 import sqlite3
@@ -14,6 +13,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from zipfile import ZipFile
 
 from Xlib import XK, X, display
 from Xlib.ext import xtest
@@ -62,7 +62,8 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        self.wfile.write(b"""<title>Article title</title><p>Unselected</p><b>Selection &beta;</b>
+        self.wfile.write(b"""<title>Article title | Site</title><meta property="og:title" content="  Article title  ">
+        <link rel="canonical" href="/canonical"><p>Unselected</p><b>Selection &beta;</b>
         <script>getSelection().selectAllChildren(document.querySelector('b')); onkeydown = e => e.key === 'x' && getSelection().removeAllRanges()</script>""")
 
     def log_message(self, *args):
@@ -122,11 +123,17 @@ def test(browser, home, url):
         [BIN, "api", "create", browser], env=env, text=True
     ).strip()
     extension = home / "extension"
-    shutil.copytree(
-        "resources/browser", extension, ignore=shutil.ignore_patterns("tests")
-    )
+    # Exercise the actual upload payload. Only the temporary extracted copy
+    # receives the test shortcut and form driver below.
+    output = home / "dist"
+    subprocess.run(["tools/package-browser", output], check=True)
+    channel = "chrome" if browser == "chromium" else "firefox"
+    package, = output.glob(f"*-{channel}.zip")
+    with ZipFile(package) as archive:
+        archive.extractall(extension)
     manifest = extension / "manifest.json"
     config = json.loads(manifest.read_text())
+    assert ("browser_specific_settings" in config) == (browser == "firefox")
     if browser == "chromium":
         config["commands"] = {
             "_execute_action": {"suggested_key": {"default": "Alt+Shift+Y"}}
@@ -246,7 +253,7 @@ def test(browser, home, url):
             "SELECT content,source,source_url,flagged FROM drafts ORDER BY rowid"
         ).fetchall()
         assert rows == [
-            ("Selection β", browser, url, 1),
+            ("Article title\n\nSelection β", browser, url.split("&utm_source")[0], 1),
             ("Article title", browser, None, 0),
         ], rows
         assert db.execute("SELECT tag FROM draft_tags ORDER BY tag").fetchall() == [
@@ -277,5 +284,5 @@ if __name__ == "__main__":
                 test(
                     name,
                     Path(directory),
-                    f"http://localhost:{fixture.server_port}/article",
+                    f"http://localhost:{fixture.server_port}/article?read=1&utm_source=example",
                 )

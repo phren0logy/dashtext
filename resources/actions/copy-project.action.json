@@ -1,0 +1,8 @@
+{
+  "name": "Format and copy checklist",
+  "group": "Sharing",
+  "steps": [
+    { "type": "include", "action": "project-checklist" },
+    { "type": "copy", "text": "[[result]]" }
+  ]
+}

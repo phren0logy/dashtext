@@ -25,6 +25,9 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Listen for desktop-approved Quick Capture and Inbox shortcuts until stopped.
+    #[cfg(target_os = "linux")]
+    Shortcuts,
     /// Save a verified SQLite snapshot, including history, Trash and settings.
     Backup { file: std::path::PathBuf },
     /// Check a snapshot or the current library on an isolated copy.
@@ -151,6 +154,11 @@ pub enum Invocation {
 impl Cli {
     pub fn run(self, paths: &Paths) -> anyhow::Result<Invocation> {
         match self.command.unwrap_or(Command::Open { id: None }) {
+            #[cfg(target_os = "linux")]
+            Command::Shortcuts => {
+                crate::shortcuts::run()?;
+                Ok(Invocation::Done)
+            }
             Command::Backup { file } => {
                 let report = Store::backup_library(&paths.library(), &file)?;
                 println!("Saved {report} to {}", file.display());
@@ -442,6 +450,8 @@ fn integration(args: &[String]) -> anyhow::Result<Invocation> {
         .join("share/dashtext/omarchy/integration.py");
     let path = if installed.is_file() {
         installed
+    } else if option_env!("DASHTEXT_PACKAGED").is_some() {
+        bail!("Omarchy integration files are missing from this installation");
     } else {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../resources/omarchy/integration.py")

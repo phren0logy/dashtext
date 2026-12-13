@@ -61,6 +61,8 @@ Click the count for Inbox, right-click for Quick Capture, or middle-click to sea
 
 Choose **Capture from clipboard history…** to view up to ten text previews from Omarchy’s local clipboard history. Choose one to save it to Inbox without changing the clipboard. Dashtext reads history only on request, excludes images and entries marked sensitive, and clears previews when the menu closes. If the history changes before you choose, reopen it to see the new list. Turning off `showTitles` also hides this feature. Other clips may still contain private information.
 
+Widget 0.6.2 uses Python 3 to limit how much data it reads. It stops stalled reads after two seconds. Closing the menu cancels pending title and clipboard reads.
+
 A dot marks unfinished capture text. A brief confirmation shows where a capture was saved. The widget checks `dashtext list --widget-state` at startup and when the menu opens. Local save events refresh it immediately, even when the 30-second fallback timer is disabled. These events contain no draft titles or text.
 
 Hide titles for screen sharing, disable periodic checks or turn off save confirmations independently. Each option accepts `true` to restore the default.

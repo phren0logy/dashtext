@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
-import { operation, requestBody, send } from "../capture.js";
+import { operation, requestBody, send, verify } from "../capture.js";
 
 test("real capture API deduplicates a lost response and honors revocation", { timeout: 25000 }, async t => {
   const bin = resolve(process.env.DASHTEXT_BIN || "target/release-fast/dashtext");
@@ -31,6 +31,9 @@ test("real capture API deduplicates a lost response and honors revocation", { ti
   const endpoint = ready.match(/http:\/\/127\.0\.0\.1:\d+\/api\/drafts$/)?.[0];
   assert.ok(endpoint);
   const transport = (_, opts) => fetch(endpoint, opts);
+  const check = (_, opts) => fetch(new URL("/api/connection", endpoint), opts);
+  assert.equal(await verify(token, check), true);
+  await assert.rejects(verify("invalid", check), /Token rejected/);
   const draft = { content: "A selection  \nβ", source_url: "https://example.org/docs",
     tags: "web, reading", flagged: true };
   const op = operation(requestBody(draft));
@@ -44,5 +47,6 @@ test("real capture API deduplicates a lost response and honors revocation", { ti
   assert.deepEqual(query("SELECT tag FROM draft_tags ORDER BY tag"), [{ tag: "reading" }, { tag: "web" }]);
   const [{ id }] = query("SELECT id FROM capture_clients");
   api("revoke", String(id));
+  await assert.rejects(verify(token, check), /Token rejected/);
   await assert.rejects(send(token, op, transport), /Token rejected/);
 });

@@ -1,4 +1,4 @@
-import { operation, pageDraft, requestBody, send } from "./capture.js";
+import { operation, pageDraft, requestBody, send, verify } from "./capture.js";
 
 const api = globalThis.browser || globalThis.chrome;
 const $ = id => document.getElementById(id);
@@ -6,6 +6,8 @@ let sessionKey;
 let token;
 let pending;
 let edited = false;
+let needsAccess = false;
+const loopback = { origins: ["http://127.0.0.1/*"] };
 
 function status(message, error = false) {
   $("status").textContent = message;
@@ -24,6 +26,25 @@ function fill(draft) {
   edited = false;
   $("content").value = draft.content;
   $("source").value = draft.source_url || "";
+  $("heading").hidden = !draft.title;
+  $("heading").onclick = () => {
+    $("content").value = draft.title + "\n\n" + $("content").value;
+    $("heading").hidden = true;
+    $("capture").oninput();
+  };
+  for (const key of ["canonical", "original"]) {
+    const button = $(key);
+    button.hidden = !draft[key];
+    button.textContent = key === "canonical" ? "Canonical" : "Original";
+    button.onclick = () => {
+      const restore = $("source").value === draft[key];
+      $("source").value = restore ? draft.source_url : draft[key];
+      $("original").textContent = "Original";
+      $("canonical").textContent = "Canonical";
+      if (!restore) button.textContent = "Undo";
+      $("capture").oninput();
+    };
+  }
   $("tags").value = draft.tags?.join(", ") || "";
   $("flag").checked = !!draft.flagged;
   $("reset").hidden = !pending;
@@ -45,6 +66,7 @@ async function load() {
 async function initialize() {
   await api.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });
   token = (await api.storage.local.get("token")).token;
+  needsAccess = api.permissions && !await api.permissions.contains(loopback);
   connection();
   await load();
   if (!token) $("token").focus();
@@ -52,18 +74,34 @@ async function initialize() {
 
 $("connect").onsubmit = async event => {
   event.preventDefault();
+  if ($("pair").disabled) return;
   const value = $("token").value.trim();
   if (!/^dt_[a-zA-Z0-9_-]{43}$/.test(value)) {
     status("Paste a Dashtext token from File → Capture API.", true);
     return;
   }
+  $("pair").disabled = $("save").disabled = $("forget").disabled = $("token").disabled = true;
+  status("Checking the local receiver…");
+  let verified;
   try {
-    await api.storage.local.set({ token: value });
+    if (needsAccess && !await api.permissions.request(loopback)) {
+      throw new Error("Allow access to 127.0.0.1 to connect.");
+    }
+    needsAccess = false;
+    verified = await verify(value);
+    await api.storage.local.set({ token: value }).catch(() => {
+      throw new Error("Couldn’t store this token. Check browser permissions.");
+    });
     token = value;
     connection();
-    status("Token saved locally. The next capture will verify it.");
-  } catch {
-    status("Couldn’t store this token. Check browser permissions.", true);
+    status(verified ? "Connected. Review your draft before saving." :
+      "Token saved locally. This older receiver verifies it on the first capture.");
+    $("content").focus();
+  } catch (error) {
+    status(error.message, true);
+  } finally {
+    $("pair").disabled = $("forget").disabled = $("token").disabled = false;
+    $("save").disabled = !token;
   }
 };
 
@@ -78,6 +116,13 @@ $("forget").onclick = async () => {
   }
 };
 
+$("clear").onclick = () => {
+  $("source").value = "";
+  $("original").textContent = "Original";
+  $("canonical").textContent = "Canonical";
+  $("capture").oninput();
+};
+
 $("reset").onclick = async () => {
   try {
     await api.storage.session.remove(sessionKey);
@@ -89,9 +134,9 @@ $("reset").onclick = async () => {
 
 $("capture").onsubmit = async event => {
   event.preventDefault();
-  if (!token || $("fields").disabled) return;
+  if (!token || $("fields").disabled || $("save").disabled) return;
   $("fields").disabled = true;
-  $("token").disabled = true;
+  $("token").disabled = $("pair").disabled = true;
   $("forget").disabled = true;
   let saved = false;
   try {
@@ -119,7 +164,7 @@ $("capture").onsubmit = async event => {
     status(saved ? "Saved. Couldn’t clear the browser retry." : error.message, true);
   } finally {
     $("fields").disabled = saved;
-    $("token").disabled = false;
+    $("token").disabled = $("pair").disabled = false;
     $("forget").disabled = false;
   }
 };

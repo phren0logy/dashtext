@@ -10,21 +10,26 @@
   <header><strong>Dashtext</strong><span>Quick Capture</span></header>
   <details id="settings">
     <summary id="connection">Connect to Dashtext</summary>
-    <p>Start the capture service. Create a browser token in File → Capture API and paste it here.</p>
+    <p>Start the local receiver. In Dashtext, open <strong>File → Capture API</strong> and create a browser token. Connecting sends only the token to this computer.</p>
     <form id="connect">
       <label for="token">Local API token</label>
       <input type="password" id="token" autocomplete="off" spellcheck="false" placeholder="dt_…" required>
       <div class="row">
         <button type="button" id="forget" hidden>Forget</button>
-        <button type="submit" class="primary">Save token</button>
+        <button type="submit" id="pair" class="primary">Connect</button>
       </div>
     </form>
   </details>
   <form id="capture">
     <fieldset id="fields" disabled>
-      <label for="content">Draft</label>
-      <textarea id="content" rows="7" placeholder="Start typing…"></textarea>
-      <label for="source">Source URL <span>· optional</span></label>
+      <div class="row"><label for="content">Draft</label><button type="button" class="link" id="heading" hidden>Add title</button></div>
+      <textarea id="content" rows="5" placeholder="Start typing…"></textarea>
+      <div class="row">
+        <label for="source">Source URL</label>
+        <button type="button" class="link" id="original" hidden>Original</button>
+        <button type="button" class="link" id="canonical" hidden>Canonical</button>
+        <button type="button" class="link" id="clear">Clear</button>
+      </div>
       <input type="url" id="source" spellcheck="false" placeholder="https://…">
       <div class="row">
         <input type="text" id="tags" placeholder="Tags, comma separated" aria-label="Tags">

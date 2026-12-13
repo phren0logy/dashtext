@@ -31,6 +31,8 @@ prepare() {
 
 build() {
     cd "$srcdir/$pkgname-$pkgver"
+    export DASHTEXT_PACKAGED=1
+    export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$PWD=/usr/src/dashtext"
     cargo build --profile release-fast --frozen --target-dir target
 }
 
@@ -89,6 +91,9 @@ def recipe(version, revision, binary, digest):
     if binary:
         return text + REPACK
     package = local[local.index("package() {"):].replace('"$startdir/../.."', '"$srcdir/$pkgname-$pkgver"')
+    # The 0.6 beta predates packaged icons and the action guide.
+    if version == "0.6.0":
+        package = package.replace(",md,png}", ",md}").replace("README.md resources/actions.md", "README.md")
     return text + BUILD + package
 
 

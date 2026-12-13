@@ -8,23 +8,34 @@ pub struct Preview {
     pub detail: String,
 }
 
+fn depends_on_result(text: &str) -> bool {
+    text.split("[[")
+        .skip(1)
+        .any(|token| token.trim_start().starts_with("result"))
+}
+
 impl Action {
     pub fn preview(&self, snapshot: &Snapshot) -> anyhow::Result<Vec<Preview>> {
         let mut rows = Vec::new();
-        let mut output = false;
+        let mut result = Some(String::new());
         for step in &self.steps {
             let render = |text: &str| -> anyhow::Result<String> {
-                if output
-                    && text
-                        .split("[[")
-                        .skip(1)
-                        .any(|token| token.trim_start().starts_with("result"))
-                {
+                if result.is_none() && depends_on_result(text) {
                     return Ok(format!("Depends on the previous result\n{text}"));
                 }
-                snapshot.render(text, "")
+                snapshot.render(text, result.as_deref().unwrap_or_default())
             };
             let (title, detail) = match step {
+                Step::Include { .. } => anyhow::bail!("unresolved action"),
+                Step::Template { text } => ("Render Template".into(), render(text)?),
+                Step::AppendDraft { text, prepend } => {
+                    let title = snapshot
+                        .target
+                        .as_ref()
+                        .map_or("selected draft", |(_, label)| label.as_str());
+                    let direction = if *prepend { "Prepend to" } else { "Append to" };
+                    (format!("{direction} {title}"), render(text)?)
+                }
                 Step::Copy { text } => ("Copy to Clipboard".into(), render(text)?),
                 Step::Append { path, text } => {
                     (format!("Append to {}", path.display()), render(text)?)
@@ -52,7 +63,13 @@ impl Action {
                 }
                 Step::Replace { text } => ("Replace Draft".into(), render(text)?),
             };
-            output |= matches!(step, Step::Http { .. } | Step::Script { .. });
+            if matches!(step, Step::Http { .. } | Step::Script { .. }) {
+                result = None;
+            } else if let Step::Template { text } = step
+                && (result.is_some() || !depends_on_result(text))
+            {
+                result = Some(detail.clone());
+            }
             rows.push(Preview {
                 title,
                 detail: excerpt(&detail),

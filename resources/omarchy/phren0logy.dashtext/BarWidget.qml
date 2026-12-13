@@ -39,7 +39,8 @@ BarWidget {
     historyOpen = open
     historyFailed = false
     clips = []
-    if (open) historyReader.running = true
+    if (open) historyReader.request()
+    else historyReader.cancel()
   }
   function activate(row) {
     if (!row || historySave.running) return
@@ -56,7 +57,7 @@ BarWidget {
     if (counter.running) refreshQueued = true
     else {
       pendingUpdated = false
-      counter.running = true
+      counter.request()
     }
   }
   onAvailableChanged: {
@@ -66,23 +67,28 @@ BarWidget {
   onNeedsAppChanged: {
     setHistory(false)
     drafts = []
-    if (!needsApp && popupOpen && showTitles) titles.running = true
+    if (!needsApp && popupOpen && showTitles) titles.request()
+    else titles.cancel()
   }
   onPopupOpenChanged: {
-    if (!popupOpen) setHistory(false)
-    else {
+    if (!popupOpen) {
+      titles.cancel()
+      setHistory(false)
+      drafts = []
+    } else {
       selected = 0
       failed = false
       if (!needsApp) refresh()
-      if (showTitles && !needsApp) titles.running = true
+      if (showTitles && !needsApp) titles.request()
     }
   }
   onShowTitlesChanged: {
     if (!showTitles) {
+      titles.cancel()
       setHistory(false)
       drafts = []
       selected = 0
-    } else if (popupOpen && !needsApp) titles.running = true
+    } else if (popupOpen && !needsApp) titles.request()
   }
 
   function captureDrop(text, urls) {
@@ -162,56 +168,83 @@ BarWidget {
     repeat: true
     onTriggered: root.refresh()
   }
-  Process {
+  // reader.py withholds output until the command succeeds within its byte
+  // budget and deadline. A cancelled attempt must never populate a new popup.
+  component Reader: Process {
+    id: reader
+    required property string query
+    property bool cancelled: false
+    property bool queued: false
+    property string response: ""
+    signal finished(int code, string line)
+    readonly property string helper: decodeURIComponent(Qt.resolvedUrl("reader.py").toString().slice("file://".length))
+    command: ["/usr/bin/env", "/usr/bin/python3", "-I", "-S", helper, query]
+
+    function request() {
+      if (running) {
+        queued = true
+        return
+      }
+      queued = false
+      cancelled = false
+      running = true
+    }
+    function cancel() {
+      queued = false
+      cancelled = true
+      response = ""
+      if (running) signal(15)
+    }
+    onStarted: if (cancelled) signal(15)
+    stdout: SplitParser {
+      onRead: data => { if (!reader.cancelled) reader.response = data }
+    }
+    onExited: function(code) {
+      const line = response
+      response = ""
+      if (!cancelled) finished(code, line)
+      if (queued) Qt.callLater(retry)
+    }
+    function retry() { if (queued) request() }
+  }
+  Reader {
     id: counter
-    // env exits with 126/127 if Dashtext cannot start. A failed direct
-    // Process launch would never emit exited. Older CLIs reject the flag with 2.
-    command: ["/usr/bin/env", "dashtext", "list", "--widget-state"]
-    stdout: StdioCollector {
-      onStreamFinished: {
-        const state = Panel.widgetState(text)
-        if (!state || root.refreshQueued) return
+    query: "count"
+    onFinished: function(code, line) {
+      root.needsApp = code === 126 || code === 127 || code === 2
+      const state = code === 0 ? Panel.widgetState(line) : null
+      if (!state) root.count = -1
+      else if (!root.refreshQueued) {
         if (!Style.reduceMotion && root.count >= 0 && state.count > root.count && !confirmation.running) pulse.restart()
         root.count = state.count
         // Keep a newer in-flight capture event ahead of this snapshot.
         if (!root.pendingUpdated) root.pending = state.pending
       }
-    }
-    onExited: function(code) {
-      root.needsApp = code === 126 || code === 127 || code === 2
-      if (code !== 0) root.count = -1
       if (root.refreshQueued) {
         root.refreshQueued = false
         Qt.callLater(root.refresh)
       }
     }
   }
-  Process {
+  Reader {
     id: titles
-    command: ["dashtext", "list", "--panel"]
-    stdout: StdioCollector {
-      onStreamFinished: {
-        if (root.needsApp || !root.popupOpen || !root.showTitles) return
-        const items = Panel.rows(text)
-        root.failed = items === null
-        root.drafts = items || []
-      }
+    query: "titles"
+    onFinished: function(code, line) {
+      if (root.needsApp || !root.popupOpen || !root.showTitles) return
+      const items = code === 0 ? Panel.rows(line) : null
+      root.failed = items === null
+      root.drafts = items || []
     }
-    onExited: function(code) { if (code !== 0) root.failed = true }
   }
-
-  Process {
+  Reader {
     id: historyReader
-    command: ["dashtext", "omarchy", "history", "--json"]
-    stdout: StdioCollector {
-      onStreamFinished: {
-        if (!root.historyOpen || !root.popupOpen || !root.showTitles) return
-        const rows = Panel.clipboardRows(text)
-        root.historyFailed = rows === null
-        root.clips = rows || []
-      }
+    query: "history"
+    onFinished: function(code, line) {
+      if (!root.historyOpen || !root.popupOpen || !root.showTitles) return
+      const rows = code === 0 ? Panel.clipboardRows(line) : null
+      root.historyFailed = rows === null
+      root.clips = rows || []
     }
-    onExited: function(code) { if (code !== 0) root.historyFailed = true }
   }
   Process {
     id: historySave
@@ -323,11 +356,7 @@ BarWidget {
     owner: root
     open: root.popupOpen
     focusTarget: popup.loadedContent
-    // Hold the layout steady through the shell’s closing fade.
-    onVisibleChanged: if (!visible) {
-      root.selected = 0
-      root.drafts = []
-    }
+    onVisibleChanged: if (!visible) root.selected = 0
     contentWidth: popup.fittedContentWidth(Style.space(330))
     contentHeight: popup.fittedContentHeight(popup.loadedContentHeight)
 

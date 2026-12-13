@@ -9,9 +9,11 @@ shell=${OMARCHY_PATH:-/usr/share/omarchy}/shell
     echo "Build Dashtext and install Omarchy with KeyboardPanel first." >&2
     exit 1
 }
-for tool in sway quickshell wtype sqlite3 timeout; do
+for tool in sway quickshell wtype sqlite3 timeout python3; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
+
+python3 tools/test-widget-reader.py
 
 sandbox=$(mktemp -d /tmp/dashtext-widget.XXXXXXXX)
 cleanup() {
@@ -46,6 +48,13 @@ done
 cat >"$HOME/bin/dashtext" <<'END'
 #!/usr/bin/env bash
 echo "$@" >> "$HOME/commands.log"
+if [[ -n ${TEST_BLOCKED:-} && ( $2 == --panel || $2 == history ) ]]; then
+    if [[ ! -f "$HOME/$2.pid" ]]; then
+        trap "" TERM
+        echo $$ >"$HOME/$2.pid"
+        exec sleep 10
+    fi
+fi
 if [[ $1 == list || $1 == new || $1 == omarchy && $2 == history ]]; then exec "$DASHTEXT_BIN" "$@"; fi
 END
 chmod +x "$HOME/bin/dashtext"
@@ -108,6 +117,28 @@ ShellRoot {
           })
           return
         }
+        if (Quickshell.env("TEST_BLOCKED")) {
+          widget.countChanged.connect(() => {
+            if (widget.count === 1 && !widget.popupOpen) {
+              widget.popupOpen = true
+              widget.setHistory(true)
+            }
+          })
+          widget.popupOpenChanged.connect(() => {
+            if (!widget.popupOpen) {
+              if (widget.drafts.length || widget.clips.length) throw Error("Sensitive rows retained")
+              console.log("popup closed")
+              widget.popupOpen = true
+              widget.setHistory(true)
+            }
+          })
+          function checkRetry() {
+            if (widget.drafts.length === 1 && widget.clips.length === 1) console.log("both readers retried")
+          }
+          widget.draftsChanged.connect(checkRetry)
+          widget.clipsChanged.connect(checkRetry)
+          return
+        }
         function check() {
           if (widget.count === 1 && widget.pending && !widget.destination) {
             console.log("initial snapshot")
@@ -147,6 +178,28 @@ timeout 8 wtype -s 350 -k Return -s 150
 await_line "setup recovered" setup
 kill "$app"
 wait "$app" || true
+# Stall both private readers, dismiss the menu and immediately reopen it.
+# Each child ignores TERM. Cancellation must kill both before the 2s deadline.
+TEST_BLOCKED=1 QSG_RHI_BACKEND=opengl LIBGL_ALWAYS_SOFTWARE=1 quickshell -p "$HOME/shell" --no-color >"$sandbox/cancel.log" 2>&1 &
+app=$!
+for ((i=0; i<100; i++)); do
+    if [[ -s "$HOME/--panel.pid" && -s "$HOME/history.pid" ]]; then break; fi
+    sleep .05
+done
+pids=("$(cat "$HOME/--panel.pid")" "$(cat "$HOME/history.pid")")
+timeout 2 wtype -s 100 -k Escape
+for pid in "${pids[@]}"; do
+    for ((i=0; i<15; i++)); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep .03
+    done
+    if kill -0 "$pid" 2>/dev/null; then echo "Private reader still alive after close" >&2; exit 1; fi
+done
+await_line "popup closed" cancel
+await_line "both readers retried" cancel
+kill "$app"
+wait "$app" || true
+: >"$HOME/commands.log"
 QSG_RHI_BACKEND=opengl LIBGL_ALWAYS_SOFTWARE=1 quickshell -p "$HOME/shell" --no-color >"$sandbox/widget.log" 2>&1 &
 app=$!
 await_line "initial snapshot"
@@ -161,4 +214,4 @@ await_line "history ready"
 timeout 8 wtype -s 300 -k Return -s 150
 timeout 8 wtype -s 300 -k Down -k Down -k Down -k Down -k Down -k Return -s 150
 await_line "open $id" commands
-echo "Quickshell setup recovery, pending state, save event, Inbox refresh, clipboard previews and pinned keyboard selection passed."
+echo "Quickshell setup recovery, private read cancellation and retry, pending state, save event, Inbox refresh, clipboard previews and pinned keyboard selection passed."

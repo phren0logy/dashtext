@@ -147,6 +147,8 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX receipts_by_client ON capture_receipts(client, received_at);
     ",
+    // 5: walk the newest visible drafts in menu order without sorting every body.
+    "CREATE INDEX drafts_by_recent ON drafts(accessed_at DESC, id DESC) WHERE folder != 'trash';",
 ];
 
 /// Enough to find the action again without storing draft text, URLs or responses.
@@ -286,8 +288,14 @@ impl Store {
 
     fn migrate(&mut self) -> Result<()> {
         let supported = i64::try_from(MIGRATIONS.len()).unwrap_or(i64::MAX);
-        // Take the write lock before reading the version, so two processes
-        // opening a new library cannot both run the same migration.
+        // An up-to-date reader (e.g. the bar) need not wait for an active writer.
+        let version: i64 = self
+            .conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version == supported {
+            return Ok(());
+        }
+        // Recheck after taking the write lock in case another opener migrated first.
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1150,6 +1158,23 @@ mod tests {
                 .map(|d| d.content().to_owned()),
             Some("persisted".to_owned())
         );
+    }
+
+    #[test]
+    fn widget_reads_the_last_commit_during_a_pending_write() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("library.db");
+        let mut writer = Store::open(&path).expect("create library");
+        writer
+            .create_draft("saved", Folder::Inbox, false)
+            .expect("seed");
+        let tx = writer.conn.transaction().expect("begin");
+        tx.execute("UPDATE drafts SET content = 'unfinished'", [])
+            .expect("write");
+        let reader = Store::open(&path).expect("read without waiting for the writer");
+        assert_eq!(reader.inbox_count().expect("count"), 1);
+        assert_eq!(reader.panel_titles().expect("titles")[0].1, "saved");
+        tx.rollback().expect("rollback");
     }
 
     #[test]

@@ -18,6 +18,8 @@ mod menus;
 mod paths;
 mod picker;
 mod preferences;
+#[cfg(target_os = "linux")]
+mod shortcuts;
 mod snapshots;
 mod tag_completion;
 #[cfg(test)]

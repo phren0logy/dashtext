@@ -1,0 +1,34 @@
+{
+  "id": "io.github.phren0logy.Dashtext",
+  "runtime": "org.freedesktop.Platform",
+  "runtime-version": "26.08",
+  "sdk": "org.freedesktop.Sdk",
+  "sdk-extensions": ["org.freedesktop.Sdk.Extension.rust-stable"],
+  "command": "dashtext",
+  "finish-args": ["--socket=wayland", "--socket=fallback-x11", "--share=ipc", "--device=dri"],
+  "build-options": {
+    "append-path": "/usr/lib/sdk/rust-stable/bin",
+    "env": {
+      "CARGO_HOME": "/run/build/dashtext/cargo-home",
+      "DASHTEXT_PACKAGED": "1",
+      "RUSTFLAGS": "--remap-path-prefix=/run/build/dashtext=/usr/src/dashtext",
+      "DASHTEXT_APP_ID": "io.github.phren0logy.Dashtext"
+    }
+  },
+  "modules": [
+    {
+      "name": "dashtext",
+      "buildsystem": "simple",
+      "build-commands": [
+        "cargo build -j $FLATPAK_BUILDER_N_JOBS --frozen --profile release-fast -p dashtext",
+        "install -Dm755 target/release-fast/dashtext /app/bin/dashtext",
+        "install -Dm644 LICENSE /app/share/licenses/$FLATPAK_ID/LICENSE",
+        "install -Dm644 resources/linux/app.dashtext.Dashtext.svg /app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg",
+        "install -Dm644 resources/linux/app.dashtext.Dashtext.desktop /app/share/applications/$FLATPAK_ID.desktop",
+        "sed -i s/app.dashtext.Dashtext/$FLATPAK_ID/g /app/share/applications/$FLATPAK_ID.desktop",
+        "install -Dm644 resources/flatpak/$FLATPAK_ID.metainfo.xml /app/share/metainfo/$FLATPAK_ID.metainfo.xml"
+      ],
+      "sources": [{"type": "dir", "path": "source"}]
+    }
+  ]
+}

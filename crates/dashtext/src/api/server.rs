@@ -9,6 +9,7 @@ use axum::extract::Request;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::response::Response;
+use axum::routing::get;
 use axum::routing::post;
 use dashtext_core::Receipt;
 use dashtext_core::Store;
@@ -47,6 +48,7 @@ pub(super) fn serve(store: Store, paths: Paths, port: u16) -> anyhow::Result<()>
         });
         let router = Router::new()
             .route("/api/drafts", post(submit))
+            .route("/api/connection", get(connection))
             .with_state(state);
         axum::serve(listener, router).await
     })?;
@@ -111,13 +113,12 @@ fn bearer(headers: &http::HeaderMap) -> Result<[u8; 32], Failure> {
     Ok(Sha256::digest(token.as_bytes()).into())
 }
 
-async fn submit(State(state): State<Arc<Service>>, request: Request) -> Result<Response, Failure> {
-    let _permit = Arc::clone(&state.slots)
-        .try_acquire_owned()
-        .map_err(|_busy| UNAVAILABLE)?;
-    let (parts, body) = request.into_parts();
-    let digest = bearer(&parts.headers)?;
-    let auth = Arc::clone(&state);
+async fn authenticate(
+    state: &Arc<Service>,
+    headers: &http::HeaderMap,
+) -> Result<[u8; 32], Failure> {
+    let digest = bearer(headers)?;
+    let auth = Arc::clone(state);
     let known = tokio::task::spawn_blocking(move || {
         auth.store
             .lock()
@@ -130,6 +131,27 @@ async fn submit(State(state): State<Arc<Service>>, request: Request) -> Result<R
     if !known {
         return Err(UNAUTHORIZED);
     }
+    Ok(digest)
+}
+
+// Pair without sending page data, reading drafts or creating a test draft.
+async fn connection(
+    State(state): State<Arc<Service>>,
+    headers: http::HeaderMap,
+) -> Result<Response, Failure> {
+    let _permit = Arc::clone(&state.slots)
+        .try_acquire_owned()
+        .map_err(|_busy| UNAVAILABLE)?;
+    authenticate(&state, &headers).await?;
+    Ok(reply(StatusCode::OK, &json!({"connected":true})))
+}
+
+async fn submit(State(state): State<Arc<Service>>, request: Request) -> Result<Response, Failure> {
+    let _permit = Arc::clone(&state.slots)
+        .try_acquire_owned()
+        .map_err(|_busy| UNAVAILABLE)?;
+    let (parts, body) = request.into_parts();
+    let digest = authenticate(&state, &parts.headers).await?;
     let kind = parts
         .headers
         .get(header::CONTENT_TYPE)
@@ -227,6 +249,23 @@ mod tests {
             .enable_all()
             .build()
             .expect("runtime");
+        let check = |token: &str| {
+            let headers = post_text(token, "").into_parts().0.headers;
+            rt.block_on(connection(State(Arc::clone(&state)), headers))
+                .into_response()
+                .status()
+        };
+        assert_eq!(check("invalid"), StatusCode::UNAUTHORIZED);
+        assert_eq!(check(&token), StatusCode::OK);
+        assert!(
+            state
+                .store
+                .lock()
+                .expect("db")
+                .recent_captures()
+                .expect("events")
+                .is_empty()
+        );
         let send = |request| {
             rt.block_on(async {
                 let response = submit(State(Arc::clone(&state)), request)
@@ -262,6 +301,7 @@ mod tests {
         assert!(store.revoke_client(1).expect("revoke"));
         assert!(store.recent_captures().expect("revoked").is_empty());
         drop(store);
+        assert_eq!(check(&token), StatusCode::UNAUTHORIZED);
         assert_eq!(
             send(post_text(&token, "private note")).0,
             StatusCode::UNAUTHORIZED

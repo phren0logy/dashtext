@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Stage a locked, offline source tree. No application or runtime is installed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+id=io.github.phren0logy.Dashtext
+sources_only=false
+if [[ ${1:-} == --prepare-flathub ]]; then
+    sources_only=true
+    shift
+fi
+out=$(realpath -m "${1:-target/flatpak}")
+mkdir -p "$out"
+stage=$(mktemp -d "$out/stage.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+mkdir -p "$stage/source/.cargo"
+cp -R Cargo.toml Cargo.lock LICENSE crates resources "$stage/source/"
+cp "resources/flatpak/$id.json" "$stage/"
+(
+    cd "$stage/source"
+    cargo vendor --locked --versioned-dirs vendor >.cargo/config.toml
+)
+if "$sources_only"; then
+    version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+    archive="dashtext-$version-vendored.tar.gz"
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$out/$archive" -C "$stage" source
+    python3 - "$stage/$id.json" "$out" "$version" "$archive" <<'PYTHON'
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+manifest, output, version, archive = sys.argv[1:]
+spec = json.loads(Path(manifest).read_text())
+with (Path(output) / archive).open("rb") as stream:
+    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+spec["modules"][0]["sources"] = [{
+    "type": "archive",
+    "url": f"https://github.com/phren0logy/dashtext/releases/download/v{version}/{archive}",
+    "sha256": digest,
+}]
+(Path(output) / Path(manifest).name).write_text(json.dumps(spec, indent=2) + "\n")
+PYTHON
+    exit 0
+fi
+flatpak-builder --force-clean --sandbox --disable-download --jobs="${CARGO_BUILD_JOBS:-4}" \
+    --state-dir="$out/state" --repo="$out/repo" "$out/app" "$stage/$id.json"
+flatpak build-bundle "$out/repo" "$out/$id.flatpak" "$id"

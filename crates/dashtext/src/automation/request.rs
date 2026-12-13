@@ -10,7 +10,6 @@ use http::HeaderName;
 use http::HeaderValue;
 
 use super::invoke;
-use super::template;
 use super::web_url;
 
 pub(super) type Headers = BTreeMap<String, String>;
@@ -32,7 +31,6 @@ pub(super) fn validate(headers: &Headers) -> anyhow::Result<()> {
         );
         ensure!(seen.insert(key), "duplicate header {name}");
         HeaderValue::from_str(value).context("invalid header value")?;
-        template::validate(value)?;
     }
     Ok(())
 }

@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::time::Duration;
 
 use dashtext_core::Draft;
@@ -33,7 +34,7 @@ const TRASH_PURGE_INTERVAL: Duration = Duration::from_hours(1);
 /// re-reading the library.
 pub struct Library {
     store: Store,
-    counts: ScopeCounts,
+    counts: OnceCell<ScopeCounts>,
 }
 
 #[derive(Clone, Debug)]
@@ -57,10 +58,9 @@ impl Library {
         let library = cx.new(|cx| {
             let mut library = Self {
                 store,
-                counts: ScopeCounts::default(),
+                counts: OnceCell::new(),
             };
             library.purge_old_trash(cx);
-            library.refresh_counts();
             // The app may run for weeks; keep emptying the trash while it does.
             cx.spawn(async move |this, cx| {
                 loop {
@@ -97,7 +97,13 @@ impl Library {
     }
 
     pub fn counts(&self) -> ScopeCounts {
-        self.counts
+        // A capture-only process never needs sidebar totals.
+        *self.counts.get_or_init(|| {
+            self.store.counts().unwrap_or_else(|error| {
+                log::error!("could not count drafts: {error}");
+                ScopeCounts::default()
+            })
+        })
     }
 
     pub fn drafts(&self, scope: Scope, sort: Sort) -> anyhow::Result<Vec<Draft>> {
@@ -220,7 +226,7 @@ impl Library {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<Draft> {
         let draft = self.store.set_tags(id, tags)?;
-        self.changed(LibraryEvent::Saved(draft.clone()), cx);
+        Self::content_changed(&draft, cx);
         Ok(draft)
     }
 
@@ -258,8 +264,15 @@ impl Library {
         if draft.id() != id {
             self.changed(LibraryEvent::Reloaded, cx);
         }
-        self.changed(LibraryEvent::Saved(draft.clone()), cx);
+        Self::content_changed(&draft, cx);
         Ok(draft)
+    }
+
+    // Editing text or tags does not move or flag a draft. Avoid counting every
+    // row on each autosave. Conflict copies trigger a separate reload above.
+    fn content_changed(draft: &Draft, cx: &mut Context<Self>) {
+        cx.emit(LibraryEvent::Saved(draft.clone()));
+        cx.notify();
     }
 
     pub fn set_flagged(
@@ -377,6 +390,19 @@ impl Library {
         Ok(())
     }
 
+    #[cfg(unix)]
+    pub fn extend_draft(
+        &mut self,
+        id: DraftId,
+        text: &str,
+        prepend: bool,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let draft = self.store.extend_draft(id, text, prepend)?;
+        self.changed(LibraryEvent::Saved(draft), cx);
+        Ok(())
+    }
+
     pub fn extend_capture(
         &mut self,
         target: (DraftId, bool),
@@ -405,25 +431,17 @@ impl Library {
     // The CLI or API has already sent the widget its destination. A second
     // event here could overwrite the receipt before Quickshell sees it.
     pub fn external_reload(&mut self, cx: &mut Context<Self>) {
-        self.refresh_counts();
+        self.counts.take();
         cx.emit(LibraryEvent::Reloaded);
         cx.notify();
     }
 
     fn changed(&mut self, event: LibraryEvent, cx: &mut Context<Self>) {
-        let before = self.counts.get(Scope::Inbox);
-        self.refresh_counts();
-        if before != self.counts.get(Scope::Inbox) {
+        let before = self.counts.take();
+        if before.is_none_or(|totals| totals.get(Scope::Inbox) != self.counts().get(Scope::Inbox)) {
             crate::widget::emit(Some("refresh"), None);
         }
         cx.emit(event);
         cx.notify();
-    }
-
-    fn refresh_counts(&mut self) {
-        match self.store.counts() {
-            Ok(counts) => self.counts = counts,
-            Err(error) => log::error!("could not count drafts: {error}"),
-        }
     }
 }

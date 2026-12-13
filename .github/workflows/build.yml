@@ -68,7 +68,24 @@ jobs:
 
       - name: Exercise Wayland, Quickshell and Omarchy themes
         if: github.repository == 'phren0logy/dashtext'
-        run: tools/desktop-ci target/release/dashtext
+        shell: bash
+        run: |
+          tools/desktop-ci target/release/dashtext | tee "$RUNNER_TEMP/desktop.log"
+          grep -E '^(Windowless resident RSS|New process median|Resident median)' "$RUNNER_TEMP/desktop.log" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check large libraries and interrupted writes against the 0.6 beta
+        if: github.repository == 'phren0logy/dashtext' && github.event_name == 'push'
+        shell: bash
+        run: |
+          baseline="$RUNNER_TEMP/baseline"
+          mkdir -p "$baseline"
+          curl -fLsS --retry 3 -o "$baseline/release.tar.zst" \
+            https://github.com/phren0logy/dashtext/releases/download/v0.6.0/dashtext-omarchy-0.6.0-1-x86_64.pkg.tar.zst
+          echo "146dace1040946a0db7d7e5833bae7888745bd48c67fa19e486bad759c5bfb80  $baseline/release.tar.zst" | sha256sum -c -
+          tar --zstd -xf "$baseline/release.tar.zst" -C "$baseline" usr/bin/dashtext
+          docker run --rm --network none --user tester -v "$PWD/tools:/tools:ro" \
+            -v "$baseline/usr/bin/dashtext:/baseline:ro" -v "$PWD/target/release/dashtext:/current:ro" \
+            dashtext-desktop-ci python3 /tools/test-library-load.py /current --baseline /baseline | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Create tarball
         run: |

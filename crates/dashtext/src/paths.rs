@@ -39,6 +39,18 @@ impl Paths {
         let runtime_dir = dirs
             .runtime_dir()
             .map_or_else(|| data_dir.clone(), Path::to_path_buf);
+        // The per-app runtime directory is shared between Flatpak launches.
+        #[cfg(target_os = "linux")]
+        let runtime_dir = if std::env::var("FLATPAK_ID").as_deref() == Ok(crate::app::APP_ID) {
+            directories::BaseDirs::new()
+                .and_then(|base| {
+                    base.runtime_dir()
+                        .map(|dir| dir.join("app").join(crate::app::APP_ID))
+                })
+                .unwrap_or_else(|| data_dir.clone())
+        } else {
+            runtime_dir
+        };
         Ok(Self {
             data_dir,
             runtime_dir,
