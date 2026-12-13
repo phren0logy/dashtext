@@ -19,7 +19,7 @@ The preview prints file paths and shortcut conflicts without writing configurati
 | Super+Alt+Shift+V | Save selected text to Inbox |
 | Super+Shift+W | Resume the scratchpad (opt in below) |
 
-Press Super+D again or Esc to keep unfinished text, tags and flag for next time. Ctrl+Enter saves to Inbox. Closing Quick Capture returns focus to the previous visible window on this workspace. Explicit `dashtext capture` calls always open or focus the panel.
+Super+D brings Quick Capture above other floating windows on the current workspace. Press Super+D again or Esc to keep unfinished text, tags and flag for next time. Ctrl+Enter saves to Inbox. Closing Quick Capture returns focus to the previous visible window on this workspace. Explicit `dashtext capture` calls always open or focus the panel.
 
 Run `dashtext scratchpad` to resume the same draft across sessions. Dashtext creates a pinned Inbox draft on first use. Edit its title, archive it or unpin it without losing the link. It uses normal autosave and version history. Moving the scratchpad to Trash leaves it there and starts a new one on the next request.
 
@@ -37,6 +37,8 @@ Press Ctrl+Enter in the compact editor to send the note to Inbox and unpin it. I
 To append selected Wayland text without switching windows, run `dashtext scratchpad --append-selection`. This requires `wl-clipboard`. The existing Super+Alt+Shift+V shortcut still sends the selection to a separate Inbox draft.
 
 For a subtle pop-in when the scratchpad shortcut starts a new Dashtext process, use `dashtext omarchy setup --scratchpad --scratchpad-animation`. Hyprland applies the rule to that process. Reusing an existing window or forwarding to an already running process uses normal window behavior. Global animation settings still apply. Use `--no-scratchpad-animation` to turn the effect off.
+
+Press Ctrl+Shift+T to edit tags or return to the text. The guide shows available keys as you type. Use ↑ and ↓ to select a match, then Enter to add it. Tab also completes a typed prefix. Press F1 for all shortcuts.
 
 ## Customize global shortcuts
 
@@ -118,6 +120,17 @@ Click the Inbox count to open the Inbox, right-click to capture, or middle-click
       "on-click-right": "dashtext capture",
       "on-click-middle": "dashtext omarchy search"
     }
+
+## Sway
+
+On Sway, add these lines to `~/.config/sway/config` and reload the configuration. Replace Mod4+Mod1+n (Super+Alt+N) if it’s taken. The shortcut brings an existing Quick Capture panel to the current workspace and focuses it, or opens a new one. Press Esc to dismiss it.
+
+```sway
+for_window [app_id="^app\.dashtext\.Dashtext\.(capture|scratchpad)$"] floating enable, move position center
+bindsym Mod4+Mod1+n exec "swaymsg -q '[app_id=^app\\.dashtext\\.Dashtext\\.capture$] move window to workspace current, move position center, focus' || dashtext capture"
+```
+
+On other Wayland compositors, match `app.dashtext.Dashtext.capture` for Quick Capture and `app.dashtext.Dashtext.scratchpad` for the compact Scratchpad. Keep the regular editor’s window rules separate.
 
 ## Removal and recovery
 

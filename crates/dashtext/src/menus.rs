@@ -138,6 +138,10 @@ fn file_menu() -> Menu {
         MenuItem::action(tr("Recover from Backup…"), commands::RecoverLibrary),
         MenuItem::action(tr("Import Markdown Folder…"), commands::ImportFolder),
         MenuItem::action(tr("Export Visible Drafts…"), commands::ExportView),
+        MenuItem::action(
+            tr("Export Visible Drafts with Frontmatter…"),
+            commands::ExportWithFrontmatter,
+        ),
         MenuItem::action(tr("Keyboard shortcuts"), commands::KeyboardShortcuts),
         MenuItem::action(tr("Settings…"), commands::Settings),
         MenuItem::action(tr("Capture API…"), commands::CaptureClients),

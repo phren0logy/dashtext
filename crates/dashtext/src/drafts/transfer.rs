@@ -72,7 +72,12 @@ impl DraftsWindow {
             .detach();
     }
 
-    pub(super) fn export_view(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn export_view(
+        &self,
+        frontmatter: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.editor.update(cx, DraftEditor::save);
         if self.editor.read(cx).error().is_some() {
             window.push_notification(
@@ -99,7 +104,14 @@ impl DraftsWindow {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some(tr("Export visible drafts here").into()),
+            prompt: Some(
+                if frontmatter {
+                    tr("Export with metadata, including source URLs")
+                } else {
+                    tr("Export visible drafts here")
+                }
+                .into(),
+            ),
         });
         window
             .spawn(cx, async move |cx| {
@@ -112,11 +124,15 @@ impl DraftsWindow {
                         .format("Dashtext-%Y%m%d-%H%M%S")
                         .to_string();
                     let target = path.join(&name);
-                    cx.background_spawn(
-                        async move { dashtext_core::export_markdown(&target, &drafts) },
-                    )
+                    cx.background_spawn(async move {
+                        if frontmatter {
+                            dashtext_core::export_markdown_with_frontmatter(&target, &drafts)
+                        } else {
+                            dashtext_core::export_markdown(&target, &drafts)
+                        }
+                    })
                     .await?;
-                    Ok(Some(format!("Exported {count} drafts to {name}")))
+                    Ok(Some(format!("Exported {count} to {name}")))
                 }
                 .await;
                 _ = cx.update(|window, cx| finish(result, window, cx));

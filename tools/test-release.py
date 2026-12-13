@@ -54,8 +54,9 @@ def compare_firefox_payload(upload, returned):
         names = candidate.namelist()
         if len(names) != len(set(names)) or set(names) - metadata != set(expected.namelist()):
             raise ValueError("Unexpected Firefox package contents")
-        if not set(names).intersection(metadata):
-            raise ValueError("Missing Firefox signing metadata")
+        signatures = {"META-INF/mozilla.rsa", "META-INF/cose.sig"}
+        if not any(candidate.getinfo(name).file_size for name in signatures.intersection(names)):
+            raise ValueError("Missing or empty Firefox signature")
         for entry in expected.infolist():
             actual = candidate.getinfo(entry.filename)
             if actual.file_size != entry.file_size or candidate.read(actual) != expected.read(entry):
@@ -74,7 +75,9 @@ class FirefoxPayload(unittest.TestCase):
         original = {"popup.js": b"example", "manifest.json": b"{}"}
         signed = {**original, "META-INF/mozilla.rsa": b"fixture"}
         compare_firefox_payload(package(original), package(signed))
-        for invalid in (original, {**signed, "popup.js": b"changed"},
+        compare_firefox_payload(package(original), package({**original, "META-INF/cose.sig": b"fixture"}))
+        for invalid in (original, {**original, "META-INF/manifest.mf": b"fixture"},
+                        {**original, "META-INF/mozilla.rsa": b""}, {**signed, "popup.js": b"changed"},
                         {**signed, "unexpected.js": b"extra"}, {**signed, "META-INF/extra.js": b"extra"}):
             with self.assertRaises(ValueError):
                 compare_firefox_payload(package(original), package(invalid))

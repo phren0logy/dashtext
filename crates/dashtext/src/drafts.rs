@@ -1275,7 +1275,14 @@ impl DraftsWindow {
                 }
             }))
             .on_action(cx.listener(|this, _: &commands::BackupLibrary, w, c| this.backup(w, c)))
-            .on_action(cx.listener(|this, _: &commands::ExportView, w, c| this.export_view(w, c)))
+            .on_action(
+                cx.listener(|this, _: &commands::ExportView, w, c| this.export_view(false, w, c)),
+            )
+            .on_action(
+                cx.listener(|this, _: &commands::ExportWithFrontmatter, w, c| {
+                    this.export_view(true, w, c);
+                }),
+            )
             .on_action(cx.listener(|_, _: &commands::BrowseSystemTags, w, c| related::browse(w, c)))
             .on_action(cx.listener(|this, _: &commands::EditTags, w, c| this.edit_tags(w, c)))
             .on_action(cx.listener(system_tags::edit_current))
@@ -1806,6 +1813,32 @@ mod tests {
             test_support::contents(cx, Scope::Inbox),
             ["New", "Original change"]
         );
+    }
+
+    #[gpui_kit::test]
+    fn agent_edit_during_typing_preserves_both_versions(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &["Original"]);
+        let (window, drafts) = open_drafts(cx);
+        let agent = dashtext_core::Store::open(&dir.path().join("library.db")).expect("agent");
+        let original = cx.update(|cx| drafts.read(cx).current_draft(cx).expect("draft"));
+        // Do not advance the clock. The editor's last keystrokes are still pending.
+        cx.update_window(window.into(), |_, window, cx| window.input(" human", cx))
+            .expect("type");
+        let saved = agent
+            .replace_content_if_hash(original.id(), &original.content_hash(), "Original agent")
+            .expect("external edit");
+        cx.update(|cx| {
+            let library = drafts.read(cx).library.clone();
+            library.update(cx, crate::library::Library::reload);
+        });
+        cx.run_until_parked();
+        type_keys(cx, window, &["secondary-s"]);
+        let copy = cx.update(|cx| drafts.read(cx).current_draft(cx).expect("copy"));
+        assert_ne!(copy.id(), original.id());
+        assert_eq!(copy.content(), "Original human");
+        assert_eq!(copy.tags(), ["conflict"]);
+        assert_eq!(agent.draft(original.id()).expect("read"), Some(saved));
+        assert_eq!(agent.inbox_count().expect("count"), 2);
     }
 
     #[gpui_kit::test]

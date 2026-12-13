@@ -157,7 +157,12 @@ impl Store {
     }
 
     pub fn extend_draft(&self, id: DraftId, text: &str, prepend: bool) -> Result<Draft> {
-        let tx = self.conn.unchecked_transaction()?;
+        // Queue concurrent appenders before reading. A deferred transaction
+        // cannot upgrade a stale WAL snapshot, even with a busy timeout.
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
         let saved = self.join_text(id, text, prepend)?;
         tx.commit()?;
         Ok(saved)

@@ -23,6 +23,7 @@ gpui_kit::actions!(
         RecoverLibrary,
         ImportFolder,
         ExportView,
+        ExportWithFrontmatter,
         EditTags,
         EditSystemTags,
         Preview,

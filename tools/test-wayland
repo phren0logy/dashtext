@@ -29,11 +29,14 @@ export DASHTEXT_ALLOW_EMULATED_GPU=1
 mkdir "$XDG_RUNTIME_DIR"
 db=$XDG_DATA_HOME/dashtext/library.db
 
+# Scope the Sway shortcut to the exact build under test.
+ln -s "$bin" "$sandbox/dashtext"
 cat >"$sandbox/sway.conf" <<'CONF'
 output * resolution 1100x720
 for_window [app_id="^app\.dashtext\.Dashtext\.(capture|scratchpad)$"] floating enable, move position center
+bindsym Mod4+Mod1+n exec "swaymsg -q '[app_id=^app\\.dashtext\\.Dashtext\\.capture$] move window to workspace current, move position center, focus' || dashtext capture"
 CONF
-WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c "$sandbox/sway.conf" >"$sandbox/sway.log" 2>&1 &
+PATH="$sandbox:$PATH" WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c "$sandbox/sway.conf" >"$sandbox/sway.log" 2>&1 &
 compositor=$!
 for ((i=0; i<100; i++)); do
     kill -0 "$compositor"
@@ -243,11 +246,16 @@ press -M ctrl -M alt -M shift -k t -m shift -m alt -m ctrl
 press -M ctrl -k a -m ctrl -k BackSpace -M ctrl -k n -m ctrl
 expect "SELECT content FROM drafts WHERE folder='trash'" 'Saturday market'
 
-timeout 8 "$bin" capture
-sleep .8
+# The documented Sway binding opens a new panel or brings an existing
+# one back from another workspace without losing tag focus or the prefix.
+press -M logo -M alt -k n -m alt -m logo
+sleep .5
 press -d 30 'Keep both spaces  '
 press -M ctrl -M shift -k t -m shift -m ctrl
-press -d 30 'tr'
+press -d 30 't'
+swaymsg -q 'move window to workspace 2'
+press -M logo -M alt -k n -m alt -m logo
+press -d 30 'r'
 press -k Down
 press -k Return
 press -M ctrl -M shift -k t -m shift -m ctrl

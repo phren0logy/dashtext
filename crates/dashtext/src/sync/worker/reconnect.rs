@@ -268,3 +268,94 @@ fn checkpoint_after_long_partition_preserves_two_offline_versions() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn interrupted_multi_round_relay_preserves_edits_and_one_recovery_copy() -> Result<()> {
+    use exchange::tests::paired;
+
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("b.db");
+    let mut a = Peer::open(&dir.path().join("a.db"))?;
+    let mut b = Peer::open(&path)?;
+    let mut c = Peer::open(&dir.path().join("c.db"))?;
+    let id = a.writer.create_draft("base", Folder::Inbox, false)?.id();
+    let retired = a
+        .writer
+        .create_tagged("plan", Folder::Inbox, true, "trip")?
+        .id();
+    let start = a.snapshot()?;
+    b.deliver(&start)?;
+    c.deliver(&start)?;
+
+    // Keep the same note open for many offline edits. Both disconnected
+    // devices also have the same unpublished change to a purged draft.
+    for n in 0..64 {
+        a.writer.extend_draft(id, &format!("before {n}"), true)?;
+        b.writer.extend_draft(id, &format!("after {n}"), false)?;
+        for peer in [&mut a, &mut b] {
+            Edit::build(&peer.reader, id, None, None)?.apply(&mut peer.writer)?;
+        }
+    }
+    c.writer.set_tags(id, "work")?;
+    a.writer.delete(retired)?;
+    let markers = a.reader.sync_tombstones()?;
+    let [(deleted, digest)] = markers.as_slice() else {
+        anyhow::bail!("expected one deletion")
+    };
+    ensure!(*deleted == retired);
+    for peer in [&mut b, &mut c] {
+        peer.writer.extend_draft(retired, "offline", false)?;
+        ensure!(peer.writer.sync_delete(retired, *digest)?);
+    }
+    let additions = 513;
+    for n in 0..additions {
+        a.writer
+            .create_draft(&format!("new {n}"), Folder::Inbox, false)?;
+    }
+
+    // Restart B halfway through applying the first 512-document
+    // round. A commits B's side, but neither peer gets an acknowledgement.
+    let (to_a, to_b, more) = paired(&a.snapshot()?, &b.snapshot()?)?;
+    ensure!(more && to_b.len() == 512);
+    a.deliver(&to_a)?;
+    let committed: Docs = to_b.into_iter().take(256).collect();
+    b.deliver(&committed)?;
+    drop(b);
+    let mut b = Peer::open(&path)?;
+    let (to_a, to_b, more) = paired(&a.snapshot()?, &b.snapshot()?)?;
+    // One shared note and the remaining additions. Both peers already have the copy.
+    ensure!(!more && to_b.len() == additions + 1 - committed.len());
+    ensure!(committed.keys().all(|key| !to_b.contains_key(key)));
+    a.deliver(&to_a)?;
+    b.deliver(&to_b)?;
+
+    // C only exchanges documents with B. Relay its tag back to A.
+    for right in [&mut c, &mut a] {
+        for _ in 0..2 {
+            let (incoming, outgoing, more) = paired(&b.snapshot()?, &right.snapshot()?)?;
+            b.deliver(&incoming)?;
+            right.deliver(&outgoing)?;
+            if !more {
+                break;
+            }
+        }
+    }
+    let agreed = b.snapshot()?;
+    ensure!(agreed.len() == additions + 2);
+    let mut lines: Vec<_> = (0..64).rev().map(|n| format!("before {n}")).collect();
+    lines.push("base".into());
+    lines.extend((0..64).map(|n| format!("after {n}")));
+    for peer in [&mut a, &mut b, &mut c] {
+        ensure!(paired(&agreed, &peer.snapshot()?)? == (Docs::new(), Docs::new(), false));
+        ensure!(!peer.writer.sync_delete(retired, *digest)?);
+        ensure!(peer.reader.sync_draft(retired)?.is_none());
+        let note = peer.reader.sync_draft(id)?.context("merged text")?;
+        ensure!(note.content == lines.join("\n") && note.tags == ["work"]);
+        let drafts = peer.reader.sync_drafts()?;
+        let mut copies = drafts.iter().filter(|d| d.content == "plan\noffline");
+        let copy = copies.next().context("recovery copy")?;
+        ensure!(copy.tags == ["trip"] && copy.flagged && copy.folder == Folder::Inbox);
+        ensure!(copies.next().is_none());
+    }
+    Ok(())
+}

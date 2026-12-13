@@ -1,4 +1,5 @@
 """Run the local-agent workflow against a packaged binary and a private library."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -22,12 +23,14 @@ with tempfile.TemporaryDirectory() as tmp:
         if fail:
             assert result.returncode > 0 and not result.stdout and result.stderr, result
         else:
-            result.check_returncode()
+            assert result.returncode == 0, result.stderr
         return result.stdout
 
     def read(*args, **kwargs):
         return json.loads(run(*args, "--json", **kwargs))
 
+    assert b"skill" in run("--help")
+    assert b"stdin" in run("append", "--help")
     assert run("skill") == guide
     path = home / ".agents/skills/dashtext/SKILL.md"
     for _ in range(2):
@@ -51,10 +54,10 @@ with tempfile.TemporaryDirectory() as tmp:
     run("get", "018d3ea5-0000-7000-8000-000000000001", "--json", fail=True)
     old = read("get", uid)
     assert old["content"].encode() == original
-    read("tags", "add", uid, "later", "release")
+    read("tags", "add", uid, "later", "RELEASE")
     read("tags", "remove", uid, "later")
     assert set(read("tags", "list")) == {"work/notes", "release"}
-    run("append", uid, data=b"other edit")
+    run("append", f"dashtext://open/{uid}", data=b"other edit")
     run("edit", uid, "--if-hash", old["content_hash"], data=b"stale", fail=True)
     current = read("get", uid)
     assert current["content"].endswith("other edit")
@@ -63,4 +66,51 @@ with tempfile.TemporaryDirectory() as tmp:
     assert set(saved["tags"]) == {"work/notes", "release"}
     assert run("get", uid) == revised
     assert any(r["content"] == current["content"] for r in read("history", uid))
+
+    # Race two independent writers using the same revision. Only one can commit.
+    def replace(text):
+        return subprocess.run(
+            [binary, "edit", uid, "--if-hash", saved["content_hash"], "--json"],
+            input=text, env=env, cwd=tmp, capture_output=True, timeout=10,
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        writes = list(pool.map(replace, (b"human", b"agent")))
+        winner, = [i for i, result in enumerate(writes) if result.returncode == 0]
+        loser = writes[1 - winner]
+        assert loser.returncode == 1 and not loser.stdout and b"hash differs" in loser.stderr
+        assert run("get", uid) == (b"human", b"agent")[winner]
+        # All appenders should build on the latest committed text.
+        lines = [f"line {i}".encode() for i in range(8)]
+        list(pool.map(lambda line: run("append", uid, data=line), lines))
+        assert sorted(run("get", uid).splitlines()[1:]) == lines
+
+    # Kill a client halfway through supplying a replacement. Nothing is committed.
+    before = read("get", uid)
+    history = read("history", uid)
+    with subprocess.Popen(
+        [binary, "edit", uid, "--if-hash", before["content_hash"]],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, cwd=tmp,
+    ) as proc:
+        proc.stdin.write(b"partial draft" * 16384)
+        proc.stdin.flush()
+        proc.kill()
+        proc.wait(timeout=10)
+    assert read("get", uid) == before
+    assert read("history", uid) == history
+    # Plain export stays byte-exact. The sidecar removes only Dashtext's header.
+    run("export", "plain", "--id", uid)
+    run("export", "yaml", "--id", uid, "--frontmatter")
+    plain = (home / "plain" / f"{uid}.md").read_bytes()
+    annotated = home / "yaml" / f"{uid}.md"
+    assert plain == before["content"].encode()
+    assert annotated.read_bytes().startswith(b"---\n")
+    assert annotated.read_bytes().endswith(b"---\n" + plain)
+    env["XDG_DATA_HOME"] = str(home / "restored")
+    run("import", "yaml")
+    assert read("get", uid) == before
+    annotated.write_bytes(annotated.read_bytes().replace(b"tags:", b"edited:", 1))
+    run("import", "yaml", fail=True)
+    assert read("get", uid) == before
     print("Agent workflow passed")

@@ -54,6 +54,10 @@ local function bind(keys, description, command, class, replace)
         hl.dispatch(hl.dsp.window.center({ window = window }))
       end
       hl.dispatch(hl.dsp.focus({ window = window }))
+      -- Match Omarchy's dock. Focus alone can leave a panel behind another float.
+      if class == capture or class == pad then
+        hl.dispatch(hl.dsp.window.alter_zorder({ window = window, mode = "top" }))
+      end
     end
     if animate_scratchpad and (class == pad or command == "dashtext scratchpad") and not window then
       -- Hyprland matches exec rules by process ID. Avoid an intermediate

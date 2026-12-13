@@ -335,7 +335,7 @@ fn exchange_frames(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::VecDeque;
     use std::sync::mpsc::Receiver;
     use std::sync::mpsc::Sender;
@@ -372,7 +372,7 @@ mod tests {
         }
     }
 
-    fn round(a: &mut Docs, b: &mut Docs) -> Result<(usize, usize, bool)> {
+    pub(in crate::sync) fn paired(a: &Docs, b: &Docs) -> Result<(Docs, Docs, bool)> {
         let (tx, rx) = channel();
         let (tx2, rx2) = channel();
         let ((left, more), (right, other_more)) = std::thread::scope(|s| -> Result<_> {
@@ -386,6 +386,11 @@ mod tests {
             ))
         })?;
         ensure!(more == other_more, "peers disagree on progress");
+        Ok((left, right, more))
+    }
+
+    fn round(a: &mut Docs, b: &mut Docs) -> Result<(usize, usize, bool)> {
+        let (left, right, more) = paired(a, b)?;
         let counts = (left.len(), right.len(), more);
         a.extend(left);
         b.extend(right);

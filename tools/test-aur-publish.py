@@ -30,7 +30,8 @@ class Publish(unittest.TestCase):
             for pkg in packages:
                 git("init", "-q", "--bare", "-b", "master", pkg + ".git")
 
-            def run(version, revision, expected_commits, *, reject=False, invalid=False, changed=False):
+            def run(version, revision, expected_commits, *, reject=False, invalid=False, changed=False,
+                    binary_commits=None):
                 for pkg in packages:
                     directory = home / "recipes" / pkg
                     directory.mkdir(parents=True, exist_ok=True)
@@ -46,7 +47,10 @@ class Publish(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, not reject, result.stderr)
                 for pkg in packages:
                     count = git("-C", pkg + ".git", "rev-list", "--count", "--all")
-                    self.assertEqual(int(count), expected_commits)
+                    expected = expected_commits
+                    if pkg.endswith("-bin") and binary_commits is not None:
+                        expected = binary_commits
+                    self.assertEqual(int(count), expected, pkg)
 
             run("0.6.0", 1, 1)
             run("0.6.0", 1, 1)
@@ -55,6 +59,12 @@ class Publish(unittest.TestCase):
             run("0.6.0", 2, 2, reject=True)
             run("0.5.9", 100, 2, reject=True)
             run("0.7.0", 1, 2, reject=True, invalid=True)
+            # A failed second push must be retryable without another source commit.
+            hook = home / "dashtext-omarchy-bin.git/hooks/pre-receive"
+            hook.write_text("#!/bin/sh\nexit 1\n")
+            hook.chmod(0o755)
+            run("0.7.0", 1, 3, reject=True, binary_commits=2)
+            hook.unlink()
             run("0.7.0", 1, 3)
             run("0.7.0", 1, 3)
 

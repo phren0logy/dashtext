@@ -1,5 +1,6 @@
-//! Plain Markdown files with optional metadata. Never interpret draft content as markup
-//! for metadata: even a leading YAML block is part of the user's text.
+//! Markdown files with optional metadata. Only the sidecar can identify a generated
+//! header. Never parse the draft's own YAML as metadata.
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::io::Write as _;
@@ -26,9 +27,53 @@ struct Metadata {
     source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     source_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frontmatter_version: Option<u8>,
 }
 
-fn write(path: &Path, bytes: &[u8], created: &mut Vec<std::path::PathBuf>) -> io::Result<()> {
+impl Metadata {
+    /// This order and encoding are part of the v1 format. On import we can
+    /// reproduce the exact prefix without trusting a byte count or parsing YAML.
+    fn frontmatter(&self) -> io::Result<String> {
+        let mut header = format!(
+            "---\nid: {}\ncreated_at: {}\nupdated_at: {}\n",
+            yaml_value(&self.id)?,
+            self.created_at,
+            self.modified_at,
+        );
+        if let Some(source) = &self.source {
+            _ = writeln!(header, "source: {}", yaml_value(source)?);
+        }
+        if let Some(url) = &self.source_url {
+            _ = writeln!(header, "source_url: {}", yaml_value(url)?);
+        }
+        _ = write!(
+            header,
+            "archived: {}\nflagged: {}\ntags: {}\n---\n",
+            self.archived,
+            self.flagged,
+            yaml_value(&self.tags)?,
+        );
+        Ok(header)
+    }
+}
+
+// JSON strings and arrays are valid YAML flow values. Also escape control
+// characters and line separators that some YAML readers reject or normalize.
+fn yaml_value(value: &impl Serialize) -> io::Result<String> {
+    let mut encoded = String::new();
+    for c in serde_json::to_string(value)?.chars() {
+        match c {
+            '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}' | '\u{fffe}' | '\u{ffff}' => {
+                _ = write!(encoded, "\\u{:04x}", u32::from(c));
+            }
+            _ => encoded.push(c),
+        }
+    }
+    Ok(encoded)
+}
+
+fn write(path: &Path, chunks: &[&[u8]], created: &mut Vec<std::path::PathBuf>) -> io::Result<()> {
     let mut opts = fs::OpenOptions::new();
     #[cfg(unix)]
     {
@@ -37,12 +82,23 @@ fn write(path: &Path, bytes: &[u8], created: &mut Vec<std::path::PathBuf>) -> io
     }
     let mut file = opts.create_new(true).write(true).open(path)?;
     created.push(path.to_owned());
-    file.write_all(bytes)?;
+    for bytes in chunks {
+        file.write_all(bytes)?;
+    }
     file.sync_all()
 }
 
 /// Create a new export directory. Refuse to overwrite any previous export.
 pub fn export_markdown(dir: &Path, drafts: &[Draft]) -> io::Result<()> {
+    export(dir, drafts, false)
+}
+
+/// Include deterministic YAML for Markdown readers. Retain the sidecar for reimport.
+pub fn export_markdown_with_frontmatter(dir: &Path, drafts: &[Draft]) -> io::Result<()> {
+    export(dir, drafts, true)
+}
+
+fn export(dir: &Path, drafts: &[Draft], frontmatter: bool) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -51,7 +107,7 @@ pub fn export_markdown(dir: &Path, drafts: &[Draft]) -> io::Result<()> {
     }
     builder.create(dir)?;
     let mut created = Vec::new();
-    let result = write_export(dir, drafts, &mut created);
+    let result = write_export(dir, drafts, frontmatter, &mut created);
     if result.is_err() {
         for file in created {
             _ = fs::remove_file(file);
@@ -65,6 +121,7 @@ pub fn export_markdown(dir: &Path, drafts: &[Draft]) -> io::Result<()> {
 fn write_export(
     dir: &Path,
     drafts: &[Draft],
+    frontmatter: bool,
     created: &mut Vec<std::path::PathBuf>,
 ) -> io::Result<()> {
     for draft in drafts {
@@ -78,11 +135,21 @@ fn write_export(
             tags: draft.tags.clone(),
             source: draft.source.clone(),
             source_url: draft.source_url.clone(),
+            frontmatter_version: frontmatter.then_some(1),
         };
-        write(&path, draft.content.as_bytes(), created)?;
+        let header = if frontmatter {
+            metadata.frontmatter()?
+        } else {
+            String::new()
+        };
+        write(
+            &path,
+            &[header.as_bytes(), draft.content.as_bytes()],
+            created,
+        )?;
         write(
             &path.with_extension("dashtext.json"),
-            &serde_json::to_vec_pretty(&metadata)?,
+            &[&serde_json::to_vec_pretty(&metadata)?],
             created,
         )?;
     }
@@ -150,6 +217,22 @@ pub fn read_markdown(path: &Path) -> io::Result<Vec<ImportDraft>> {
         };
         let plain = metadata.is_none();
         if let Some(meta) = metadata {
+            if let Some(version) = meta.frontmatter_version {
+                if version != 1 {
+                    return Err(io::Error::other(format!(
+                        "Unsupported frontmatter version {version} in {}",
+                        file.display()
+                    )));
+                }
+                let header = meta.frontmatter()?;
+                if !draft.content.starts_with(&header) {
+                    return Err(io::Error::other(format!(
+                        "Frontmatter differs from the sidecar for {}. Import a copy without the sidecar to keep the entire text.",
+                        file.display()
+                    )));
+                }
+                draft.content.drain(..header.len());
+            }
             draft.id = meta.id.parse().map_err(io::Error::other)?;
             draft.created_at = Timestamp::from_millis(meta.created_at);
             draft.modified_at = Timestamp::from_millis(meta.modified_at);
@@ -205,6 +288,88 @@ mod tests {
                 .is_err()
         );
         assert_eq!(other.counts().expect("counts").get(Scope::All), 2);
+    }
+
+    #[test]
+    fn frontmatter_is_stable_and_only_strips_the_generated_prefix() {
+        let dir = tempfile::tempdir().expect("temp");
+        let store = Store::open(&dir.path().join("library.db")).expect("store");
+        let text = "---\ntitle: my YAML\n---\nβ  \r\n  ";
+        let mut draft = store
+            .create_tagged(text, Folder::Archive, true, "work/today, home")
+            .expect("draft");
+        draft.created_at = Timestamp::from_millis(123);
+        draft.modified_at = Timestamp::from_millis(456);
+        draft.source = Some("a: \"quoted\"\n---\n\\b\u{85}\u{2028}".into());
+        draft.source_url = Some("https://example.org/#β".into());
+        let id = draft.id();
+        let path = dir.path().join("export");
+        export_markdown_with_frontmatter(&path, std::slice::from_ref(&draft)).expect("export");
+        let file = path.join(format!("{id}.md"));
+        let expected = format!(
+            "---\nid: \"{id}\"\ncreated_at: 123\nupdated_at: 456\n\
+            source: \"a: \\\"quoted\\\"\\n---\\n\\\\b\\u0085\\u2028\"\n\
+            source_url: \"https://example.org/#β\"\n\
+            archived: true\nflagged: true\ntags: [\"home\",\"work/today\"]\n---\n{text}"
+        );
+        assert_eq!(fs::read_to_string(&file).expect("read"), expected);
+        let files = read_markdown(&file).expect("read");
+        let other = Store::open(&dir.path().join("copy.db")).expect("copy");
+        assert_eq!(other.import_drafts(&files).expect("import"), 1);
+        assert_eq!(other.import_drafts(&files).expect("repeat"), 0);
+        let copy = other.draft(id).expect("read").expect("draft");
+        assert_eq!(copy.content(), text);
+        let again = dir.path().join("again");
+        export_markdown_with_frontmatter(&again, &[copy]).expect("export");
+        assert_eq!(
+            fs::read_to_string(again.join(format!("{id}.md"))).expect("read"),
+            expected
+        );
+        fs::write(&file, format!("{expected}more")).expect("edit body");
+        assert_eq!(
+            read_markdown(&file).expect("read")[0].draft.content(),
+            format!("{text}more")
+        );
+        fs::remove_file(file.with_extension("dashtext.json")).expect("remove sidecar");
+        assert_eq!(
+            read_markdown(&file).expect("read")[0].draft.content(),
+            format!("{expected}more")
+        );
+    }
+
+    #[test]
+    fn modified_or_unknown_headers_never_discard_text() {
+        let dir = tempfile::tempdir().expect("temp");
+        let store = Store::open(&dir.path().join("library.db")).expect("store");
+        let draft = store
+            .create_draft("body", Folder::Inbox, false)
+            .expect("draft");
+        let path = dir.path().join("export");
+        let file = path.join(format!("{}.md", draft.id()));
+        export_markdown_with_frontmatter(&path, &[draft]).expect("export");
+        let original = fs::read_to_string(&file).expect("read");
+        assert!(original.ends_with("archived: false\nflagged: false\ntags: []\n---\nbody"));
+        assert!(!original.contains("source:"));
+        fs::write(&file, original.replace("flagged: false", "flagged: true")).expect("edit");
+        assert!(read_markdown(&file).is_err());
+        fs::write(&file, &original).expect("restore");
+        let sidecar = file.with_extension("dashtext.json");
+        let metadata = fs::read_to_string(&sidecar).expect("read");
+        fs::write(
+            &sidecar,
+            metadata.replace("\"frontmatter_version\": 1", "\"frontmatter_version\": 2"),
+        )
+        .expect("edit");
+        assert!(read_markdown(&file).is_err());
+        fs::write(
+            &sidecar,
+            metadata.replace(",\n  \"frontmatter_version\": 1", ""),
+        )
+        .expect("edit");
+        assert_eq!(
+            read_markdown(&file).expect("read")[0].draft.content(),
+            original
+        );
     }
 
     #[test]

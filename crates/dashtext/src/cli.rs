@@ -79,8 +79,10 @@ enum Command {
     Daily,
     /// Resume the persistent scratchpad, creating a pinned draft on first use.
     Scratchpad(ScratchpadArgs),
-    /// Add text before or after an existing draft.
+    /// Add text from arguments or stdin, inserting a newline if needed.
     Append {
+        /// A draft UUID or a `dashtext://open/` link.
+        #[arg(value_parser = parse_id)]
         id: dashtext_core::DraftId,
         #[arg(long)]
         prepend: bool,
@@ -131,14 +133,7 @@ enum Command {
         conflicts: String,
     },
     /// Export non-trashed drafts to a new Markdown directory.
-    Export {
-        path: std::path::PathBuf,
-        #[arg(long,default_value="all",value_parser=["all","inbox","archive","flagged"])]
-        scope: String,
-        /// Export only this draft.
-        #[arg(long)]
-        id: Option<dashtext_core::DraftId>,
-    },
+    Export(ExportArgs),
     /// Add a draft to the inbox without opening a window.
     New {
         /// Preserve all trailing whitespace from stdin.
@@ -295,7 +290,7 @@ impl Cli {
                 preview,
                 conflicts,
             } => import(paths, &path, preview, &conflicts),
-            Command::Export { path, scope, id } => export(paths, &path, &scope, id),
+            Command::Export(options) => options.run(paths),
             Command::New {
                 text,
                 flag,
@@ -309,31 +304,54 @@ impl Cli {
     }
 }
 
-fn export(
-    paths: &Paths,
-    path: &std::path::Path,
-    scope: &str,
+#[derive(Debug, clap::Args)]
+struct ExportArgs {
+    path: std::path::PathBuf,
+    #[arg(long,default_value="all",value_parser=["all","inbox","archive","flagged"])]
+    scope: String,
+    /// Add YAML metadata with source URLs when available. Keep sidecars for reimport.
+    #[arg(long)]
+    frontmatter: bool,
+    /// Export only this draft.
+    #[arg(long)]
     id: Option<dashtext_core::DraftId>,
-) -> anyhow::Result<Invocation> {
-    use dashtext_core::Scope;
-    let scope = match scope {
-        "inbox" => Scope::Inbox,
-        "archive" => Scope::Archive,
-        "flagged" => Scope::Flagged,
-        _ => Scope::All,
-    };
-    let mut drafts =
-        Store::open(&paths.library())?.drafts(scope, dashtext_core::Sort::default())?;
-    if let Some(id) = id {
-        drafts.retain(|d| d.id() == id);
-        if drafts.is_empty() {
-            bail!("draft {id} not found in selected scope");
+}
+
+impl ExportArgs {
+    fn run(self, paths: &Paths) -> anyhow::Result<Invocation> {
+        use dashtext_core::Scope;
+        let scope = match self.scope.as_str() {
+            "inbox" => Scope::Inbox,
+            "archive" => Scope::Archive,
+            "flagged" => Scope::Flagged,
+            _ => Scope::All,
+        };
+        let mut drafts =
+            Store::open(&paths.library())?.drafts(scope, dashtext_core::Sort::default())?;
+        if let Some(id) = self.id {
+            drafts.retain(|d| d.id() == id);
+            if drafts.is_empty() {
+                bail!("draft {id} not found in selected scope");
+            }
         }
+        let (result, format) = if self.frontmatter {
+            (
+                dashtext_core::export_markdown_with_frontmatter(&self.path, &drafts),
+                "Markdown with YAML frontmatter",
+            )
+        } else {
+            (
+                dashtext_core::export_markdown(&self.path, &drafts),
+                "plain Markdown",
+            )
+        };
+        result.with_context(|| format!("could not export to {}", self.path.display()))?;
+        println!(
+            "Exported {} as {format} with metadata sidecars",
+            drafts.len()
+        );
+        Ok(Invocation::Done)
     }
-    dashtext_core::export_markdown(path, &drafts)
-        .with_context(|| format!("could not export to {}", path.display()))?;
-    println!("Exported {} drafts", drafts.len());
-    Ok(Invocation::Done)
 }
 
 fn import(
@@ -364,7 +382,7 @@ fn import(
         crate::widget::emit(Some("refresh"), None);
         instance::notify(paths, Request::Reload);
     }
-    println!("Imported {count} of {} drafts", drafts.len());
+    println!("Imported {count}, skipped {}", drafts.len() - count);
     Ok(Invocation::Done)
 }
 
@@ -508,6 +526,48 @@ mod tests {
     use dashtext_core::Sort;
 
     use super::*;
+
+    #[test]
+    fn export_frontmatter_is_opt_in_and_respects_the_scope() {
+        let dir = tempfile::tempdir().expect("temp");
+        let paths = Paths::in_dir(dir.path());
+        let store = Store::open(&paths.library()).expect("open");
+        let text = "---\noriginal: true\n---\nhello  \n";
+        let draft = store
+            .create_draft(text, dashtext_core::Folder::Inbox, false)
+            .expect("draft");
+        let archived = store
+            .create_draft("later", dashtext_core::Folder::Archive, false)
+            .expect("draft");
+        for (folder, args) in [("plain", &[][..]), ("yaml", &["--frontmatter"][..])] {
+            let path = dir.path().join(folder);
+            Cli::try_parse_from(
+                [
+                    "dashtext",
+                    "export",
+                    path.to_str().expect("path"),
+                    "--scope",
+                    "inbox",
+                ]
+                .into_iter()
+                .chain(args.iter().copied()),
+            )
+            .expect("parse")
+            .run(&paths)
+            .expect("export");
+            assert!(!path.join(format!("{}.md", archived.id())).exists());
+            let md =
+                std::fs::read_to_string(path.join(format!("{}.md", draft.id()))).expect("read");
+            if args.is_empty() {
+                assert_eq!(md, text);
+            } else {
+                assert!(md.starts_with("---\nid: "));
+                assert!(md.ends_with(text));
+            }
+            let files = dashtext_core::read_markdown(&path).expect("reimport");
+            assert_eq!(store.preview_import(&files).expect("preview").new, 0);
+        }
+    }
 
     #[test]
     fn scratchpad_modes_do_not_overlap() {

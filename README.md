@@ -115,9 +115,11 @@ Use the Format menu while the editor has focus. Click the brackets in a Markdown
 
 From the File menu, import a Markdown folder or export the visible drafts into a new timestamped folder. The CLI accepts a single file or a directory for import. For export, supply a new directory and optionally `--scope inbox`, `--scope archive`, `--scope flagged` or `--id UUID`. By default the CLI exports all drafts outside Trash.
 
-Each exported `.md` file contains the original text. Keep the matching `.dashtext.json` file to preserve the draft ID, timestamps, tags, flag and archive status. The desktop previews the batch before writing. When an imported file has a known ID with different text, you can skip conflicts or keep both copies. Keeping both assigns the incoming copy a fresh ID and preserves its tags, timestamps, flag and archive status. Existing drafts stay unchanged. Repeating the import skips copies whose text is already present outside Trash.
+By default, each exported `.md` file contains the original text. Keep the matching `.dashtext.json` file to preserve the draft ID, timestamps, tags, flag and archive status. The desktop previews the batch before writing. When an imported file has a known ID with different text, you can skip conflicts or keep both copies. Keeping both assigns the incoming copy a fresh ID and preserves its tags, timestamps, flag and archive status. Existing drafts stay unchanged. Repeating the import skips copies whose text is already present outside Trash.
 
 The CLI stops the entire batch on an unresolved conflict by default. Use `dashtext import <folder> --preview` for counts and conflicting IDs, then `--conflicts skip` or `--conflicts keep-both` to resolve the batch.
+
+Choose **File → Export Visible Drafts with Frontmatter…** or run `dashtext export ~/Notes-export --frontmatter` to include YAML metadata for other editors. The header can include source URLs. Check it before sharing. Keep the matching sidecar and leave the header intact for reimport. Without a sidecar, Dashtext treats the header as draft text.
 
 Plain Markdown imports scan subfolders for `.md` and `.markdown` files, skip symlinks, blanks and exact duplicates outside Trash, and use the file modification time. They go to Inbox.
 
@@ -193,7 +195,7 @@ You can also bind `dashtext capture` or `dashtext inbox` directly. Choose an unu
 
 - **GNOME** — Settings → Keyboard → Keyboard Shortcuts → Custom Shortcuts
 - **KDE Plasma** — System Settings → Shortcuts → Add New → Command
-- **Sway or i3** — `bindsym $mod+Mod1+n exec dashtext capture`
+- **Sway or i3** — `bindsym $mod+Mod1+n exec dashtext capture`. See [Sway focus rules](resources/omarchy/README.md#sway).
 - **Niri** — add `Mod+Alt+N { spawn "dashtext" "capture"; }` inside `binds`
 - **Hyprland** (hyprlang) — `bind = SUPER ALT, N, exec, dashtext capture`
 
@@ -315,7 +317,7 @@ dashtext tags list --json
 dashtext tags add "$id" work release
 ```
 
-Use the search result’s `id` and the `content_hash` from `get`. If the text changed, read it again and reconcile the edits. Tag commands change only the named local tags.
+Use the search result’s `id` and the `content_hash` from `get`. If the text changed, read it again and reconcile the edits. Tag commands change only the named local tags and normalize names to lowercase.
 
 ## Installation
 
@@ -462,7 +464,7 @@ Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10
 
 ### Headless Wayland test
 
-On Linux, build with `just build --profile release-fast --locked` and run `just test-wayland`. To check a packaged build, pass its extracted binary as the argument to `just test-wayland`. The test needs Sway, wtype, the SQLite CLI and a Vulkan driver. Mesa lavapipe works on machines without a GPU.
+On Linux, build with `just build --profile release-fast --locked` and run `just test-wayland`. Run `just test-agent` to check the bundled skill, concurrent edits and interrupted input in a disposable library. To check a packaged build, pass its extracted binary as the argument to `just test-wayland`. The test needs Sway, wtype, the SQLite CLI and a Vulkan driver. Mesa lavapipe works on machines without a GPU.
 
 The test creates its own headless compositor, home directory, library and runtime sockets. It checks keyboard search in a narrow tile, forces database write failures, retries a save, recovers erased text from Trash and verifies that a flagged capture with a keyboard-completed tag survives a restart. The temporary directory is removed when the test exits.
 

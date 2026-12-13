@@ -18,6 +18,9 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Export visible drafts with optional YAML frontmatter from the File menu or with `dashtext export DIR --frontmatter`. Plain Markdown remains the default.
+- Bring an existing Quick Capture panel to the front on Omarchy. Show keyboard hints while choosing tags.
+- Queue concurrent CLI appends so each writer sees the latest draft.
 - Retry interrupted socket reads and writes during sync and limit each Tailscale command to four seconds without an external timer.
 - Search, read, edit and tag drafts from the CLI. Run `dashtext skill install` for a local agent guide.
 - Use `heddly` for system tags and suggestions.

@@ -30,6 +30,8 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::h_flex;
+use gpui_kit::component::input::Enter;
+use gpui_kit::component::input::IndentInline;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::input::InputState;
@@ -344,6 +346,36 @@ impl CaptureWindow {
         false
     }
 
+    fn tag_hints(&self, matches: usize, window: &Window, cx: &gpui_kit::App) -> impl IntoElement {
+        let key = |action: &dyn gpui_kit::Action| crate::guide::binding(action, "Input", window);
+        let mut row = h_flex().flex_none().flex_wrap().px_3().py_1().gap_2();
+        if matches > 1
+            && let (Some(up), Some(down)) = (key(&MoveUp), key(&MoveDown))
+        {
+            row = row.child(crate::guide::hint(tr("Choose"), format!("{up} {down}"), cx));
+        }
+        if matches > 0 {
+            let enter = key(&Enter {
+                secondary: false,
+                shift: false,
+            });
+            let tab = (!crate::tag_completion::query(&self.tags, cx).is_empty())
+                .then(|| key(&IndentInline))
+                .flatten();
+            let keys = enter.into_iter().chain(tab).collect::<Vec<_>>().join(" / ");
+            if !keys.is_empty() {
+                row = row.child(crate::guide::hint(tr("Add tag"), keys, cx));
+            }
+        }
+        row.children(crate::guide::action(
+            tr("Back to text"),
+            &commands::EditTags,
+            CAPTURE_CONTEXT,
+            window,
+            cx,
+        ))
+    }
+
     fn save_hints(window: &Window, cx: &gpui_kit::App) -> impl IntoElement {
         h_flex()
             .flex_none()
@@ -565,17 +597,15 @@ impl CaptureWindow {
                 div()
                     .flex_1()
                     .min_w(gpui_kit::rems(7.))
-                    .capture_action(cx.listener(
-                        |this, _: &gpui_kit::component::input::IndentInline, w, c| {
-                            let (names, index) = this.tag_suggestions(c);
-                            if let Some(name) = names.get(index)
-                                && !crate::tag_completion::query(&this.tags, c).is_empty()
-                            {
-                                c.stop_propagation();
-                                crate::tag_completion::complete(&this.tags, name, w, c);
-                            }
-                        },
-                    ))
+                    .capture_action(cx.listener(|this, _: &IndentInline, w, c| {
+                        let (names, index) = this.tag_suggestions(c);
+                        if let Some(name) = names.get(index)
+                            && !crate::tag_completion::query(&this.tags, c).is_empty()
+                        {
+                            c.stop_propagation();
+                            crate::tag_completion::complete(&this.tags, name, w, c);
+                        }
+                    }))
                     .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
                         this.move_tag_selection(false, cx);
                     }))
@@ -660,6 +690,7 @@ impl Render for CaptureWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let empty = self.text(cx).trim().is_empty();
         let (suggestions, selected) = self.tag_suggestions(cx);
+        let matches = suggestions.len();
         let tags =
             crate::tag_completion::suggestion_buttons(&self.tags, suggestions, Some(selected));
 
@@ -733,7 +764,13 @@ impl Render for CaptureWindow {
                         .children(tags),
                 )
             })
-            .when(!empty, |pane| pane.child(Self::save_hints(window, cx)))
+            .map(|pane| {
+                if self.tags.focus_handle(cx).is_focused(window) {
+                    pane.child(self.tag_hints(matches, window, cx))
+                } else {
+                    pane.when(!empty, |pane| pane.child(Self::save_hints(window, cx)))
+                }
+            })
             .child(self.footer(empty, window, cx))
     }
 }
@@ -827,6 +864,16 @@ mod tests {
         .expect("back to text");
         cx.run_until_parked();
         cx.update_window(window.into(), |_, window, cx| {
+            window.input("work/t", cx);
+            window.press("tab", cx);
+        })
+        .expect("complete another tag");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| {
+            assert_eq!(
+                view.read(cx).tags.read(cx).value().as_ref(),
+                "café, work/next, work/today, "
+            );
             window.press("secondary-enter", cx);
         })
         .expect("save from tags");

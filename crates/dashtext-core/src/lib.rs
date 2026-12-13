@@ -36,6 +36,7 @@ pub use store::SyncState;
 pub use store::parse_tags;
 pub use transfer::ImportDraft;
 pub use transfer::export_markdown;
+pub use transfer::export_markdown_with_frontmatter;
 pub use transfer::read_markdown;
 pub use workspace::Workspace;
 pub use workspace::WorkspaceId;

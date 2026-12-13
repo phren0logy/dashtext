@@ -8,9 +8,11 @@ docker build -t dashtext-desktop-ci - <tools/desktop-ci.Dockerfile
 docker run --rm --network none --shm-size=512m \
     -v "$PWD/Justfile:/repo/Justfile:ro" -v "$PWD/resources:/repo/resources:ro" \
     -v "$PWD/resources/omarchy:/repo/share/dashtext/omarchy:ro" \
+    -v "$PWD/skills:/repo/skills:ro" \
     -v "$PWD/tools:/repo/tools:ro" -v "$bin:/repo/bin/dashtext:ro" \
     dashtext-desktop-ci bash -euc '
         just test-omarchy
+        just test-agent /repo/bin/dashtext
         python3 tools/test-shortcuts.py /repo/bin/dashtext
         just test-wayland /repo/bin/dashtext
         just test-widget /repo/bin/dashtext

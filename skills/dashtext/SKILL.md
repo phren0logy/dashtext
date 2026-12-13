@@ -36,7 +36,17 @@ To resume, read the matching handoff and check time-sensitive claims against cur
 
 ## Update a draft
 
-- Add text with `dashtext append "$id" < update.md`. Use `--prepend` to put it first.
+- Add text with `dashtext append "$id" < update.md`. Use `--prepend` to put it first. Dashtext adds a separating newline only when needed.
 - To replace text, read `dashtext get "$id" --json`. Keep the returned `content_hash` alongside the original `content`. Supply the complete nonblank replacement on stdin with `dashtext edit "$id" --if-hash "$hash" < revised.md`. Preserve unrelated edits and Markdown whitespace.
 - If the hash is stale, read the latest text and reconcile the intended change. Never retry the old replacement with a fresh hash. If the edits conflict, ask which wording to keep. Use `dashtext history "$id" --json` to compare earlier versions, newest first.
-- For local tags, use `dashtext tags list --json` and favor combining existing names. Apply only the requested changes with `dashtext tags add "$id" work release` or `dashtext tags remove "$id" later`. Heddly manages system tags separately.
+- Local tags are lowercased. For local tags, use `dashtext tags list --json` and favor combining existing names. Apply only the requested changes with `dashtext tags add "$id" work release` or `dashtext tags remove "$id" later`. Heddly manages system tags separately.
+
+If using jq, read the hash and text from the same response. In a private working directory, `-j` preserves trailing whitespace without adding a newline.
+
+```sh
+dashtext get "$id" --json > draft.json
+hash=$(jq -er '.content_hash' draft.json)
+jq -j '.content' draft.json > revised.md
+# Make the requested changes to revised.md, then save.
+dashtext edit "$id" --if-hash "$hash" < revised.md
+```
