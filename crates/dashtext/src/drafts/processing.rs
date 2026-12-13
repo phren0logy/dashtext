@@ -19,7 +19,7 @@ pub(crate) fn processing_keys() -> [(&'static str, &'static str); 9] {
         ("T", tr("Trash")),
         ("F", tr("Flag")),
         ("G", tr("Tags")),
-        ("O", "Omatags"),
+        ("O", "Heddly"),
         ("Enter", tr("Edit")),
         ("Z", tr("Undo")),
         ("Esc", tr("Exit")),
@@ -274,13 +274,13 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    #[ignore = "requires a new OMATAGS_DB path and omatags on PATH"]
+    #[ignore = "requires a new HEDDLY_DB path and heddly on PATH"]
     fn process_inbox_system_tags_require_confirmation(cx: &mut TestAppContext) {
         let path =
-            std::path::PathBuf::from(std::env::var_os("OMATAGS_DB").expect("temporary database"));
+            std::path::PathBuf::from(std::env::var_os("HEDDLY_DB").expect("temporary database"));
         assert!(path.is_absolute() && !path.exists());
         assert!(
-            std::process::Command::new("omatags")
+            std::process::Command::new("heddly")
                 .arg("init")
                 .output()
                 .expect("init")
@@ -292,9 +292,9 @@ mod tests {
             test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
         let id = cx.update(|c| drafts.read(c).current_draft(c).expect("draft").id());
         press(cx, window, &["secondary-alt-i", "o", "text:Work", "escape"]);
-        assert!(crate::omatags::get(id).expect("system tags").is_empty());
+        assert!(crate::heddly::get(id).expect("system tags").is_empty());
         press(cx, window, &["o", "text:Travel", "enter"]);
-        assert_eq!(crate::omatags::get(id).expect("system tags"), ["Travel"]);
+        assert_eq!(crate::heddly::get(id).expect("system tags"), ["Travel"]);
         cx.update(|c| {
             assert!(
                 drafts

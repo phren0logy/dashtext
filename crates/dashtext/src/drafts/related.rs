@@ -19,15 +19,15 @@ use gpui_kit::component::input::MoveUp;
 use super::tools::buttons;
 use super::tools::field;
 use super::*;
+use crate::heddly;
 use crate::i18n::tr;
-use crate::omatags;
 
 #[derive(Default)]
 struct Results {
     status: &'static str,
     selected: usize,
     suggestion: Option<usize>,
-    hits: Vec<omatags::Hit>,
+    hits: Vec<heddly::Hit>,
     page: usize,
     scroll: ScrollHandle,
     tag: String,
@@ -102,7 +102,7 @@ impl Results {
     }
 }
 
-fn row(hit: &omatags::Hit, cx: &App) -> Option<Row> {
+fn row(hit: &heddly::Hit, cx: &App) -> Option<Row> {
     let target = hit.target.as_ref()?;
     let mut draft = None;
     let label = match (hit.kind.as_str(), hit.status.as_str()) {
@@ -135,7 +135,7 @@ fn search(results: &Rc<RefCell<Results>>, name: String, window: &mut Window, cx:
     state.status = tr("Looking for related items…");
     state.pending = Some(window.spawn(cx, async move |cx| {
         let found = cx
-            .background_spawn(async move { omatags::find(&name) })
+            .background_spawn(async move { heddly::find(&name) })
             .await;
         _ = cx.update(|w, c| {
             let Some(results) = weak.upgrade() else {
@@ -146,7 +146,7 @@ fn search(results: &Rc<RefCell<Results>>, name: String, window: &mut Window, cx:
                 state.hits = hits;
                 state.load_page(0, c);
             } else {
-                state.status = tr("Couldn’t search Omatags. Check the tag and try again.");
+                state.status = tr("Couldn’t search Heddly. Check the tag and try again.");
             }
             w.refresh();
         });
@@ -160,16 +160,16 @@ fn suggest(results: &Rc<RefCell<Results>>, query: String, w: &mut Window, c: &mu
     state.clear();
     state.status = tr("Type a tag and press Enter, or choose a suggestion.");
     state.pending = Some(w.spawn(c, async move |cx| {
-        cx.background_executor().timer(omatags::DELAY).await;
+        cx.background_executor().timer(heddly::DELAY).await;
         let result = cx
             .background_spawn(async move {
-                let choices = omatags::suggest(&query)?;
-                let key = omatags::key(&query);
+                let choices = heddly::suggest(&query)?;
+                let key = heddly::key(&query);
                 Ok::<_, anyhow::Error>(
                     choices
                         .names
                         .into_iter()
-                        .filter(|s| !choices.legacy || omatags::key(s).starts_with(&key))
+                        .filter(|s| !choices.legacy || heddly::key(s).starts_with(&key))
                         .take(6)
                         .collect::<Vec<_>>(),
                 )
@@ -183,7 +183,7 @@ fn suggest(results: &Rc<RefCell<Results>>, query: String, w: &mut Window, c: &mu
             if let Ok(names) = result {
                 state.choices = names;
             } else {
-                state.status = tr("Check that Omatags is installed and initialized.");
+                state.status = tr("Check that Heddly is installed and initialized.");
             }
             w.refresh();
         });
@@ -273,7 +273,7 @@ pub(super) fn browse(window: &mut Window, cx: &mut Context<DraftsWindow>) {
     super::system_tags::launch(
         window,
         cx,
-        async { !cfg!(test) && omatags::summon_browser() },
+        async { !cfg!(test) && heddly::summon_browser() },
         move |w, c| compatibility_browser(owner, w, c),
     );
 }
@@ -322,7 +322,7 @@ fn compatibility_browser(owner: WeakEntity<DraftsWindow>, window: &mut Window, c
         let results = Rc::clone(&results);
         let query = input.clone();
         dialog
-            .title(tr("Browse Omatags"))
+            .title(tr("Browse Heddly"))
             .child(search_field(&input, &results))
             .child(h_flex().flex_wrap().children(options))
             .when(!state.tag.is_empty(), |d| {
@@ -386,7 +386,7 @@ mod tests {
     fn paging_reaches_matches_after_unavailable_items(cx: &mut TestAppContext) {
         let mut results = Results::default();
         for n in 0..PAGE_SIZE {
-            results.hits.push(omatags::Hit {
+            results.hits.push(heddly::Hit {
                 id: n.to_string(),
                 kind: "file".into(),
                 status: "missing".into(),
@@ -402,7 +402,7 @@ mod tests {
                 "other:00000000-0000-0000-0000-000000000000",
             ),
         ] {
-            results.hits.push(omatags::Hit {
+            results.hits.push(heddly::Hit {
                 id: kind.into(),
                 kind: kind.into(),
                 status: status.into(),

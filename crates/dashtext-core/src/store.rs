@@ -32,6 +32,7 @@ use crate::draft::DraftId;
 use crate::draft::Folder;
 use crate::draft::Timestamp;
 use crate::query::Scope;
+use crate::query::SearchQuery;
 use crate::query::Sort;
 use crate::workspace::Workspace;
 use crate::workspace::WorkspaceId;
@@ -383,6 +384,23 @@ impl Store {
 
     /// Returns the drafts in `scope`, ordered by `sort`.
     pub fn drafts(&self, scope: Scope, sort: Sort) -> Result<Vec<Draft>> {
+        self.matching_drafts(scope, sort, usize::MAX, |_| true)
+    }
+
+    /// Return the newest matches without collecting the entire library.
+    pub fn search(&self, scope: Scope, query: &SearchQuery, limit: usize) -> Result<Vec<Draft>> {
+        self.matching_drafts(scope, Sort::default(), limit, |draft| {
+            query.is_empty() || query.matches_draft(draft, &draft.content().to_lowercase())
+        })
+    }
+
+    fn matching_drafts(
+        &self,
+        scope: Scope,
+        sort: Sort,
+        limit: usize,
+        matches: impl Fn(&Draft) -> bool,
+    ) -> Result<Vec<Draft>> {
         let filter = match scope {
             Scope::Inbox => "folder = 'inbox'",
             Scope::Flagged => "flagged = 1 AND folder != 'trash'",
@@ -394,8 +412,17 @@ impl Store {
             "SELECT {DRAFT_COLUMNS}, {TAGS} FROM drafts WHERE {filter} ORDER BY {}",
             sort.order_by()
         ))?;
-        let rows = statement.query_map([], draft_from_row)?;
-        rows.map(|row| row?).collect()
+        let mut rows = statement.query([])?;
+        let mut drafts = Vec::new();
+        while drafts.len() < limit
+            && let Some(row) = rows.next()?
+        {
+            let draft = draft_from_row(row)??;
+            if matches(&draft) {
+                drafts.push(draft);
+            }
+        }
+        Ok(drafts)
     }
 
     /// Let the bar counter use the covering folder index without reading draft bodies.
@@ -984,6 +1011,52 @@ mod tests {
                 .expect("store operation")
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn search_applies_the_limit_after_scoping_and_matching() {
+        let s = store();
+        let first = s
+            .create_tagged("Café", Folder::Inbox, false, "work/a")
+            .expect("first");
+        let second = s
+            .create_tagged("Café", Folder::Archive, false, "work/b")
+            .expect("second");
+        let other = s
+            .create_tagged("Café later", Folder::Inbox, false, "work")
+            .expect("skip");
+        s.create_tagged("Café", Folder::Trash, false, "work")
+            .expect("trash");
+        s.conn
+            .execute(
+                "UPDATE drafts SET modified_at=1 WHERE id=?1",
+                [first.id().to_string()],
+            )
+            .expect("oldest");
+        s.conn
+            .execute(
+                "UPDATE drafts SET modified_at=2 WHERE id=?1",
+                [second.id().to_string()],
+            )
+            .expect("newest match");
+        s.conn
+            .execute(
+                "UPDATE drafts SET modified_at=3 WHERE id=?1",
+                [other.id().to_string()],
+            )
+            .expect("non-match");
+        let query = SearchQuery::parse("CAFÉ tag:work -later");
+        assert!(s.search(Scope::All, &query, 0).expect("zero").is_empty());
+        let ids = |scope, limit| {
+            s.search(scope, &query, limit)
+                .expect("search")
+                .iter()
+                .map(Draft::id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(Scope::All, 1), [second.id()]);
+        assert_eq!(ids(Scope::All, 5), [second.id(), first.id()]);
+        assert_eq!(ids(Scope::Inbox, 5), [first.id()]);
     }
 
     #[test]

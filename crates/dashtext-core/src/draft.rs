@@ -1,8 +1,11 @@
 use std::fmt;
+use std::fmt::Write as _;
 use std::str::FromStr;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
+use sha2::Digest as _;
+use sha2::Sha256;
 use uuid::Uuid;
 
 /// Stable identity of a draft.
@@ -149,6 +152,17 @@ impl Draft {
     #[must_use]
     pub fn content(&self) -> &str {
         &self.content
+    }
+
+    /// SHA-256 of the exact UTF-8 text, independent of tags and other metadata.
+    #[must_use]
+    pub fn content_hash(&self) -> String {
+        let mut hex = String::with_capacity(64);
+        for byte in Sha256::digest(self.content.as_bytes()) {
+            // Writing to a String is infallible.
+            _ = write!(hex, "{byte:02x}");
+        }
+        hex
     }
 
     #[must_use]

@@ -1,4 +1,4 @@
-//! Optional Omatags client. All process I/O runs on the background executor.
+//! Optional Heddly client. All process I/O runs on the background executor.
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::io::Seek;
@@ -16,13 +16,17 @@ use serde_json::Value;
 use serde_json::json;
 use unicode_normalization::UnicodeNormalization as _;
 
+fn client() -> Command {
+    Command::new("heddly")
+}
+
 fn api(request: &Value) -> Result<Value> {
-    request_with(Command::new("omatags"), request)
+    request_with(client(), request)
 }
 
 fn request_with(mut command: Command, request: &Value) -> Result<Value> {
     let bytes = serde_json::to_vec(request)?;
-    ensure!(bytes.len() <= 65536, "Omatags request too large");
+    ensure!(bytes.len() <= 65536, "Heddly request too large");
     let mut input = tempfile::tempfile()?;
     input.write_all(&bytes)?;
     input.rewind()?;
@@ -60,7 +64,7 @@ fn run(
         if start.elapsed() > timeout {
             _ = child.kill();
             _ = child.wait();
-            anyhow::bail!("Omatags timed out");
+            anyhow::bail!("Heddly timed out");
         }
         std::thread::sleep(Duration::from_millis(10));
     };
@@ -68,11 +72,11 @@ fn run(
     if let Some(writer) = writer {
         writer
             .join()
-            .map_err(|_panic| anyhow::anyhow!("Omatags input failed"))??;
+            .map_err(|_panic| anyhow::anyhow!("Heddly input failed"))??;
     }
     ensure!(
         output.metadata()?.len() <= 4 * 1024 * 1024,
-        "Omatags response too large"
+        "Heddly response too large"
     );
     output.rewind()?;
     let mut bytes = Vec::new();
@@ -91,11 +95,11 @@ pub struct Hit {
 pub fn find(name: &str) -> Result<Vec<Hit>> {
     ensure!(!name.trim().is_empty(), "Choose a tag");
     let (success, bytes) = execute(
-        Command::new("omatags")
+        client()
             .args(["find", "--", name.trim()])
             .stdin(Stdio::null()),
     )?;
-    ensure!(success, "Omatags search failed");
+    ensure!(success, "Heddly search failed");
     std::str::from_utf8(&bytes)?
         .lines()
         .map(|line| Ok(serde_json::from_str(line)?))
@@ -106,7 +110,7 @@ pub fn find(name: &str) -> Result<Vec<Hit>> {
 struct Legacy;
 impl std::fmt::Display for Legacy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Omatags v1 pilot")
+        f.write_str("Heddly v1 pilot")
     }
 }
 impl std::error::Error for Legacy {}
@@ -123,7 +127,7 @@ fn validate(request: &Value, reply: Value, success: bool) -> Result<Value> {
     }
     ensure!(
         success && reply["version"] == request["version"] && reply["ok"] == true,
-        "Invalid Omatags response"
+        "Invalid Heddly response"
     );
     Ok(reply)
 }
@@ -192,7 +196,7 @@ fn review_payload(text: &str, seed: &str) -> Option<Value> {
 }
 
 pub fn summon(id: DraftId, text: &str, seed: &str) -> Result<()> {
-    summon_with(|| Command::new("omatags"), id, text, seed)
+    summon_with(client, id, text, seed)
 }
 
 fn summon_with(make: impl Fn() -> Command, id: DraftId, text: &str, seed: &str) -> Result<()> {
@@ -228,12 +232,7 @@ fn supports_review(command: Command) -> bool {
 }
 
 pub fn summon_browser() -> bool {
-    execute(
-        Command::new("omatags")
-            .args(["summon", "browse"])
-            .stdin(Stdio::null()),
-    )
-    .is_ok_and(|(ok, _)| ok)
+    execute(client().args(["summon", "browse"]).stdin(Stdio::null())).is_ok_and(|(ok, _)| ok)
 }
 
 pub fn suggest(query: &str) -> Result<Choices> {
@@ -278,7 +277,7 @@ pub fn get(id: DraftId) -> Result<Vec<String>> {
     Ok(load(id)?.0)
 }
 
-// Match Omatags' path trimming, canonical normalization and Unicode case folding.
+// Match Heddly' path trimming, canonical normalization and Unicode case folding.
 // Keep original names for writes since their spelling is visible in every app.
 pub fn key(name: &str) -> String {
     name.split('/')
@@ -343,7 +342,7 @@ mod tests {
     #[test]
     fn review_negotiates_before_sending_context_only_on_stdin() {
         let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("omatags");
+        let bin = dir.path().join("heddly");
         let record = dir.path().join("record");
         executable(
             &bin,
@@ -466,9 +465,9 @@ fi
 
     #[cfg(unix)]
     #[test]
-    #[ignore = "requires OMATAGS_TEST_BIN with draft_review and enabled local model"]
+    #[ignore = "requires HEDDLY_TEST_BIN with draft_review and enabled local model"]
     fn shared_review_round_trip() {
-        let bin = std::env::var_os("OMATAGS_TEST_BIN").unwrap();
+        let bin = std::env::var_os("HEDDLY_TEST_BIN").unwrap();
         let dir = tempfile::tempdir().unwrap();
         let record = dir.path().join("record");
         executable(
@@ -480,7 +479,7 @@ echo ok
         );
         let make = || {
             let mut cmd = Command::new(&bin);
-            cmd.env("OMATAGS_DB", dir.path().join("library.db"))
+            cmd.env("HEDDLY_DB", dir.path().join("library.db"))
                 .env("PATH", dir.path())
                 .env("RECORD", &record);
             cmd
@@ -518,7 +517,7 @@ echo ok
             assert_eq!(payload["target"], format!("default:{id}"));
             assert!(!payload.to_string().contains("cabinets"));
             let ticket = payload["ticket"].as_str().unwrap();
-            assert!(ticket.starts_with("omatags-review-") && !ticket.contains('/'));
+            assert!(ticket.starts_with("heddly-review-") && !ticket.contains('/'));
             let socket =
                 std::os::unix::net::UnixStream::connect(format!("/tmp/{ticket}/labels")).unwrap();
             socket
@@ -595,13 +594,13 @@ echo ok
     }
 
     #[test]
-    #[ignore = "requires OMATAGS_TEST_BIN"]
+    #[ignore = "requires HEDDLY_TEST_BIN"]
     fn disposable_library() {
-        let bin = std::env::var_os("OMATAGS_TEST_BIN").unwrap();
+        let bin = std::env::var_os("HEDDLY_TEST_BIN").unwrap();
         let dir = tempfile::tempdir().unwrap();
         let command = || {
             let mut cmd = Command::new(&bin);
-            cmd.env("OMATAGS_DB", dir.path().join("library.db"));
+            cmd.env("HEDDLY_DB", dir.path().join("library.db"));
             cmd
         };
         assert!(command().arg("init").output().unwrap().status.success());

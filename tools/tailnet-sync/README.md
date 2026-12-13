@@ -11,7 +11,7 @@ namespace, storage (Automerge, SQLite, ...), merge and conflict rules, UI and
 scheduling. There are no extra keys and no pairing step: membership of the
 same tailnet, as reported by the local Tailscale daemon, is the credential.
 
-Status: pilot, used by Dashtext and Omatags. Linux is the tested platform.
+Status: pilot, used by Dashtext and Heddly. Linux is the tested platform.
 Pin an exact git revision until a release is tagged.
 
 ## Model
@@ -84,7 +84,7 @@ fn main() -> anyhow::Result<()> {
 | `Device { id, name, ip, online }` | `id` is Tailscale's stable node ID; use it for exclusions and receipts. `name` is the MagicDNS host label. |
 | `Policy` | `load`, `save`, `update`, `pin`, `allows`. Prefer `update` for writes; it locks `<path>.lock`. |
 | `listen(&Network, port) -> TcpListener` | Listener on the Tailscale address, interface-bound on Linux, `SO_REUSEADDR` for quick restarts (never a shared live port). |
-| `Session::connect` / `Session::accept` | Open a session. `app` is the protocol name and namespace, such as `"omatags/1"`; both ends must match. |
+| `Session::connect` / `Session::accept` | Open a session. `app` is the protocol name and namespace, such as `"heddly/1"`; both ends must match. |
 | `Session::send` / `receive` | One frame each, at most `MAX_FRAME` (2 MiB), 12 s deadline per frame. |
 | `Session::peer`, `tailnet`, `check` | The verified peer, the pinned tailnet ID, and an explicit re-check. |
 

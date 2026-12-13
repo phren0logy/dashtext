@@ -130,7 +130,7 @@ fn rows(w: &Window, cx: &App) -> Vec<Row> {
         (tr("Append to draft"), &commands::AppendCapture),
         (tr("Prepend to draft"), &commands::PrependCapture),
         (
-            tr("Save to Inbox and edit Omatags"),
+            tr("Save to Inbox and edit Heddly"),
             &commands::CaptureWithTags,
         ),
         (

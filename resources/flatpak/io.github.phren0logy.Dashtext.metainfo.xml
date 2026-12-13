@@ -38,13 +38,13 @@
       <description><p>Continue Markdown lists, find untagged drafts and save searches as workspaces.</p></description>
     </release>
     <release version="0.8.1" date="2026-12-13">
-      <description><p>Complete tags with Tab and review local suggestions in the shared Omatags picker.</p></description>
+      <description><p>Complete tags with Tab and review local suggestions in the shared Heddly picker.</p></description>
     </release>
     <release version="0.8.0" date="2026-12-13">
       <description><p>Use a floating scratchpad, browse related items by tag and find actions by context or history.</p></description>
     </release>
     <release version="0.7.1" type="development" date="2026-12-13">
-      <description><p>Complete tags with the keyboard, edit Omatags assignments and check revision text during backup verification.</p></description>
+      <description><p>Complete tags with the keyboard, edit Heddly assignments and check revision text during backup verification.</p></description>
     </release>
     <release version="0.7.0" type="development" date="2026-12-12">
       <description><p>Request desktop shortcuts and reuse actions across drafts.</p></description>

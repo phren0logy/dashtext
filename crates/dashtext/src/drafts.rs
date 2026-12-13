@@ -699,7 +699,7 @@ impl DraftsWindow {
                     sidebar.child(
                         SidebarGroup::new(tr("System")).child(
                             SidebarMenu::new().child(
-                                SidebarMenuItem::new("Omatags…")
+                                SidebarMenuItem::new("Heddly…")
                                     .icon(IconName::Tags)
                                     .on_click(|_, w, c| {
                                         w.dispatch_action(
@@ -1494,14 +1494,14 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    #[ignore = "requires a new OMATAGS_DB path and omatags on PATH"]
+    #[ignore = "requires a new HEDDLY_DB path and heddly on PATH"]
     fn system_tag_editor_round_trip(cx: &mut TestAppContext) {
         let path = std::path::PathBuf::from(
-            std::env::var_os("OMATAGS_DB").expect("temporary library path"),
+            std::env::var_os("HEDDLY_DB").expect("temporary library path"),
         );
         assert!(path.is_absolute() && !path.exists());
         assert!(
-            std::process::Command::new("omatags")
+            std::process::Command::new("heddly")
                 .arg("init")
                 .output()
                 .expect("init")
@@ -1518,14 +1518,14 @@ mod tests {
         type_keys(cx, window, &["text:Work, Travel/"]);
         type_keys(cx, window, &["enter"]);
         assert!(
-            crate::omatags::get(id)
+            crate::heddly::get(id)
                 .expect("invalid edit rejected")
                 .is_empty()
         );
         // Correct the trailing slash in place. Both names must still be in the editor.
         type_keys(cx, window, &["backspace"]);
         type_keys(cx, window, &["enter"]);
-        let mut tags = crate::omatags::get(id).expect("system tags");
+        let mut tags = crate::heddly::get(id).expect("system tags");
         tags.sort();
         assert_eq!(tags, ["Travel", "Work"]);
         type_keys(cx, window, &["text:Local"]);
@@ -1541,18 +1541,18 @@ mod tests {
             });
         });
         // Push Travel out of the initial popular tags so a v2 completion must query "tra".
-        let (_, choices) = crate::omatags::load(id).expect("load tags");
+        let (_, choices) = crate::heddly::load(id).expect("load tags");
         let other = dashtext_core::DraftId::default();
         let fillers = (0..16)
             .map(|n| format!("A{n}"))
             .collect::<Vec<_>>()
             .join(",");
-        let request = crate::omatags::edit(choices.legacy, other, &[], &fillers).expect("seed");
-        crate::omatags::apply(&request).expect("populate suggestions");
+        let request = crate::heddly::edit(choices.legacy, other, &[], &fillers).expect("seed");
+        crate::heddly::apply(&request).expect("populate suggestions");
         check_system_tag_shortcut(cx, window, id);
         if !choices.legacy {
             assert!(
-                !crate::omatags::suggest("")
+                !crate::heddly::suggest("")
                     .expect("popular")
                     .names
                     .iter()
@@ -1570,7 +1570,7 @@ mod tests {
             "secondary-enter",
         ] {
             type_keys(cx, capture, &[key]);
-            cx.executor().advance_clock(crate::omatags::DELAY);
+            cx.executor().advance_clock(crate::heddly::DELAY);
             cx.run_until_parked();
         }
         let saved = cx.update(|cx| {
@@ -1586,7 +1586,7 @@ mod tests {
         });
         assert_eq!(saved.tags(), ["travel"]);
         assert!(
-            crate::omatags::get(saved.id())
+            crate::heddly::get(saved.id())
                 .expect("system tags")
                 .is_empty()
         );
@@ -1600,12 +1600,12 @@ mod tests {
     ) {
         for key in ["secondary-alt-shift-t", "text:A1", "down", "enter"] {
             type_keys(cx, window, &[key]);
-            cx.executor().advance_clock(crate::omatags::DELAY);
+            cx.executor().advance_clock(crate::heddly::DELAY);
             cx.run_until_parked();
         }
-        assert_eq!(crate::omatags::get(id).expect("still editing").len(), 2);
+        assert_eq!(crate::heddly::get(id).expect("still editing").len(), 2);
         type_keys(cx, window, &["enter"]);
-        let mut tags = crate::omatags::get(id).expect("saved suggestion");
+        let mut tags = crate::heddly::get(id).expect("saved suggestion");
         tags.sort();
         assert_eq!(tags, ["A10", "Travel", "Work"]);
     }
@@ -1633,16 +1633,16 @@ mod tests {
         });
         assert_eq!(draft.tags(), ["garden"]);
         assert!(
-            crate::omatags::get(draft.id())
+            crate::heddly::get(draft.id())
                 .expect("no implicit assignments")
                 .is_empty()
         );
         type_keys(cx, capture, &["enter"]);
         assert_eq!(
-            crate::omatags::get(draft.id()).expect("assigned"),
+            crate::heddly::get(draft.id()).expect("assigned"),
             ["Garden"]
         );
-        let hits = crate::omatags::find("Garden").expect("search");
+        let hits = crate::heddly::find("Garden").expect("search");
         assert_eq!(hits.len(), 1);
         assert_eq!(
             hits.first().and_then(|h| h.target.clone()),

@@ -67,7 +67,7 @@ pub struct CaptureWindow {
     input: Entity<TextareaState>,
     tags: Entity<InputState>,
     lookup: Task<()>,
-    system_tags: Option<crate::omatags::Choices>,
+    system_tags: Option<crate::heddly::Choices>,
     recent_tags: Option<Vec<String>>,
     selected_tag: usize,
     flagged: bool,
@@ -124,7 +124,7 @@ impl CaptureWindow {
                                 Some(this.library.read(cx).tags().unwrap_or_default());
                         }
                         if crate::preferences::Preferences::current(cx).tag_source == 1 {
-                            this.load_omatags(cx);
+                            this.load_heddly(cx);
                         }
                         if matches!(event, InputEvent::Change) {
                             this.selected_tag = 0;
@@ -193,7 +193,7 @@ impl CaptureWindow {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
-    fn load_omatags(&mut self, cx: &mut Context<Self>) {
+    fn load_heddly(&mut self, cx: &mut Context<Self>) {
         if self.system_tags.as_ref().is_some_and(|s| s.legacy) {
             return;
         }
@@ -201,7 +201,7 @@ impl CaptureWindow {
         let query = query.trim_start_matches('#').to_owned();
         self.system_tags = None;
         self.lookup = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(crate::omatags::DELAY).await;
+            cx.background_executor().timer(crate::heddly::DELAY).await;
             let Ok(choices) = cx
                 .background_spawn(async move { crate::tag_completion::local_choices(&query) })
                 .await
@@ -376,7 +376,7 @@ impl CaptureWindow {
                 crate::preferences::Preferences::current(cx).tag_source == 1,
                 |row| {
                     row.children(crate::guide::action(
-                        "Omatags",
+                        "Heddly",
                         &commands::CaptureWithTags,
                         CAPTURE_CONTEXT,
                         window,
@@ -593,9 +593,9 @@ impl CaptureWindow {
                 crate::preferences::Preferences::current(cx).tag_source == 1,
                 |row| {
                     row.child(
-                        Button::new("capture-omatags")
+                        Button::new("capture-heddly")
                             .accessibility_label(crate::guide::label(
-                                tr("Save to Inbox and edit Omatags"),
+                                tr("Save to Inbox and edit Heddly"),
                                 &commands::CaptureWithTags,
                                 CAPTURE_CONTEXT,
                                 window,
@@ -605,7 +605,7 @@ impl CaptureWindow {
                             .icon(IconName::Tags)
                             .disabled(empty)
                             .tooltip_with_action(
-                                tr("Save to Inbox and edit Omatags"),
+                                tr("Save to Inbox and edit Heddly"),
                                 &commands::CaptureWithTags,
                                 Some(CAPTURE_CONTEXT),
                             )

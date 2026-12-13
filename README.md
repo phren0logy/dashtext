@@ -24,7 +24,7 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 - In 0.9.1, press **F1** to search keyboard shortcuts. Quick Capture and the action picker show the keys you can use. The Omarchy widget shows your configured shortcuts.
 - Keep the app open on both devices to sync drafts, local tags, flags and folders. Use **Settings → Draft sync…** to turn sync off, exclude a device or review a Trash conflict. Flatpak stays offline.
 - Use Tab and Shift+Tab to move between Markdown table cells.
-- While processing the Inbox, press G for local tags or O for Omatags. If a save fails while unflagging a draft, the draft stays open for retry.
+- While processing the Inbox, press G for local tags or O for Heddly. If a save fails while unflagging a draft, the draft stays open for retry.
 
 ## What’s new in 0.8
 
@@ -32,8 +32,8 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 - In the action picker (`Ctrl+Shift+P`), type `?` for suggestions, `!` for recent actions, `!failed` for failures or `!done` for successful runs on this draft. Add a search term to narrow the results.
 - Dashtext follows Omarchy’s colors, language, font family, base size, rounding and reduced motion. You can still choose a separate editor typeface. The widget and common capture and shortcut labels cover all 50 Omarchy languages. The desktop app has broader coverage in English, German, Spanish and French. Untranslated text appears in English.
 - The Quickshell widget refreshes on changes, unlock, return from idle and menu open. It no longer polls. If an outside tool changes the database silently, open the menu to refresh.
-- In Quick Capture, press `Ctrl+Alt+T` to save to Inbox and review system tags. Confirm to assign them in Omatags. Canceling leaves the local draft intact. Use `Ctrl+Enter` for a local save as usual.
-- In the drafts window, press `Ctrl+Alt+Shift+T` to edit the saved draft’s system tags. Use `Ctrl+Alt+Y` to browse Omatags. Both commands use the shared Omatags picker when available. Enabling Omatags suggestions in Settings also adds a sidebar entry and a Quick Capture button.
+- In Quick Capture, press `Ctrl+Alt+T` to save to Inbox and review system tags. Confirm to assign them in Heddly. Canceling leaves the local draft intact. Use `Ctrl+Enter` for a local save as usual.
+- In the drafts window, press `Ctrl+Alt+Shift+T` to edit the saved draft’s system tags. Use `Ctrl+Alt+Y` to browse Heddly. Both commands use the shared Heddly picker when available. Enabling Heddly suggestions in Settings also adds a sidebar entry and a Quick Capture button.
 - Open **Format → Draft Outline…** with `Ctrl+Shift+O`. Type part of a Markdown heading, select it with the arrow keys and press Enter to jump there. Numbered task lists now support checkbox toggling.
 - In the action picker, press `F2` to star an action. Type `*` to see favorites. Assign a shortcut with `Ctrl+1` through `Ctrl+9` and run it later with `Ctrl+Alt` and that number. [Action shortcuts](resources/actions.md#favorites-and-shortcuts) stay in your library.
 
@@ -89,7 +89,7 @@ Quick Capture suggests **Paste** when empty, **+ #link** for a web URL, **Make c
 
 Separate tags with commas. Search for `tag:work -tag:later` to include `work` and its subtags such as `work/notes`, excluding drafts tagged `later`. Quote the full token for spaces, as in `"tag:next week"`. Use `--tags` with either `new` or `clipboard`.
 
-Search for `is:untagged` to find drafts that still need local tags. Use `is:tagged` for drafts with at least one. Omatags assignments are separate. Quote an operator like `"is:untagged"` to search for the words themselves.
+Search for `is:untagged` to find drafts that still need local tags. Use `is:tagged` for drafts with at least one. Heddly assignments are separate. Quote an operator like `"is:untagged"` to search for the words themselves.
 
 Press `Ctrl+Alt+N` to save the current search as a workspace. Dashtext combines the current workspace filter and your search. Edit the filter and sort by creation, modification or last access. Switch workspaces in the sidebar and edit or delete them from the Workspace menu. The last workspace reopens on launch. Use `dashtext inbox` to return to the unfiltered Inbox.
 
@@ -232,19 +232,19 @@ Press `Ctrl+Enter` to preview steps before running them. Actions can write files
 
 ### Processing your Inbox
 
-Choose **Library → Process Inbox** or press `Ctrl+Alt+I`. Use `J` and `K` to move between drafts. Press `G` for Dashtext tags or `O` for the shared Omatags picker. Use `F` to toggle the flag, `A` to archive or `T` to move to Trash. Moving a draft advances to its neighbor. Press `Z` to undo the latest move. Press `Enter` to edit or `Esc` to exit. Single-letter commands only work while the processing bar has focus.
+Choose **Library → Process Inbox** or press `Ctrl+Alt+I`. Use `J` and `K` to move between drafts. Press `G` for Dashtext tags or `O` for the shared Heddly picker. Use `F` to toggle the flag, `A` to archive or `T` to move to Trash. Moving a draft advances to its neighbor. Press `Z` to undo the latest move. Press `Enter` to edit or `Esc` to exit. Single-letter commands only work while the processing bar has focus.
 
 ### Tagging without a mouse
 
 In Quick Capture, press `Ctrl+Shift+T` to switch between text and Tags. Type a prefix and press `Tab` to complete a match, or use ↑ or ↓ and `Enter`. Keep typing to combine existing tags. Save from either field with `Ctrl+Enter`. Use `Ctrl+Alt+D` to append the capture and its tags to Today’s Note.
 
-**Optional Omatags integration** requires `omatags` on your desktop’s PATH and an initialized library (`omatags init`). Choose **Settings → Capture tags → Omatags suggestions** to include system names after recent Dashtext tags. Quick Capture saves these as local Dashtext tags.
+**Optional Heddly integration** requires `heddly` on your desktop’s PATH and an initialized library (`heddly init`). Choose **Settings → Capture tags → Heddly suggestions** to include system names after recent Dashtext tags. Quick Capture saves these as local Dashtext tags.
 
 Prefer combining existing tags before creating a new one. In the local Tags dialog, type a prefix and press `Tab` to complete it. Use ↑ or ↓ and `Enter` to add a different match. Press `Enter` without a selection to save.
 
-Press `Ctrl+Alt+Shift+T` to edit a saved draft’s system tags. Omatags handles the picker and confirmation. System tags stay separate from Dashtext tags.
+Press `Ctrl+Alt+Shift+T` to edit a saved draft’s system tags. Heddly handles the picker and confirmation. System tags stay separate from Dashtext tags.
 
-**Settings → Draft suggestions** is on by default. When you open system tagging, Dashtext can pass up to 2,048 UTF-8 bytes of the saved draft to Omatags through standard input. Omatags chooses the model. On versions with server support, sending excerpts to a server requires separate permission in Omatags. Choose **Off** in Dashtext to withhold draft text regardless of provider. Typing and ordinary saves never request analysis.
+**Settings → Draft suggestions** is on by default. When you open system tagging, Dashtext can pass up to 2,048 UTF-8 bytes of the saved draft to Heddly through standard input. Heddly chooses the model. On versions with server support, sending excerpts to a server requires separate permission in Heddly. Choose **Off** in Dashtext to withhold draft text regardless of provider. Typing and ordinary saves never request analysis.
 
 If the shared picker is unavailable, Dashtext offers a manual editor. It uses the draft ID, tag changes and typed prefixes. Older versions without draft review receive no draft text.
 
@@ -299,6 +299,23 @@ Drafts are stored in a SQLite database following the XDG Base Directory specific
 | Instance socket | `$XDG_RUNTIME_DIR/dashtext/dashtext.sock` |
 
 macOS uses `~/Library/Application Support/app.dashtext.Dashtext/` and Windows uses `%APPDATA%\dashtext\Dashtext\data\`.
+
+### Use Dashtext with a local agent
+
+Available in source builds after 0.9.1. Give a trusted agent permission to run commands as your desktop user with access to your normal library. It can then use the same CLI you do, without a Dashtext token. That shell access can reach other personal files too. For capture alone, use the write-only capture API.
+
+Run `dashtext skill install` to install the guide in `~/.agents/skills/dashtext`. Use `--dir ~/.codex/skills` for a different skills directory. The guide grants no permissions. Print it with `dashtext skill`.
+
+```sh
+dashtext search 'handoff tag:work' --limit 5 --json
+dashtext get "$id" --json
+dashtext edit "$id" --if-hash "$hash" < revised.md
+dashtext history "$id" --json
+dashtext tags list --json
+dashtext tags add "$id" work release
+```
+
+Use the search result’s `id` and the `content_hash` from `get`. If the text changed, read it again and reconcile the edits. Tag commands change only the named local tags.
 
 ## Installation
 
@@ -363,7 +380,7 @@ The release profile uses thin LTO with a single codegen unit. On small machines,
 Dashtext helps you capture text quickly, work through your Inbox and send drafts where they belong. Drafts is our reference for what fits. Go beyond it when a clear need comes from local ownership of your text, keyboard use or the Linux desktop.
 
 - **Dashtext** owns editing, local tags, search, actions, history, recovery and how draft changes merge.
-- **Omatags** owns system tags, the shared picker, recommendations and provider consent. Local tags work without it.
+- **Heddly** owns system tags, the shared picker, recommendations and provider consent. Local tags work without it.
 - **Tailscale** authenticates devices and encrypts traffic. **[tailnet-sync](https://github.com/phren0logy/tailnet-sync)** discovers eligible peers, checks connections and enforces each app’s policy. Dashtext schedules exchanges and retries.
 - **Omarchy** sets desktop conventions. The optional integration connects shortcuts, menus, themes and the bar to existing Dashtext commands. The editor works on its own.
 
@@ -371,7 +388,7 @@ Dashtext helps you capture text quickly, work through your Inbox and send drafts
 
 The focus after 0.9 is reliability in daily use, especially offline edits and recovery. Distribution work covers Flathub and signed browser extensions.
 
-We’re exploring how AI agents could save a session summary, resume from a draft you choose or return a suggested edit for review. We’ll compare the command line, reusable agent skills and optional Model Context Protocol (MCP) tools. The first question is how little access each task needs.
+The CLI and portable skill cover local agent workflows. We’ll consider MCP if an agent needs a connection without shell access.
 
 ## Draft sync
 
@@ -381,11 +398,11 @@ Tailscale authenticates the device. Any process on an eligible device can claim 
 
 To keep a first launch offline, run `DASHTEXT_SYNC_OFF=1 dashtext inbox` before opening any other Dashtext window. This affects that process only. Flatpak has no network access.
 
-In **Settings → Draft sync…**, turn sync off, exclude a device, refresh the last sync time or review a conflict. Exclusion stops direct exchange. Other devices can still relay copies. If an excluded device re-registers with a new Tailscale ID, exclude it again. A tailnet change pauses sync. Dashtext and Omatags have separate sync switches and exclusions.
+In **Settings → Draft sync…**, turn sync off, exclude a device, refresh the last sync time or review a conflict. Exclusion stops direct exchange. Other devices can still relay copies. If an excluded device re-registers with a new Tailscale ID, exclude it again. A tailnet change pauses sync. Dashtext and Heddly have separate sync switches and exclusions.
 
 The last sync time advances only when both devices confirm a complete exchange. If the connection drops, saved changes stay in place. Dashtext retries automatically.
 
-Text, local tags, flags, Archive and Trash sync. The active Scratchpad, unsaved captures, Omatags bindings, settings and local revision lists stay on each device. Synced documents include Automerge edit history. When a draft is edited and trashed offline, both choices keep the edited text. Trash empties after 30 days. Permanent deletion syncs too. If another device edited a deleted draft offline, its changed version returns to the Inbox as a new draft. Unrelated versions of the same draft also get separate copies.
+Text, local tags, flags, Archive and Trash sync. The active Scratchpad, unsaved captures, Heddly bindings, settings and local revision lists stay on each device. Synced documents include Automerge edit history. When a draft is edited and trashed offline, both choices keep the edited text. Trash empties after 30 days. Permanent deletion syncs too. If another device edited a deleted draft offline, its changed version returns to the Inbox as a new draft. Unrelated versions of the same draft also get separate copies.
 
 The old test library stays in `sync-preview/`. Dashtext carries over its sync preferences without importing test drafts or device timestamps.
 
@@ -421,18 +438,18 @@ The toolchains and tools come from [devenv](https://devenv.sh/), so you need [Ni
 
 Run `just` to see the development commands (`just test`, `just clippy`, `just fmt`), and `devenv test` to run everything CI checks.
 
-With `omatags` on PATH, run the optional integration tests against a new temporary library. These check concurrent tag changes and the keyboard flow from Quick Capture to a saved draft.
+With `heddly` on PATH, run the optional integration tests against a new temporary library. These check concurrent tag changes and the keyboard flow from Quick Capture to a saved draft.
 
 ```bash
 sandbox=$(mktemp -d) || exit 1
-OMATAGS_DB="$sandbox/library.db" OMATAGS_TEST_BIN="$(command -v omatags)" \
+HEDDLY_DB="$sandbox/library.db" HEDDLY_TEST_BIN="$(command -v heddly)" \
   cargo test -p dashtext -- --ignored disposable_library system_tag_editor_round_trip
 ```
 
-To test suggestions, use an Omatags build with draft review and select its local model. The test creates a temporary library and substitutes a recording shell for the live desktop.
+To test suggestions, use a Heddly build with draft review and select its local model. The test creates a temporary library and substitutes a recording shell for the live desktop.
 
 ```bash
-OMATAGS_TEST_BIN="$(command -v omatags)" cargo test -p dashtext -- --ignored shared_review_round_trip
+HEDDLY_TEST_BIN="$(command -v heddly)" cargo test -p dashtext -- --ignored shared_review_round_trip
 ```
 
 ### Desktop verification

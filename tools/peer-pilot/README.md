@@ -6,7 +6,7 @@ Run `cargo test --locked` here. This standalone Rust workspace tests synthetic b
 
 ## Boundary between clients and delivery
 
-Dashtext and Omatags each enroll a collection independently. An enrollment names the app, library UUID, epoch and approved writers. A test fixture pins Ed25519 public keys directly and provisions fresh, random, one-way ChaCha20-Poly1305 keys for each writer and recipient. The fixture uses predictable signing seeds for reproducibility. It simulates prior owner consent and key exchange.
+Dashtext and Heddly each enroll a collection independently. An enrollment names the app, library UUID, epoch and approved writers. A test fixture pins Ed25519 public keys directly and provisions fresh, random, one-way ChaCha20-Poly1305 keys for each writer and recipient. The fixture uses predictable signing seeds for reproducibility. It simulates prior owner consent and key exchange.
 
 Each batch addresses one opaque 16-byte document. A client can encode a bucket number or a draft UUID. The header binds the version, app, library, document, declared change count, epoch, writer and sequence. The writer signs the header and SHA-256 digest of the ciphertext including its authentication tag. The encrypted payload uses the same header as associated data. The header is visible. Identifiers, sizes and timing can reveal activity.
 

@@ -10,7 +10,7 @@ Dashtext is an open-source, cross-platform take on [Drafts](https://getdrafts.co
 
 Use the [project boundaries](README.md#project-scope) when proposing, implementing or reviewing a change. Name the capture, editing, retrieval or action workflow it improves. Use Drafts as the baseline. For a departure, explain the concrete benefit for local data ownership, keyboard use or Linux desktop integration. Defer speculative features.
 
-Prefer an existing command, action or public integration API. Keep system tag UI and inference in Omatags, shared transport and peer checks in tailnet-sync, and desktop wiring in the optional integration. Change shared behavior in its owning repository and update the tested dependency here. Add a new abstraction only for a demonstrated need.
+Prefer an existing command, action or public integration API. Keep system tag UI and inference in Heddly, shared transport and peer checks in tailnet-sync, and desktop wiring in the optional integration. Change shared behavior in its owning repository and update the tested dependency here. Add a new abstraction only for a demonstrated need.
 
 ## Interaction conventions
 
@@ -20,7 +20,7 @@ For example, keep `Ctrl+Shift+P` for the action picker on Linux, matching the [D
 
 ## Tagging
 
-Favor reusing and composing existing tags over creating new ones. Let people combine several tags from the keyboard. Use the shared Omatags picker for system tags when available. Respect the draft suggestions setting and send an excerpt only when the user opens system tagging. Omatags controls its provider and any separate consent to send excerpts to a server. Never apply a recommendation without confirmation.
+Favor reusing and composing existing tags over creating new ones. Let people combine several tags from the keyboard. Use the shared Heddly picker for system tags when available. Respect the draft suggestions setting and send an excerpt only when the user opens system tagging. Heddly controls its provider and any separate consent to send excerpts to a server. Never apply a recommendation without confirmation.
 
 ## Desktop acceptance
 

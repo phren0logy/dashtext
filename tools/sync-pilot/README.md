@@ -4,14 +4,14 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 ## Shared dependency
 
-`../tailnet-sync` is a source snapshot (excluding upstream CI) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `c8f242b65af1d0bcd200540995bc095fa85f207c` (v0.1.0). Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Omatags keep separate namespaces, policy files, journals and merge rules.
+`../tailnet-sync` is a source snapshot (excluding upstream CI, with Heddly named in documentation examples) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `c8f242b65af1d0bcd200540995bc095fa85f207c` (v0.1.0). Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
 
 ## Who owns sync
 
 - Tailscale authenticates devices and encrypts traffic. The app name separates protocols. It cannot authenticate a program on a trusted device.
 - `tailnet-sync` owns discovery, same-owner eligibility, socket binding, peer verification, frame limits and policy storage. Use `discover`, `listen` and `Session`. Keep Tailscale commands off the UI thread.
 - Dashtext owns scheduling, retries, the draft protocol, SQLite commits, Automerge merges, recovery and status text. A discovered device is eligible. Only an acknowledged exchange counts as a sync. Bump the protocol name when the wire format changes.
-- Omatags owns its own sync and tag data. Each app has a separate policy file. Keep `sync.json` limited to the shared `Policy` schema and use `Policy::update` for every write.
+- Heddly owns its own sync and tag data. Each app has a separate policy file. Keep `sync.json` limited to the shared `Policy` schema and use `Policy::update` for every write.
 
 ## When an exchange counts
 
@@ -75,7 +75,7 @@ The standalone lockfile includes the local `dashtext-core` version. When bumping
 
 ## Design
 
-Use one Automerge 0.12 document per shared draft. Both peers start from the same creation change. The body is collaborative text. Native tag names are keys in a map. This test covers additions only. System tags remain in Omatags.
+Use one Automerge 0.12 document per shared draft. Both peers start from the same creation change. The body is collaborative text. Native tag names are keys in a map. This test covers additions only. System tags remain in Heddly.
 
 Each edit records its view of the draft's location in a fresh map. This gives even two consecutive Inbox edits distinct causal markers. If a Trash marker and a live edit are concurrent, both peers show **review** and block ordinary edits. The user can explicitly keep the draft in Trash or restore it. Both choices preserve the edited text. No purge runs here.
 
@@ -87,7 +87,7 @@ The library test creates a temporary Dashtext database through `dashtext-core::S
 
 Each peer edits its own copy offline. The pilot reads back the normalized tags, body and flag, exchanges Automerge changes, then writes the journal and merged result in one SQLite transaction using test-only SQL. Projection rejects a mismatched draft or a stale local version. Duplicate delivery of an already applied state skips writes, preserving revision history. Creation time and identity survive while edit timestamps and revision histories remain local.
 
-Omatags bindings remain local. A future opt-in reference between independently enrolled collections should contain the Dashtext collection UUID and draft UUID only. It needs no title, text or path.
+Heddly bindings remain local. A future opt-in reference between independently enrolled collections should contain the Dashtext collection UUID and draft UUID only. It needs no title, text or path.
 
 ## Evidence
 
@@ -101,7 +101,7 @@ All eight reconnect tests passed on December 13, 2026.
 | Verified library backup, two offline copies and duplicate retry | Both copies reopened with the same UUID, “☕ Café tomorrow”, three tags and the flag. Each retained its local edit and earlier revisions. The archive draft was unchanged. Source and backup files remained byte-identical. |
 | SQLite rejected a projection update | Neither the journal entry nor the projection changed. Retrying the same delivery succeeded. |
 
-The Omatags durable reconnect experiments informed the transaction boundary and replay scenarios. Those experiments covered tag assignments and references. These tests exercise draft text and do not simulate power loss, torn writes or hostile peers.
+The Heddly durable reconnect experiments informed the transaction boundary and replay scenarios. Those experiments covered tag assignments and references. These tests exercise draft text and do not simulate power loss, torn writes or hostile peers.
 
 A writer exiting before commit left no partial journal, history or draft after reopening. Failure on the last tag rolled back local and remote changes. A delayed dependency survived restart, and an external edit blocked stale projection.
 

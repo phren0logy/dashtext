@@ -53,6 +53,11 @@ package-arch:
     cp resources/arch/PKGBUILD target/arch/
     cd target/arch && makepkg --force --clean
 
+# Verify local agent access in a disposable account and library.
+[positional-arguments]
+test-agent binary="target/release-fast/dashtext":
+    python3 tools/test-agent.py "$1"
+
 # Test an existing Linux build under a disposable headless Sway compositor.
 [positional-arguments]
 test-wayland binary="target/release-fast/dashtext":

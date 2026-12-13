@@ -289,7 +289,7 @@ impl DraftsWindow {
                     Button::new("system-tags")
                         .small()
                         .ghost()
-                        .label(tr("Edit in Omatags…"))
+                        .label(tr("Edit in Heddly…"))
                         .on_click(move |_, w, c| super::system_tags::open(id, w, c)),
                 )
                 .footer(buttons(picker.label(cx)))

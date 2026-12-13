@@ -22,13 +22,13 @@ use gpui_kit::component::v_flex;
 use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
 
-use super::omatags;
+use super::heddly;
 use crate::i18n::tr;
 
 #[derive(Default)]
 struct State {
     selected: Option<usize>,
-    choices: Option<omatags::Choices>,
+    choices: Option<heddly::Choices>,
     lookup: Option<Task<()>>,
 }
 
@@ -43,7 +43,7 @@ impl DialogSuggestions {
     pub fn new(
         input: &Entity<InputState>,
         local: Option<Vec<String>>,
-        initial: Option<omatags::Choices>,
+        initial: Option<heddly::Choices>,
         w: &mut Window,
         c: &mut App,
     ) -> Self {
@@ -71,13 +71,13 @@ impl DialogSuggestions {
             state.choices = None;
             let weak = std::rc::Weak::clone(&weak);
             state.lookup = Some(w.spawn(c, async move |cx| {
-                cx.background_executor().timer(omatags::DELAY).await;
+                cx.background_executor().timer(heddly::DELAY).await;
                 let result = cx
                     .background_spawn(async move {
                         if is_local {
                             super::local_choices(query.trim_start_matches('#'))
                         } else {
-                            omatags::suggest(&query)
+                            heddly::suggest(&query)
                         }
                     })
                     .await;

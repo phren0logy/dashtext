@@ -1,6 +1,8 @@
 //! Keep batch operations atomic, even if another process is capturing.
 use std::collections::HashSet;
 
+use rusqlite::params;
+
 use super::Draft;
 use super::DraftId;
 use super::Folder;
@@ -211,6 +213,67 @@ impl Store {
         self.existing_draft(id)
     }
 
+    /// Check the caller's snapshot under the writer lock. A stale replacement
+    /// must leave the draft untouched so the caller can review the new text.
+    pub fn replace_content_if_hash(
+        &self,
+        id: DraftId,
+        expected_hash: &str,
+        text: &str,
+    ) -> Result<Draft> {
+        if text.trim().is_empty() {
+            return Err(StoreError::InvalidOperation("Enter nonempty text."));
+        }
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        if self.active(id)?.content_hash() != expected_hash {
+            return Err(StoreError::InvalidOperation(
+                "Draft content hash differs. Read the draft again before editing.",
+            ));
+        }
+        let saved = self.update_content(id, text)?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
+    /// Change only the named local tags, preserving unrelated concurrent edits.
+    /// Removing a parent never removes its descendants.
+    pub fn edit_tags(&self, id: DraftId, add: &[String], remove: &[String]) -> Result<Draft> {
+        let add = parse_tags(&add.join(","));
+        let remove = parse_tags(&remove.join(","));
+        if add.is_empty() && remove.is_empty() {
+            return Err(StoreError::InvalidOperation("Enter at least one tag."));
+        }
+        if add.iter().any(|tag| remove.binary_search(tag).is_ok()) {
+            return Err(StoreError::InvalidOperation(
+                "Cannot add and remove the same tag.",
+            ));
+        }
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        self.active(id)?;
+        let key = id.to_string();
+        for tag in remove {
+            tx.execute(
+                "DELETE FROM draft_tags WHERE draft_id=?1 AND tag=?2",
+                params![key, tag],
+            )?;
+        }
+        for tag in add {
+            tx.execute(
+                "INSERT INTO draft_tags(draft_id,tag) VALUES(?1,?2) ON CONFLICT(draft_id,tag) DO NOTHING",
+                params![key, tag],
+            )?;
+        }
+        let saved = self.existing_draft(id)?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
     /// An external append may race the debounce timer. Keep both versions.
     pub fn save_edit(&self, id: DraftId, base: &str, text: &str) -> Result<Draft> {
         let tx = self.conn.unchecked_transaction()?;
@@ -279,6 +342,85 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn guarded_edits_preserve_exact_text_and_reject_a_stale_writer() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("test.db");
+        let store = Store::open(&path).expect("first writer");
+        let other = Store::open(&path).expect("second writer");
+        let first = store
+            .create_draft("first\n雪  \n", Folder::Archive, true)
+            .expect("draft");
+        let id = first.id();
+        let hash = first.content_hash();
+        assert_eq!(
+            hash,
+            "d8c01b9fb9de46a5dc81e9559d474e9b09972837cb60a5ef220757d6eed90ccd"
+        );
+        assert!(store.replace_content_if_hash(id, &hash, "\n ").is_err());
+        other.set_tags(id, "dev").expect("separate tag edit");
+        let saved = store
+            .replace_content_if_hash(id, &hash, "second\n  ")
+            .expect("replace");
+        assert_eq!(saved.tags(), ["dev"]);
+        assert_eq!(saved.content(), "second\n  ");
+        assert!(saved.is_flagged());
+        assert_eq!(saved.folder(), Folder::Archive);
+        assert_eq!(
+            other
+                .replace_content_if_hash(id, &saved.content_hash(), saved.content())
+                .expect("unchanged"),
+            saved
+        );
+        assert!(other.replace_content_if_hash(id, &hash, "stale").is_err());
+        assert_eq!(store.existing_draft(id).expect("read"), saved);
+        let history = store.history(id).expect("history");
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].2, first.content());
+        assert_eq!(store.inbox_count().expect("no duplicate"), 0);
+    }
+
+    #[test]
+    fn tag_deltas_are_exact_normalized_and_atomic() {
+        let s = Store::open_in_memory().expect("store");
+        let draft = s
+            .create_tagged("Note", Folder::Inbox, false, "work,work/x")
+            .expect("draft");
+        let id = draft.id();
+        let add = ["#Work / Y".to_string(), "work/y".to_string()];
+        let remove = ["WORK".to_string()];
+        assert!(s.edit_tags(id, &[" / ".to_string()], &[]).is_err());
+        assert!(s.edit_tags(id, &add, &["work/Y".to_string()]).is_err());
+        s.conn.execute_batch(
+            "CREATE TRIGGER deny BEFORE INSERT ON draft_tags BEGIN SELECT RAISE(ABORT, 'write denied'); END;",
+        ).expect("reject insertion");
+        assert!(s.edit_tags(id, &add, &remove).is_err());
+        assert_eq!(s.existing_draft(id).expect("removal rolled back"), draft);
+        s.conn
+            .execute_batch("DROP TRIGGER deny")
+            .expect("allow edits");
+        let saved = s.edit_tags(id, &add, &remove).expect("retry");
+        assert_eq!(saved.tags(), ["work/x", "work/y"]);
+        assert_eq!(saved.modified_at(), draft.modified_at());
+        assert_eq!(s.edit_tags(id, &add, &remove).expect("repeat"), saved);
+        assert!(s.history(id).expect("history").is_empty());
+    }
+
+    #[test]
+    fn external_edits_never_resurrect_trashed_drafts() {
+        let s = Store::open_in_memory().expect("store");
+        let draft = s.create_draft("Note", Folder::Inbox, false).expect("draft");
+        let id = draft.id();
+        let trashed = s.move_to(id, Folder::Trash).expect("trash");
+        assert!(s.edit_tags(id, &["work".to_string()], &[]).is_err());
+        assert!(
+            s.replace_content_if_hash(id, &draft.content_hash(), "updated")
+                .is_err()
+        );
+        assert_eq!(s.existing_draft(id).expect("still in Trash"), trashed);
+    }
+
     #[test]
     fn undo_move_does_not_resurrect_a_draft_trashed_after_archiving() {
         let store = Store::open_in_memory().expect("store");

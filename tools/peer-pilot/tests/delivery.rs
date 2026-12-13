@@ -26,14 +26,14 @@ type Author = [u8; 32];
 #[derive(Clone, Copy, Eq, PartialEq, Hash)]
 enum App {
     Dashtext = 1,
-    Omatags = 2,
+    Heddly = 2,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash)]
 struct Collection(App, [u8; 16]);
 
 const DRAFTS: Collection = Collection(App::Dashtext, [1; 16]);
-const TAGS: Collection = Collection(App::Omatags, [1; 16]);
+const TAGS: Collection = Collection(App::Heddly, [1; 16]);
 const SECOND_LIBRARY: Collection = Collection(App::Dashtext, [2; 16]);
 
 #[derive(Clone, Copy)]

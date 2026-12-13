@@ -25,9 +25,9 @@ pub struct Preferences {
 #[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum DraftSuggestions {
     #[default]
-    // Keep the 0.8.1 settings format. Omatags controls provider selection.
+    // Keep the 0.8.1 settings format. Heddly controls provider selection.
     #[serde(rename = "Local")]
-    Omatags,
+    Heddly,
     Off,
 }
 
@@ -64,11 +64,11 @@ mod tests {
     fn draft_suggestions_preserve_existing_choices() {
         let mut prefs: Preferences =
             serde_json::from_str(r#"{"tag_source":0}"#).expect("older settings");
-        assert!(prefs.draft_suggestions == DraftSuggestions::Omatags);
+        assert!(prefs.draft_suggestions == DraftSuggestions::Heddly);
         let previous: Preferences =
             serde_json::from_str(r#"{"draft_suggestions":"Local","resident":true}"#)
                 .expect("0.8.1 preferences");
-        assert!(previous.resident && previous.draft_suggestions == DraftSuggestions::Omatags);
+        assert!(previous.resident && previous.draft_suggestions == DraftSuggestions::Heddly);
         prefs.draft_suggestions = DraftSuggestions::Off;
         let saved = serde_json::to_string(&prefs).expect("serialize");
         assert!(

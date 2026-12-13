@@ -12,7 +12,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 
-use crate::omatags;
+use crate::heddly;
 
 fn token(query: &str, cursor: usize) -> std::ops::Range<usize> {
     let (before, after) = query.split_at_checked(cursor).unwrap_or((query, ""));
@@ -51,15 +51,15 @@ pub fn complete(input: &Entity<InputState>, tag: &str, window: &mut Window, cx: 
     });
 }
 
-pub fn local_choices(query: &str) -> anyhow::Result<omatags::Choices> {
-    let mut result = omatags::suggest(query)?;
+pub fn local_choices(query: &str) -> anyhow::Result<heddly::Choices> {
+    let mut result = heddly::suggest(query)?;
     let mut seen = std::collections::HashSet::new();
     result.names = result
         .names
         .into_iter()
         .filter(|s| !s.contains(','))
         .flat_map(|s| dashtext_core::parse_tags(&s))
-        .filter(|s| seen.insert(omatags::key(s)))
+        .filter(|s| seen.insert(heddly::key(s)))
         .collect();
     Ok(result)
 }
@@ -68,11 +68,11 @@ fn merged<'a>(
     value: &str,
     cursor: usize,
     known: &'a [String],
-    system: Option<&'a omatags::Choices>,
+    system: Option<&'a heddly::Choices>,
 ) -> Vec<&'a String> {
     let mut local: Vec<_> = matches(value, cursor, known).collect();
     let Some(system) = system else { return local };
-    let prefix = omatags::key(
+    let prefix = heddly::key(
         value
             .get(token(value, cursor))
             .unwrap_or_default()
@@ -85,13 +85,13 @@ fn merged<'a>(
     let mut seen = dashtext_core::parse_tags(value)
         .iter()
         .chain(local.iter().copied())
-        .map(|s| omatags::key(s))
+        .map(|s| heddly::key(s))
         .collect::<std::collections::HashSet<_>>();
     let mut additional = system
         .names
         .iter()
         .filter(|name| {
-            let key = omatags::key(name);
+            let key = heddly::key(name);
             (!system.legacy || key.starts_with(&prefix)) && seen.insert(key)
         })
         .peekable();
@@ -106,7 +106,7 @@ fn merged<'a>(
 pub fn suggestions<'a>(
     input: &Entity<InputState>,
     known: &'a [String],
-    system: Option<&'a omatags::Choices>,
+    system: Option<&'a heddly::Choices>,
     cx: &App,
 ) -> Vec<&'a String> {
     let state = input.read(cx);
@@ -146,24 +146,24 @@ pub fn query(input: &Entity<InputState>, cx: &App) -> String {
 
 fn system_suggestions<'a>(
     input: &Entity<InputState>,
-    choices: &'a omatags::Choices,
+    choices: &'a heddly::Choices,
     cx: &App,
 ) -> Vec<&'a String> {
     let state = input.read(cx);
     let value = state.value();
-    let prefix = crate::omatags::key(value.get(token(&value, state.cursor())).unwrap_or_default());
+    let prefix = crate::heddly::key(value.get(token(&value, state.cursor())).unwrap_or_default());
     if !choices.legacy && choices.prefix != prefix {
         return vec![];
     }
     let active = value
         .split(',')
-        .map(crate::omatags::key)
+        .map(crate::heddly::key)
         .collect::<std::collections::HashSet<_>>();
     choices
         .names
         .iter()
         .filter(|name| {
-            let key = crate::omatags::key(name);
+            let key = crate::heddly::key(name);
             (!choices.legacy || key.starts_with(&prefix)) && !active.contains(&key)
         })
         .take(5)
@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn system_names_get_a_slot_without_duplicate_unicode_or_alias_filtering() {
         let local = ["work", "work/a", "work/b", "work/c", "work/d"].map(str::to_owned);
-        let mut system = super::omatags::Choices {
+        let mut system = super::heddly::Choices {
             legacy: false,
             prefix: "wo".to_owned(),
             names: vec!["WORK".into(), "STRASSE".into(), "Projects".into()],

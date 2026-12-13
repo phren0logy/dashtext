@@ -1,3 +1,7 @@
+mod notes;
+
+mod skill;
+
 use std::io::IsTerminal as _;
 use std::io::Read as _;
 
@@ -25,6 +29,11 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Print the bundled agent skill or install it for local use.
+    Skill {
+        #[command(subcommand)]
+        operation: Option<skill::Operation>,
+    },
     /// Listen for desktop-approved Quick Capture and Inbox shortcuts until stopped.
     #[cfg(target_os = "linux")]
     Shortcuts,
@@ -64,6 +73,8 @@ enum Command {
         #[arg(long, conflicts_with_all = ["json", "inbox_count", "panel"])]
         widget_state: bool,
     },
+    #[command(flatten)]
+    Notes(notes::Command),
     /// Open today's local daily note, creating it once.
     Daily,
     /// Resume the persistent scratchpad, creating a pinned draft on first use.
@@ -203,6 +214,10 @@ impl Cli {
                 crate::shortcuts::run(paths)?;
                 Ok(Invocation::Done)
             }
+            Command::Skill { operation } => {
+                skill::run(operation)?;
+                Ok(Invocation::Done)
+            }
             Command::Backup { file } => {
                 let report = Store::backup_library(&paths.library(), &file)?;
                 println!("Saved {report} to {}", file.display());
@@ -244,6 +259,7 @@ impl Cli {
                 crate::snapshots::run(paths, keep)?;
                 Ok(Invocation::Done)
             }
+            Command::Notes(command) => command.run(paths),
             Command::Scratchpad(options) => options.run(paths),
             Command::Daily => {
                 let draft = Store::open(&paths.library())?
@@ -455,31 +471,7 @@ fn list(paths: &Paths, json: bool, inbox_count: bool) -> anyhow::Result<Invocati
         },
     )?;
     rows.sort_by_key(|d| !pins.contains(&d.id()));
-    if json {
-        let output: Vec<_> = rows
-            .iter()
-            .map(|d| {
-                serde_json::json!({
-                    "id": d.id().to_string(),
-                    "title": d.title(),
-                    "folder": if d.folder() == Folder::Inbox { "inbox" } else { "archive" },
-                    "tags": d.tags(),
-                    "flagged": d.is_flagged(),
-                    "modified_at": d.modified_at().as_millis(),
-                    "pinned": pins.contains(&d.id())
-                })
-            })
-            .collect();
-        println!("{}", serde_json::to_string(&output)?);
-    } else {
-        for draft in rows {
-            println!(
-                "{}\t{}",
-                draft.id(),
-                draft.title().replace(char::is_control, " ")
-            );
-        }
-    }
+    notes::print_rows(&rows, &pins, json)?;
     Ok(Invocation::Done)
 }
 

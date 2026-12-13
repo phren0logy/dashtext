@@ -12,8 +12,8 @@ use gpui_kit::component::input::InputState;
 use super::tools::buttons;
 use super::tools::field;
 use super::*;
+use crate::heddly;
 use crate::i18n::tr;
-use crate::omatags;
 
 struct Editor {
     legacy: bool,
@@ -65,14 +65,14 @@ fn show(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
             .draft(id)
             .ok()
             .flatten()
-            .map(|draft| omatags::excerpt(draft.content()))
+            .map(|draft| heddly::excerpt(draft.content()))
             .unwrap_or_default()
     };
     let names = seed.clone().unwrap_or_default();
     launch(
         window,
         cx,
-        async move { omatags::summon(id, &text, &names).is_ok() },
+        async move { heddly::summon(id, &text, &names).is_ok() },
         move |w, c| {
             if Library::global(c)
                 .read(c)
@@ -111,7 +111,7 @@ pub(super) fn launch(
     }
     let token = Rc::new(id);
     openings.push(Rc::downgrade(&token));
-    // The Tags dialog can itself launch Omatags. Keep that dialog and its
+    // The Tags dialog can itself launch Heddly. Keep that dialog and its
     // unsaved local edits in place, but never cover a different modal.
     // Most launches are immediate. Give feedback only if the local model
     // or shell takes long enough for a second key press to be tempting.
@@ -178,9 +178,9 @@ fn watch_origin(window: &Window, cx: &mut App, changed: Rc<Cell<bool>>) -> Optio
 
 fn compatibility_editor(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
     let title = if seed.is_some() {
-        tr("Saved to Inbox · Omatags")
+        tr("Saved to Inbox · Heddly")
     } else {
-        "Omatags"
+        "Heddly"
     };
     let editor = Rc::new(RefCell::new(Editor {
         legacy: false,
@@ -210,7 +210,7 @@ fn compatibility_editor(id: DraftId, seed: Option<String>, window: &mut Window, 
     });
     window
         .spawn(cx, async move |cx| {
-            let result = cx.background_spawn(async move { omatags::load(id) }).await;
+            let result = cx.background_spawn(async move { heddly::load(id) }).await;
             _ = cx.update(|w, c| {
                 let Some(editor) = weak.upgrade() else { return };
                 let mut state = editor.borrow_mut();
@@ -239,7 +239,7 @@ fn compatibility_editor(id: DraftId, seed: Option<String>, window: &mut Window, 
                         tr("Separate system tags with commas. Dashtext tags stay unchanged.");
                 } else {
                     state.status =
-                        tr("Couldn’t load tags. Check that Omatags is installed and initialized.");
+                        tr("Couldn’t load tags. Check that Heddly is installed and initialized.");
                 }
                 w.refresh();
             });
@@ -260,7 +260,7 @@ fn save(id: DraftId, editor: &Rc<RefCell<Editor>>, window: &mut Window, cx: &mut
     {
         return false;
     }
-    let Some(request) = omatags::edit(state.legacy, id, original, &state.input.read(cx).value())
+    let Some(request) = heddly::edit(state.legacy, id, original, &state.input.read(cx).value())
     else {
         return true;
     };
@@ -271,7 +271,7 @@ fn save(id: DraftId, editor: &Rc<RefCell<Editor>>, window: &mut Window, cx: &mut
     window
         .spawn(cx, async move |cx| {
             let result = cx
-                .background_spawn(async move { omatags::apply(&request) })
+                .background_spawn(async move { heddly::apply(&request) })
                 .await;
             _ = cx.update(|w, c| {
                 let Some(editor) = weak.upgrade() else { return };

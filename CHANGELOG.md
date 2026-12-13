@@ -18,6 +18,9 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Search, read, edit and tag drafts from the CLI. Run `dashtext skill install` for a local agent guide.
+- Use `heddly` for system tags and suggestions.
+
 ## 0.9.1 — 2026-12-13
 
 - Press F1 to search shortcuts. Quick Capture, Scratchpad, Inbox processing and the action picker show relevant keys.
@@ -36,19 +39,19 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 - Keep a flagged draft open when an edit fails to save. Retry the shortcut after fixing the error.
 - Skip imported drafts with an all-zero ID during sync so other drafts can still transfer.
 - Navigate Markdown table cells with Tab and Shift+Tab.
-- Press G for local tags or O for Omatags while processing the Inbox.
+- Press G for local tags or O for Heddly while processing the Inbox.
 - Clarify which app controls sharing excerpts with a suggestion provider.
 
 ## 0.8.2 — 2026-12-13
 
-- Ignore repeated Omatags requests while the picker opens and keep late failures from interrupting a different draft.
+- Ignore repeated Heddly requests while the picker opens and keep late failures from interrupting a different draft.
 - Continue Markdown lists with Enter. Press Enter on an empty item to finish.
 - Find drafts with `is:untagged` or `is:tagged` and save the current search as a workspace.
 
 ## 0.8.1 — 2026-12-13
 
 - Complete existing tags with Tab in Quick Capture and the Tags dialog.
-- Open the shared Omatags picker for system tags. Local draft suggestions default to on when you open system tagging. Turn them off in Settings.
+- Open the shared Heddly picker for system tags. Local draft suggestions default to on when you open system tagging. Turn them off in Settings.
 
 ## 0.8.0 — 2026-12-13
 
@@ -60,7 +63,7 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 - Follow live Omarchy language and font size changes and Hyprland rounding. Add German, Spanish and French desktop labels.
 - Translate the Quickshell widget and replace periodic checks with event-driven updates.
 - Check Arch package contents, permissions and metadata before release.
-- Save a capture before confirming system tags. Browse related drafts, file paths and URLs through Omatags.
+- Save a capture before confirming system tags. Browse related drafts, file paths and URLs through Heddly.
 - Keep the current field or picker focused when Quick Capture is requested again.
 - Star actions and assign numbered shortcuts in the picker.
 - Search headings in the live draft outline and toggle numbered Markdown tasks.
@@ -69,7 +72,7 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 ## 0.7.1 pilot — 2026-12-13
 
 - Switch between Quick Capture text and tags with `Ctrl+Shift+T`. Use the arrows and Enter to complete a tag.
-- Suggest Omatags names during capture and edit a saved draft’s system tags separately.
+- Suggest Heddly names during capture and edit a saved draft’s system tags separately.
 - Toggle checkboxes, sort lines or remove duplicates in a selection or whole draft.
 - Give draft titles more room and show how many labels are hidden. Screen readers get the full list.
 - Reject backups with unreadable revision text before publishing or restoring them.

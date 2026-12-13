@@ -17,7 +17,7 @@ struct Controls {
     motion: Choice,
     resident: Choice,
     backups: Choice,
-    omatags: Choice,
+    heddly: Choice,
     suggestions: Choice,
     minutes: Entity<InputState>,
 }
@@ -79,13 +79,13 @@ impl Controls {
                 cx,
             ),
             suggestions: choice(
-                vec![tr("Share with Omatags"), tr("Off")],
+                vec![tr("Share with Heddly"), tr("Off")],
                 usize::from(p.draft_suggestions == crate::preferences::DraftSuggestions::Off),
                 window,
                 cx,
             ),
-            omatags: choice(
-                vec![tr("Dashtext only"), tr("Omatags suggestions")],
+            heddly: choice(
+                vec![tr("Dashtext only"), tr("Heddly suggestions")],
                 p.tag_source,
                 window,
                 cx,
@@ -117,11 +117,11 @@ impl Controls {
             reduce_motion: selected(&self.motion, cx) == 1,
             resident: selected(&self.resident, cx) == 1,
             draft_suggestions: if selected(&self.suggestions, cx) == 0 {
-                crate::preferences::DraftSuggestions::Omatags
+                crate::preferences::DraftSuggestions::Heddly
             } else {
                 crate::preferences::DraftSuggestions::Off
             },
-            tag_source: selected(&self.omatags, cx),
+            tag_source: selected(&self.heddly, cx),
             disable_backups: selected(&self.backups, cx) == 1,
             away_minutes,
         };
@@ -212,7 +212,7 @@ impl DraftsWindow {
                                 .child(div().w_20().child(Input::new(&controls.minutes))),
                         )
                         .child(pair(
-                            (tr("Capture tags"), &controls.omatags),
+                            (tr("Capture tags"), &controls.heddly),
                             (tr("Draft suggestions"), &controls.suggestions),
                         ))
                         .child(
@@ -220,7 +220,7 @@ impl DraftsWindow {
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(tr(
-                                    "Omatags controls whether a server may receive draft excerpts.",
+                                    "Heddly controls whether a server may receive draft excerpts.",
                                 )),
                         )
                         .child(
