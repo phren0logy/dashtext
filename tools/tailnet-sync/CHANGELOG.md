@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.4 — 2026-12-13
+
+No API or eligibility changes.
+
+- macOS: listening and connecting sockets are bound to the interface that
+  owns the Tailscale address (`IP_BOUND_IF`), as Linux already was. Traffic
+  can no longer use a LAN or VPN route that overlaps 100.64.0.0/10.
+- The interface-binding test now needs only 127.0.0.1, so it also runs on
+  a stock Mac. Tested on a Mac (the Tailscale address on one utun device):
+  build, clippy, tests, and real exchanges with a Linux peer in both
+  directions.
+
 ## 0.1.3 — 2026-12-13
 
 No API or eligibility changes.

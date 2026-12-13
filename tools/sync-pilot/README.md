@@ -4,7 +4,7 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 ## Shared dependency
 
-`../tailnet-sync` is a source snapshot (excluding upstream scripts) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `942519abf6bbe342c35d78b00bb6aad9d62188bc` (v0.1.3). Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
+`../tailnet-sync` is a source snapshot (excluding upstream scripts) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `3791524f01cb0719f942c2a6fd530507b1f50aba` (v0.1.4). Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
 
 ## Who owns sync
 
@@ -46,7 +46,9 @@ DASHTEXT_TEST_SYNC_SIDE=left DASHTEXT_TEST_SYNC_PEER=PEER_ID \
 
 ### Desktop results, December 13, 2026
 
-With tailnet-sync v0.1.2 and again with v0.1.3, Strix and the XPS exchanged 1,026 synthetic drafts and both test tags over Tailscale. Each device started with 513 drafts. After restarting, independent edits merged and a draft purged while the other device edited it returned as one tagged Inbox copy under a new ID. Both libraries passed SQLite integrity checks. Discovery was restricted to those two machines.
+With v0.1.4, the MacBook Pro and Strix each received the other device’s test draft and recorded a sync receipt. The Mac listened on its Tailscale interface.
+
+With tailnet-sync v0.1.2, v0.1.3 and v0.1.4, Strix and the XPS exchanged 1,026 synthetic drafts and both test tags over Tailscale. Each device started with 513 drafts. After restarting, independent edits merged and a draft purged while the other device edited it returned as one tagged Inbox copy under a new ID. Both libraries passed SQLite integrity checks. Discovery was restricted to those two machines.
 
 Additional tests use separate SQLite libraries with the production worker. They cover offline edits, a failed commit, restart, repeated delivery, deletion relayed by a third peer and interruption between saving a recovery copy and updating the original. A three-peer test exercises 4,096 changes across a checkpoint and restart. In another three-peer test, one peer restarts after committing 256 drafts from a 512-draft batch. The retry skips those drafts. All three libraries agree on 128 offline edits, 513 additions, a relayed tag and one recovery copy. Replaying the exchange sends no documents. A separate test cuts a transfer at every frame boundary, retries it and checks that replay sends no documents. The wake test advances the wall clock while the monotonic clock stays fixed. These tests simulate delivery and suspend without network sockets or putting the host to sleep.
 
