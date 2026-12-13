@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/dashtext"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.7.1"
 authors = ["Josh Thomas <josh@joshthomas.dev>"]
 edition = "2024"
 license = "Apache-2.0"

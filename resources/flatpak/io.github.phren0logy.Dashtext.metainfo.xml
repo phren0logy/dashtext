@@ -28,6 +28,9 @@
   <content_rating type="oars-1.1"/>
   <supports><control>keyboard</control><control>pointing</control></supports>
   <releases>
+    <release version="0.7.1" type="development" date="2026-12-13">
+      <description><p>Complete tags with the keyboard, edit Omatags assignments and check revision text during backup verification.</p></description>
+    </release>
     <release version="0.7.0" type="development" date="2026-12-12">
       <description><p>Request desktop shortcuts and reuse actions across drafts.</p></description>
     </release>

@@ -18,6 +18,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.7.1 pilot — 2026-12-13
+
 - Switch between Quick Capture text and tags with `Ctrl+Shift+T`. Use the arrows and Enter to complete a tag.
 - Suggest Omatags names during capture and edit a saved draft’s system tags separately.
 - Toggle checkboxes, sort lines or remove duplicates in a selection or whole draft.

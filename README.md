@@ -15,7 +15,7 @@ The native build shares the original Dashtext library location, application ID, 
 It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Component](https://github.com/longbridge/gpui-component). Linux is the first-class target; macOS and Windows should work but are not yet tested.
 
 > [!IMPORTANT]
-> This guide covers 0.7 in development. The [published Arch beta](https://github.com/phren0logy/dashtext/releases/tag/v0.6.0) is 0.6. **[Back up your library](#back-up-and-recover-a-library) before trying 0.7.** Opening it upgrades the database to speed up Recent. To return to 0.6, restore your pre-upgrade backup. The old Tauri 0.3 database cannot be imported directly.
+> This guide covers the 0.7.1 pilot. The [published Arch beta](https://github.com/phren0logy/dashtext/releases/tag/v0.6.0) is 0.6. **[Back up your library](#back-up-and-recover-a-library) before trying 0.7.1.** Upgrading from 0.7.0 keeps the same database schema. Opening a 0.6 library upgrades it to speed up Recent. To return to 0.6, restore your pre-upgrade backup. The old Tauri 0.3 database cannot be imported directly.
 
 ## Features
 
@@ -267,7 +267,7 @@ To build locally on Omarchy or x86-64 Arch Linux, run these commands from this c
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-omarchy-0.7.0-1-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.7.1-1-x86_64.pkg.tar.zst
 ```
 
 If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.
