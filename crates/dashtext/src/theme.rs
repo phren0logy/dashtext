@@ -4,6 +4,13 @@ use gpui_kit::App;
 use gpui_kit::Window;
 use gpui_kit::component::Theme;
 
+pub fn sans(cx: &App) -> gpui_kit::SharedString {
+    #[cfg(target_os = "linux")]
+    if let Some(defaults) = cx.try_global::<omarchy::SystemThemes>() {
+        return defaults.ui.clone();
+    }
+    Theme::global(cx).font_family.clone()
+}
 pub fn sync_motion(cx: &mut App) {
     let reduced = crate::preferences::Preferences::current(cx).reduce_motion;
     #[cfg(target_os = "linux")]
@@ -70,6 +77,7 @@ mod omarchy {
     pub(super) struct SystemThemes {
         light: Rc<ThemeConfig>,
         dark: Rc<ThemeConfig>,
+        pub(super) ui: SharedString,
         mono: SharedString,
         metrics: desktop::Metrics,
         font_lookup: Task<()>,
@@ -223,9 +231,13 @@ mod omarchy {
             let Some(names) = names.await else { return };
             cx.update(|cx| {
                 if let Some(font) = monospace(&names, cx)
-                    && Theme::global(cx).mono_font_family != font
+                    && (Theme::global(cx).mono_font_family != font
+                        || Theme::global(cx).font_family != font)
                 {
-                    Theme::update(cx, |theme| theme.mono_font_family = font);
+                    Theme::update(cx, |theme| {
+                        theme.font_family = font.clone();
+                        theme.mono_font_family = font;
+                    });
                 }
             });
         });
@@ -250,6 +262,7 @@ mod omarchy {
                         cx.set_global(SystemThemes {
                             light: Rc::clone(&theme.light_theme),
                             dark: Rc::clone(&theme.dark_theme),
+                            ui: theme.font_family.clone(),
                             mono: theme.mono_font_family.clone(),
                             metrics: desktop::Metrics::capture(theme),
                             font_lookup: Task::ready(()),
@@ -273,6 +286,7 @@ mod omarchy {
                     let theme = Theme::global_mut(cx);
                     theme.light_theme = defaults.light;
                     theme.dark_theme = defaults.dark;
+                    theme.font_family = defaults.ui;
                     theme.mono_font_family = defaults.mono;
                     defaults.metrics.restore(theme);
                     super::apply_preference(None, cx);

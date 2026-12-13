@@ -24,5 +24,6 @@
   "dropFailed": "Kunne ikke lagre teksten som ble sluppet",
   "saved.inbox": "Lagret i innboksen",
   "saved.daily": "Lagt til i dagens notat",
-  "saved.draft": "Lagt til i utkastet"
+  "saved.draft": "Lagt til i utkastet",
+  "guide": "↑↓ Naviger   ↵ Åpne   Esc Lukk"
 }

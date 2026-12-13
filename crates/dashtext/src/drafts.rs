@@ -2,11 +2,14 @@
 
 #[cfg(unix)]
 mod actions;
+#[cfg(unix)]
+pub(crate) use actions::action_keys;
 mod clients;
 mod editor;
 mod list;
 mod navigation;
 mod processing;
+pub(crate) use processing::processing_keys;
 mod recovery;
 mod related;
 pub(crate) mod scratchpad;
@@ -1090,7 +1093,7 @@ impl DraftsWindow {
             )
     }
 
-    fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_status_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editor = self.editor.read(cx);
         let stats = editor.stats();
         let words = crate::i18n::count_label(stats.words(), "%1 word", "%1 words");
@@ -1104,11 +1107,12 @@ impl DraftsWindow {
         let error = editor.error().map(ToOwned::to_owned);
 
         h_flex()
-            .h_8()
+            .min_h_8()
+            .flex_wrap()
             .bg(cx.theme().status_bar)
             .flex_none()
             .px_4()
-            .gap_4()
+            .gap_2()
             .border_t_1()
             .border_color(cx.theme().border)
             .text_xs()
@@ -1125,9 +1129,40 @@ impl DraftsWindow {
                             }),
                     ),
                 None => this
-                    .child(format!("{words} · {characters}"))
-                    .child(div().flex_1())
-                    .children(modified),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(format!("{words} · {characters}")),
+                    )
+                    .when(!Self::compact(window), |row| {
+                        if self.editor.focus_handle(cx).contains_focused(window, cx) {
+                            row.children(crate::guide::action(
+                                tr("Focus list"),
+                                &commands::FocusList,
+                                commands::EDITOR_CONTEXT,
+                                window,
+                                cx,
+                            ))
+                        } else {
+                            row.children(crate::guide::action(
+                                tr("Quick Open"),
+                                &commands::QuickOpen,
+                                DRAFTS_CONTEXT,
+                                window,
+                                cx,
+                            ))
+                        }
+                    })
+                    .children(modified.map(|text| div().min_w_0().truncate().child(text)))
+                    .children(crate::guide::action(
+                        tr("Keyboard shortcuts"),
+                        &commands::KeyboardShortcuts,
+                        DRAFTS_CONTEXT,
+                        window,
+                        cx,
+                    )),
             })
     }
 }
@@ -1170,7 +1205,7 @@ impl DraftsWindow {
                     .cached(StyleRefinement::default().flex_1().min_h_0()),
             )
             .when(!focus || self.editor.read(cx).error().is_some(), |pane| {
-                pane.child(self.render_status_bar(cx))
+                pane.child(self.render_status_bar(window, cx))
             });
         if single {
             return panes.child(editor);
@@ -1192,7 +1227,12 @@ impl DraftsWindow {
     }
 
     fn command_root(&self, cx: &mut Context<Self>) -> Div {
-        let root = Self::navigation_actions(v_flex().key_context(DRAFTS_CONTEXT), cx);
+        let root = Self::navigation_actions(
+            v_flex()
+                .key_context(DRAFTS_CONTEXT)
+                .on_action(crate::guide::open),
+            cx,
+        );
         #[cfg(unix)]
         let root = root
             .on_action(cx.listener(|this, _: &commands::RunAction, window, cx| {

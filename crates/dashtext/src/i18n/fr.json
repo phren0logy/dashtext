@@ -383,5 +383,18 @@
   "Sync interrupted. Retrying…": "Synchronisation interrompue. Nouvel essai…",
   "Sync paused. Check Tailscale.": "Synchronisation suspendue. Vérifiez Tailscale.",
   "Sync paused. Tailnet changed.": "Synchronisation suspendue. Le réseau Tailscale a changé.",
-  "Waiting for devices…": "En attente d’appareils…"
+  "Waiting for devices…": "En attente d’appareils…",
+  "Navigate": "Naviguer",
+  "Keyboard shortcuts": "Raccourcis clavier",
+  "Search commands or keys…": "Rechercher une commande ou une touche…",
+  "Append": "Ajouter à la fin",
+  "Assign": "Attribuer",
+  "Clear": "Effacer",
+  "Exit": "Quitter",
+  "Favorite": "Favori",
+  "Focus list": "Aller à la liste",
+  "No matching shortcuts": "Aucun raccourci correspondant",
+  "Prepend": "Ajouter au début",
+  "Preview": "Aperçu",
+  "Quick Open": "Ouverture rapide"
 }

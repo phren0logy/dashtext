@@ -24,5 +24,6 @@
   "dropFailed": "Lohistatud teksti salvestamine nurjus",
   "saved.inbox": "Salvestatud sisendkausta",
   "saved.daily": "Lisatud tänasele märkmele",
-  "saved.draft": "Lisatud mustandile"
+  "saved.draft": "Lisatud mustandile",
+  "guide": "↑↓ Liigu   ↵ Ava   Esc Sulge"
 }

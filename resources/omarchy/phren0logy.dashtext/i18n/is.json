@@ -24,5 +24,6 @@
   "dropFailed": "Ekki tókst að vista textann",
   "saved.inbox": "Vistað í innhólfi",
   "saved.daily": "Bætt við minnispunkt dagsins",
-  "saved.draft": "Bætt við drög"
+  "saved.draft": "Bætt við drög",
+  "guide": "↑↓ Fletta   ↵ Opna   Esc Loka"
 }

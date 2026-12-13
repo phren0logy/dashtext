@@ -78,3 +78,12 @@ test("drops preserve literal text and only copy bounded web URL lists", () => {
     assert.equal(panel.droppedText("title", bad), null);
   }
 });
+
+test("the popup shows only valid configured keys on supported actions", () => {
+  assert.deepEqual({...panel.shortcuts(JSON.stringify({
+    capture: "SUPER + CTRL + F12", search: "ALT + SHIFT + S", scratchpad: "", inbox: "SUPER + I",
+  }))}, {capture: "Super+Ctrl+F12", search: "Alt+Shift+S"});
+  for (const bad of ["", "null", '{"capture":"<b>Q</b>"}', '{"search":123}']) {
+    assert.deepEqual({...panel.shortcuts(bad)}, {});
+  }
+});

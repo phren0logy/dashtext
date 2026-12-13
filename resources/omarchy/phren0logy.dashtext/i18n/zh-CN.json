@@ -24,5 +24,6 @@
   "dropFailed": "无法保存拖放的文本",
   "saved.inbox": "已保存到收件箱",
   "saved.daily": "已添加到今日笔记",
-  "saved.draft": "已添加到草稿"
+  "saved.draft": "已添加到草稿",
+  "guide": "↑↓ 移动   ↵ 打开   Esc 关闭"
 }

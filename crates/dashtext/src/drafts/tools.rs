@@ -51,13 +51,13 @@ pub(super) fn buttons(label: &'static str) -> DialogFooter {
     DialogFooter::new()
         .child(
             Button::new("cancel")
-                .label(tr("Cancel"))
+                .label(format!("{}  Esc", tr("Cancel")))
                 .on_click(|_, window, cx| window.close_dialog(cx)),
         )
         .child(
             Button::new("ok")
                 .primary()
-                .label(label)
+                .label(format!("{label}  ↵"))
                 .on_click(|_, window, cx| {
                     window.dispatch_action(Confirm { secondary: false }.boxed_clone(), cx);
                 }),

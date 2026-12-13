@@ -77,12 +77,10 @@ pub struct CaptureWindow {
 }
 
 impl CaptureWindow {
-    fn tag_hint() -> &'static str {
-        if cfg!(target_os = "macos") {
-            tr("Tags · ⇧⌘T")
-        } else {
-            tr("Tags · Ctrl+Shift+T")
-        }
+    fn tag_hint(window: &Window) -> String {
+        let label = tr("Tags");
+        crate::guide::binding(&commands::EditTags, CAPTURE_CONTEXT, window)
+            .map_or_else(|| label.to_owned(), |key| format!("{label} · {key}"))
     }
 
     fn language_changed(&mut self, w: &mut Window, c: &mut Context<Self>) {
@@ -90,7 +88,7 @@ impl CaptureWindow {
             input.set_placeholder(tr("Capture a thought…"), w, c);
         });
         self.tags
-            .update(c, |input, c| input.set_placeholder(Self::tag_hint(), w, c));
+            .update(c, |input, c| input.set_placeholder(Self::tag_hint(w), w, c));
         c.notify();
     }
 
@@ -114,7 +112,7 @@ impl CaptureWindow {
         let tags = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(saved_tags)
-                .placeholder(Self::tag_hint())
+                .placeholder(Self::tag_hint(window))
         });
         let subscriptions = vec![
             cx.observe_global_in::<crate::i18n::Language>(window, Self::language_changed),
@@ -346,10 +344,52 @@ impl CaptureWindow {
         false
     }
 
-    fn header(&self, cx: &gpui_kit::App) -> impl IntoElement {
+    fn save_hints(window: &Window, cx: &gpui_kit::App) -> impl IntoElement {
+        h_flex()
+            .flex_none()
+            .flex_wrap()
+            .px_3()
+            .py_1()
+            .gap_2()
+            .children(crate::guide::action(
+                tr("Append"),
+                &commands::AppendCapture,
+                CAPTURE_CONTEXT,
+                window,
+                cx,
+            ))
+            .children(crate::guide::action(
+                tr("Prepend"),
+                &commands::PrependCapture,
+                CAPTURE_CONTEXT,
+                window,
+                cx,
+            ))
+            .children(crate::guide::action(
+                tr("Today’s Note"),
+                &commands::CaptureToday,
+                CAPTURE_CONTEXT,
+                window,
+                cx,
+            ))
+            .when(
+                crate::preferences::Preferences::current(cx).tag_source == 1,
+                |row| {
+                    row.children(crate::guide::action(
+                        "Omatags",
+                        &commands::CaptureWithTags,
+                        CAPTURE_CONTEXT,
+                        window,
+                        cx,
+                    ))
+                },
+            )
+    }
+    fn header(&self, window: &Window, cx: &gpui_kit::App) -> impl IntoElement {
         let theme = cx.theme();
         h_flex()
-            .h_10()
+            .min_h_10()
+            .flex_wrap()
             .flex_none()
             .px_3()
             .gap_2()
@@ -373,21 +413,26 @@ impl CaptureWindow {
                         window.start_window_move();
                     }),
             )
-            .map(|row| {
-                if let Some(button) = self.suggestion_button(cx) {
-                    row.child(button)
-                } else {
-                    row.child(div().text_xs().text_color(theme.muted_foreground).child(
-                        if cfg!(target_os = "macos") {
-                            tr("⌘↵ to save")
-                        } else {
-                            tr("Ctrl+Enter to save")
-                        },
-                    ))
-                }
-            })
+            .children(self.suggestion_button(cx))
+            .children(crate::guide::action(
+                tr("Keyboard shortcuts"),
+                &commands::KeyboardShortcuts,
+                CAPTURE_CONTEXT,
+                window,
+                cx,
+            ))
+            .children(
+                crate::guide::binding(&commands::DismissCapture, CAPTURE_CONTEXT, window)
+                    .map(|k| crate::guide::cap(k, cx)),
+            )
             .child(
                 Button::new("capture-cancel")
+                    .accessibility_label(crate::guide::label(
+                        tr("Close and keep the text for later"),
+                        &commands::DismissCapture,
+                        CAPTURE_CONTEXT,
+                        window,
+                    ))
                     .ghost()
                     .small()
                     .icon(gpui_kit::component::IconName::Close)
@@ -398,11 +443,17 @@ impl CaptureWindow {
             )
     }
 
-    fn target_buttons(empty: bool) -> impl IntoElement {
+    fn target_buttons(empty: bool, window: &Window) -> impl IntoElement {
         h_flex()
             .gap_1()
             .child(
                 Button::new("capture-daily")
+                    .accessibility_label(crate::guide::label(
+                        tr("Append to Today’s Note"),
+                        &commands::CaptureToday,
+                        CAPTURE_CONTEXT,
+                        window,
+                    ))
                     .ghost()
                     .small()
                     .icon(IconName::CalendarDays)
@@ -416,6 +467,12 @@ impl CaptureWindow {
             )
             .child(
                 Button::new("capture-append")
+                    .accessibility_label(crate::guide::label(
+                        tr("Append to draft"),
+                        &commands::AppendCapture,
+                        CAPTURE_CONTEXT,
+                        window,
+                    ))
                     .ghost()
                     .small()
                     .icon(IconName::ArrowDownToLine)
@@ -431,6 +488,12 @@ impl CaptureWindow {
             )
             .child(
                 Button::new("capture-prepend")
+                    .accessibility_label(crate::guide::label(
+                        tr("Prepend to draft"),
+                        &commands::PrependCapture,
+                        CAPTURE_CONTEXT,
+                        window,
+                    ))
                     .ghost()
                     .small()
                     .icon(IconName::ArrowUpToLine)
@@ -446,10 +509,36 @@ impl CaptureWindow {
             )
     }
 
-    fn footer(&self, empty: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn save_button(empty: bool, window: &Window) -> Button {
+        let label = if window.viewport_size().width < window.rem_size() * 32. {
+            tr("Save")
+        } else {
+            tr("Save to Inbox")
+        };
+        Button::new("capture-save")
+            .primary()
+            .small()
+            .label(if empty {
+                label.to_owned()
+            } else {
+                crate::guide::label(label, &commands::SaveCapture, CAPTURE_CONTEXT, window)
+            })
+            .disabled(empty)
+            .tooltip_with_action(
+                tr("Save to Inbox"),
+                &commands::SaveCapture,
+                Some(CAPTURE_CONTEXT),
+            )
+            .on_click(|_, window, cx| {
+                window.dispatch_action(commands::SaveCapture.boxed_clone(), cx);
+            })
+    }
+
+    fn footer(&self, empty: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let flagged = self.flagged;
         h_flex()
             .flex_none()
+            .flex_wrap()
             .px_3()
             .py_2()
             .gap_2()
@@ -475,7 +564,7 @@ impl CaptureWindow {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(gpui_kit::rems(7.))
                     .capture_action(cx.listener(
                         |this, _: &gpui_kit::component::input::IndentInline, w, c| {
                             let (names, index) = this.tag_suggestions(c);
@@ -493,14 +582,24 @@ impl CaptureWindow {
                     .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
                         this.move_tag_selection(true, cx);
                     }))
-                    .child(Input::new(&self.tags).small().aria_label(tr("Tags"))),
+                    .child(
+                        Input::new(&self.tags)
+                            .small()
+                            .aria_label(Self::tag_hint(window)),
+                    ),
             )
-            .child(Self::target_buttons(empty))
+            .child(Self::target_buttons(empty, window))
             .when(
                 crate::preferences::Preferences::current(cx).tag_source == 1,
                 |row| {
                     row.child(
                         Button::new("capture-omatags")
+                            .accessibility_label(crate::guide::label(
+                                tr("Save to Inbox and edit Omatags"),
+                                &commands::CaptureWithTags,
+                                CAPTURE_CONTEXT,
+                                window,
+                            ))
                             .ghost()
                             .small()
                             .icon(IconName::Tags)
@@ -516,21 +615,7 @@ impl CaptureWindow {
                     )
                 },
             )
-            .child(
-                Button::new("capture-save")
-                    .primary()
-                    .small()
-                    .label(tr("Save to Inbox"))
-                    .disabled(empty)
-                    .tooltip_with_action(
-                        tr("Save to Inbox"),
-                        &commands::SaveCapture,
-                        Some(CAPTURE_CONTEXT),
-                    )
-                    .on_click(|_, window, cx| {
-                        window.dispatch_action(commands::SaveCapture.boxed_clone(), cx);
-                    }),
-            )
+            .child(Self::save_button(empty, window))
     }
 
     fn toggle_flag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -572,7 +657,7 @@ impl Focusable for CaptureWindow {
 }
 
 impl Render for CaptureWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let empty = self.text(cx).trim().is_empty();
         let (suggestions, selected) = self.tag_suggestions(cx);
         let tags =
@@ -580,6 +665,7 @@ impl Render for CaptureWindow {
 
         v_flex()
             .key_context(CAPTURE_CONTEXT)
+            .on_action(crate::guide::open)
             .on_drop(drop_files::receive)
             .on_action(
                 cx.listener(|this, _: &commands::CaptureSuggestion, window, cx| {
@@ -622,7 +708,7 @@ impl Render for CaptureWindow {
             .on_action(cx.listener(|this, _: &commands::ToggleFlag, window, cx| {
                 this.toggle_flag(window, cx);
             }))
-            .child(self.header(cx))
+            .child(self.header(window, cx))
             .child(
                 div().flex_1().min_h_0().child(
                     Textarea::new(&self.input)
@@ -647,7 +733,8 @@ impl Render for CaptureWindow {
                         .children(tags),
                 )
             })
-            .child(self.footer(empty, cx))
+            .when(!empty, |pane| pane.child(Self::save_hints(window, cx)))
+            .child(self.footer(empty, window, cx))
     }
 }
 
@@ -779,6 +866,31 @@ mod tests {
             cx.update(|cx| reopened.read(cx).tags.read(cx).value().to_string()),
             "café, work/calls, "
         );
+    }
+
+    #[gpui_kit::test]
+    fn shortcut_search_preserves_multiline_input(cx: &mut TestAppContext) {
+        use gpui_kit::component::WindowExt as _;
+        let _library = test_support::init(cx, &[]);
+        let (window, _) = open_capture(cx);
+        for key in ["start", "f1", "search", "escape", "finish"] {
+            cx.update_window(window.into(), |_, w, c| match key {
+                "start" => w.input("First", c),
+                "search" => {
+                    assert!(w.has_active_dialog(c));
+                    w.input("append", c);
+                }
+                "finish" => {
+                    assert!(!w.has_active_dialog(c));
+                    w.input(" line", c);
+                    w.press("secondary-enter", c);
+                }
+                _ => w.press(key, c),
+            })
+            .expect("keyboard guide");
+            cx.run_until_parked();
+        }
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["First line"]);
     }
 
     #[gpui_kit::test]

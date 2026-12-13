@@ -12,6 +12,7 @@ mod capture;
 mod cli;
 mod commands;
 mod drafts;
+mod guide;
 mod i18n;
 mod instance;
 mod library;

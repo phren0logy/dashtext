@@ -24,5 +24,6 @@
   "dropFailed": "Nu s-a putut salva textul tras",
   "saved.inbox": "Salvat în căsuța de intrare",
   "saved.daily": "Adăugat la nota de azi",
-  "saved.draft": "Adăugat la ciornă"
+  "saved.draft": "Adăugat la ciornă",
+  "guide": "↑↓ Navigare   ↵ Deschide   Esc Închide"
 }

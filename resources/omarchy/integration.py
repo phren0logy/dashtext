@@ -158,6 +158,9 @@ def configure_keys(state, scratchpad, animation, edits):
 def shortcuts(args):
     state = json.loads(read(STATE) or "{}")
     if args.set is None:
+        if args.installed and (not state or not MODULE.is_file()):
+            print("{}")
+            return
         keys = bindings(state)
         print(json.dumps({name: "" if key in state.get("skipped", []) else key
                           for name, key in keys.items()}))
@@ -602,6 +605,7 @@ def main():
     install.add_argument("--scratchpad-animation", action=argparse.BooleanOptionalAction,
                          help="Give a newly launched scratchpad a subtle Hyprland pop-in")
     bindings_cli = commands.add_parser("shortcuts")
+    bindings_cli.add_argument("--installed", action="store_true", help="Only report managed shortcuts after setup")
     bindings_cli.add_argument("--set", metavar="JSON", help="Update one or more shortcut mappings")
     bindings_cli.add_argument("--dry-run", action="store_true")
     for command in (install, commands.add_parser("remove")):

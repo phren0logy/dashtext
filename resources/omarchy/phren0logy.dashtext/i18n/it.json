@@ -24,5 +24,6 @@
   "dropFailed": "Impossibile salvare il testo rilasciato",
   "saved.inbox": "Salvato in arrivo",
   "saved.daily": "Aggiunto alla nota di oggi",
-  "saved.draft": "Aggiunto alla bozza"
+  "saved.draft": "Aggiunto alla bozza",
+  "guide": "↑↓ Naviga   ↵ Apri   Esc Chiudi"
 }

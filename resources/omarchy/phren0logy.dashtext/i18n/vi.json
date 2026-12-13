@@ -24,5 +24,6 @@
   "dropFailed": "Không thể lưu văn bản đã thả",
   "saved.inbox": "Đã lưu vào hộp thư đến",
   "saved.daily": "Đã thêm vào ghi chú hôm nay",
-  "saved.draft": "Đã thêm vào bản nháp"
+  "saved.draft": "Đã thêm vào bản nháp",
+  "guide": "↑↓ Di chuyển   ↵ Mở   Esc Đóng"
 }

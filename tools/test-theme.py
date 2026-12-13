@@ -97,7 +97,7 @@ def check_language():
         return subprocess.check_output(["grim", "-g", "10,45 145x205", "-t", "ppm", "-"])
 
     english = sidebar()
-    for code in ("de", "es-MX", "fr", None):
+    for code in ("de", "es-MX", "fr", "pt-BR", "ar", None):
         before = sidebar()
         if code:
             staging = language.with_suffix(".tmp")
@@ -115,12 +115,35 @@ def check_language():
     print("Live language replacement and English fallback passed", flush=True)
 
 
+def check_typography():
+    shell = root / ".config/omarchy/shell.toml"
+    def sidebar():
+        return subprocess.check_output(["grim", "-g", "10,45 145x205", "-t", "ppm", "-"])
+
+    original = sidebar()
+    for large in (True, False):
+        if large:
+            shell.write_text("[font]\nbase-size = 16\n")
+        else:
+            shell.unlink()
+        for _ in range(40):
+            time.sleep(0.1)
+            if (sidebar() != original) == large:
+                break
+        else:
+            raise RuntimeError("The desktop did not apply or restore the shell font size")
+    print("Live shell font size and reset passed", flush=True)
+
+
 check_language()
 for scale in (1, 1.25, 1.5, 2):
     set_scale(scale)
     for source in sorted(stock.glob("*/colors.toml")):
         check_theme(source, scale)
         total += 1
+        if total == 1:
+            time.sleep(0.5)
+            check_typography()
 
 assert total, f"No themes at {stock}"
 print(f"{total} live Omarchy theme and scale checks passed")

@@ -65,6 +65,7 @@ if [[ -n ${TEST_BLOCKED:-} && ( $2 == --panel || $2 == history ) ]]; then
         exec sleep 10
     fi
 fi
+if [[ $1 == omarchy && $2 == shortcuts ]]; then echo '{"capture":"SUPER + D","search":"CTRL + F12"}'; exit; fi
 if [[ $1 == list || $1 == new || $1 == omarchy && $2 == history ]]; then exec "$DASHTEXT_BIN" "$@"; fi
 END
 chmod +x "$HOME/bin/dashtext"
@@ -200,6 +201,7 @@ ShellRoot {
         widget.countChanged.connect(check)
         widget.pendingChanged.connect(check)
         widget.destinationChanged.connect(check)
+        widget.shortcutsChanged.connect(() => { if (widget.shortcuts.search === "Ctrl+F12") console.log("shortcut ready") })
         widget.selectedChanged.connect(() => console.log("selected row", widget.selected))
         widget.clipsChanged.connect(() => { if (widget.clips.length === 1) console.log("history ready") })
         widget.historyOpenChanged.connect(() => {
@@ -294,6 +296,7 @@ await_line "initial snapshot"
 if grep -Fq 'list --panel' "$sandbox/commands.log"; then exit 1; fi
 await_line "new --verbatim" commands
 await_line "menu ready"
+await_line "shortcut ready"
 await_line "keyboard ready"
 grep -Fxq 'new --verbatim' "$sandbox/commands.log"
 [[ $(sqlite3 "$XDG_DATA_HOME/dashtext/library.db" "select content from drafts where id != '$id'") == '<img src="no"> Plain text' ]]

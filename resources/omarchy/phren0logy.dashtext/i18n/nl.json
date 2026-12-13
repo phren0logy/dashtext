@@ -24,5 +24,6 @@
   "dropFailed": "Kan de gesleepte tekst niet opslaan",
   "saved.inbox": "Opgeslagen in Postvak IN",
   "saved.daily": "Toegevoegd aan de notitie van vandaag",
-  "saved.draft": "Toegevoegd aan het concept"
+  "saved.draft": "Toegevoegd aan het concept",
+  "guide": "↑↓ Navigeren   ↵ Openen   Esc Sluiten"
 }

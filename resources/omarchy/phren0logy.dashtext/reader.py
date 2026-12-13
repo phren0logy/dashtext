@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 QUERIES = {
+    "shortcuts": (1024, ["omarchy", "shortcuts", "--installed"]),
     "count": (128, ["list", "--widget-state"]),
     "titles": (16384, ["list", "--panel"]),
     "history": (16384, ["omarchy", "history", "--json"]),

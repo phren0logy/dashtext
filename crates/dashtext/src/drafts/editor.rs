@@ -450,7 +450,7 @@ impl Render for DraftEditor {
 
         let prefs = crate::preferences::Preferences::current(cx);
         let font_family = match prefs.typeface {
-            1 => cx.theme().font_family.clone(),
+            1 => crate::theme::sans(cx),
             2 => "serif".into(),
             _ => cx.theme().mono_font_family.clone(),
         };

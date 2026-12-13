@@ -24,5 +24,6 @@
   "dropFailed": "Přetažený text se nepodařilo uložit",
   "saved.inbox": "Uloženo do doručených",
   "saved.daily": "Přidáno k dnešní poznámce",
-  "saved.draft": "Přidáno ke konceptu"
+  "saved.draft": "Přidáno ke konceptu",
+  "guide": "↑↓ Pohyb   ↵ Otevřít   Esc Zavřít"
 }

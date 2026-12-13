@@ -112,11 +112,12 @@ impl Scratchpad {
 }
 
 impl Render for Scratchpad {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editor = self.editor.read(cx);
         let error = editor.error().map(ToOwned::to_owned);
         v_flex()
             .key_context("Scratchpad")
+            .on_action(crate::guide::open)
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
@@ -144,11 +145,21 @@ impl Render for Scratchpad {
                             .child(error.unwrap_or_else(|| tr("Scratchpad").to_owned())),
                     )
                     .when(editor.draft_id() == Some(self.id), |bar| {
-                        bar.child(
+                        bar.children(
+                            crate::guide::binding(&commands::SaveCapture, "Scratchpad", window)
+                                .map(|k| crate::guide::cap(k, cx)),
+                        )
+                        .child(
                             Button::new("promote-pad")
                                 .small()
                                 .ghost()
                                 .label(tr("Send to Inbox"))
+                                .accessibility_label(crate::guide::label(
+                                    tr("Send to Inbox"),
+                                    &commands::SaveCapture,
+                                    "Scratchpad",
+                                    window,
+                                ))
                                 .tooltip(if cfg!(target_os = "macos") {
                                     tr("⌘↵ to save")
                                 } else {
@@ -159,8 +170,18 @@ impl Render for Scratchpad {
                                 }),
                         )
                     })
+                    .children(
+                        crate::guide::binding(&commands::CloseWindow, "Scratchpad", window)
+                            .map(|k| crate::guide::cap(k, cx)),
+                    )
                     .child(
                         Button::new("close-pad")
+                            .accessibility_label(crate::guide::label(
+                                tr("Close Window"),
+                                &commands::CloseWindow,
+                                "Scratchpad",
+                                window,
+                            ))
                             .ghost()
                             .small()
                             .icon(ComponentIconName::Close)

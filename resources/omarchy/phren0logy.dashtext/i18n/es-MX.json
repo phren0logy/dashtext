@@ -24,5 +24,6 @@
   "dropFailed": "No se pudo guardar el texto que soltaste",
   "saved.inbox": "Guardado en la bandeja de entrada",
   "saved.daily": "Se agregó a la nota de hoy",
-  "saved.draft": "Se agregó al borrador"
+  "saved.draft": "Se agregó al borrador",
+  "guide": "↑↓ Navegar   ↵ Abrir   Esc Cerrar"
 }

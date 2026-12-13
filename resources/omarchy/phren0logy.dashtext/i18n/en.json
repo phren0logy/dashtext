@@ -24,5 +24,6 @@
   "dropFailed": "Could not save dropped text",
   "saved.inbox": "Saved to Inbox",
   "saved.daily": "Added to today’s note",
-  "saved.draft": "Added to draft"
+  "saved.draft": "Added to draft",
+  "guide": "↑↓ Navigate   ↵ Open   Esc Close"
 }

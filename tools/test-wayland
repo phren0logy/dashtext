@@ -21,7 +21,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
+unset OMARCHY_LANGUAGE_FILE DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
 export HOME=$sandbox XDG_RUNTIME_DIR=$sandbox/run XDG_DATA_HOME=$sandbox/data
 export XDG_CONFIG_HOME=$sandbox/config XDG_STATE_HOME=$sandbox/state XDG_CACHE_HOME=$sandbox/cache
 export DASHTEXT_SYNC_OFF=1
@@ -203,7 +203,7 @@ if [[ ${DASHTEXT_BENCHMARK:-} == 1 ]]; then
     exit
 fi
 if [[ ${DASHTEXT_TEST_THEMES:-} == 1 ]]; then
-    mkdir -p "$HOME/.local/state/omarchy/current" "$XDG_CONFIG_HOME/omarchy"
+    mkdir -p "$HOME/.local/state/omarchy/current" "$XDG_CONFIG_HOME/omarchy" "$HOME/.config/omarchy" "$HOME/.config/fontconfig"
     launch
     timeout 8 "$bin" capture
     sleep .8

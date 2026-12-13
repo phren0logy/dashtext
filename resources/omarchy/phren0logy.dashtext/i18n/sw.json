@@ -24,5 +24,6 @@
   "dropFailed": "Imeshindikana kuhifadhi maandishi yaliyoachwa",
   "saved.inbox": "Imehifadhiwa kwenye kikasha",
   "saved.daily": "Imeongezwa kwenye dokezo la leo",
-  "saved.draft": "Imeongezwa kwenye rasimu"
+  "saved.draft": "Imeongezwa kwenye rasimu",
+  "guide": "↑↓ Sogeza   ↵ Fungua   Esc Funga"
 }

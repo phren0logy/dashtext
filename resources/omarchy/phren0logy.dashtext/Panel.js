@@ -1,4 +1,17 @@
 // Keep draft text out of command strings, tooltips and rich text.
+function shortcuts(text) {
+  const result = {}
+  let keys
+  try { keys = JSON.parse(text) } catch (error) { return result }
+  if (!keys || typeof keys !== "object") return result
+  for (const name of ["capture", "scratchpad", "search"]) {
+    const key = keys[name]
+    if (typeof key === "string" && /^(?:(?:CTRL|ALT|SHIFT|SUPER) \+ ){1,4}(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|SPACE|RETURN)$/.test(key))
+      result[name] = key.split(" + ").map(part => /^F\d+$/.test(part) ? part : part[0] + part.slice(1).toLowerCase()).join("+")
+  }
+  return result
+}
+
 function validId(id) {
   return typeof id === "string" && id.length === 36 &&
     /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)

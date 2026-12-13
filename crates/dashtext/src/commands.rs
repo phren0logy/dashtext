@@ -18,6 +18,7 @@ gpui_kit::actions!(
     [
         /// Quit the application.
         Quit,
+        KeyboardShortcuts,
         BackupLibrary,
         RecoverLibrary,
         ImportFolder,
@@ -124,6 +125,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-alt-t", CaptureWithTags, capture),
         KeyBinding::new("secondary-alt-y", BrowseSystemTags, drafts),
         KeyBinding::new("secondary-alt-t", FromTemplate, drafts),
+        KeyBinding::new("f1", KeyboardShortcuts, None),
         KeyBinding::new("secondary-q", Quit, None),
         KeyBinding::new("secondary-w", CloseWindow, None),
         KeyBinding::new("secondary-shift-n", QuickCapture, None),

@@ -1,0 +1,335 @@
+//! Look up bindings in their owning context, even when the search field has focus.
+use gpui_kit::Action;
+use gpui_kit::App;
+use gpui_kit::AppContext as _;
+use gpui_kit::AsKeystroke as _;
+use gpui_kit::Context;
+use gpui_kit::Div;
+use gpui_kit::Focusable as _;
+use gpui_kit::IntoElement;
+use gpui_kit::KeyContext;
+use gpui_kit::MenuItem;
+use gpui_kit::ParentElement as _;
+use gpui_kit::Styled as _;
+use gpui_kit::Task;
+use gpui_kit::Window;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::IndexPath;
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::h_flex;
+use gpui_kit::component::kbd::Kbd;
+use gpui_kit::component::list::List;
+use gpui_kit::component::list::ListDelegate;
+use gpui_kit::component::list::ListItem;
+use gpui_kit::component::list::ListState;
+use gpui_kit::div;
+
+use crate::commands;
+use crate::i18n::tr;
+
+pub fn binding(action: &dyn Action, context: &str, w: &Window) -> Option<String> {
+    let binding = w.highest_precedence_binding_for_action_in_context(
+        action,
+        KeyContext::parse(context).ok()?,
+    )?;
+    let keys = binding
+        .keystrokes()
+        .iter()
+        .map(|k| Kbd::format(k.as_keystroke()))
+        .collect::<Vec<_>>();
+    (!keys.is_empty()).then(|| keys.join(" "))
+}
+
+pub fn label(text: &str, command: &dyn Action, context: &str, window: &Window) -> String {
+    binding(command, context, window)
+        .map_or_else(|| text.to_owned(), |key| format!("{text}  {key}"))
+}
+
+pub fn cap(key: String, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .text_xs()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_color(cx.theme().foreground)
+        .bg(cx.theme().muted)
+        .border_1()
+        .border_color(cx.theme().border)
+        .rounded(cx.theme().radius)
+        .px_1()
+        .child(key)
+}
+
+pub fn hint(label: &'static str, key: String, cx: &App) -> Div {
+    h_flex()
+        .gap_1()
+        .text_xs()
+        .text_color(cx.theme().foreground)
+        .child(cap(key, cx))
+        .child(label)
+}
+
+pub fn action(
+    label: &'static str,
+    command: &dyn Action,
+    context: &str,
+    w: &Window,
+    cx: &App,
+) -> Option<Div> {
+    Some(hint(label, binding(command, context, w)?, cx))
+}
+
+struct Row {
+    group: &'static str,
+    name: String,
+    key: String,
+}
+
+fn rows(w: &Window, cx: &App) -> Vec<Row> {
+    use commands::CAPTURE_CONTEXT as capture;
+    use commands::DRAFTS_CONTEXT as drafts;
+    use commands::EDITOR_CONTEXT as editor;
+    let mut result = Vec::new();
+    for menu in crate::menus::build(crate::menus::MenuState {
+        draft: Some((dashtext_core::Folder::Inbox, false)),
+        trash_is_empty: true,
+    }) {
+        for item in menu.items {
+            if let MenuItem::Action { name, action, .. } = item {
+                for (context, group) in [
+                    (drafts, tr("Library")),
+                    (editor, tr("Editor")),
+                    ("Input", tr("Edit")),
+                ] {
+                    if let Some(key) = binding(&*action, context, w) {
+                        result.push(Row {
+                            group,
+                            name: name.to_string(),
+                            key,
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    let mut add = |group, context, label: &'static str, command: &dyn Action| {
+        if let Some(key) = binding(command, context, w) {
+            result.push(Row {
+                group,
+                name: label.to_owned(),
+                key,
+            });
+        }
+    };
+    add(tr("Editor"), editor, tr("Focus list"), &commands::FocusList);
+    for (label, command) in [
+        (tr("Save to Inbox"), &commands::SaveCapture as &dyn Action),
+        (tr("Tags"), &commands::EditTags),
+        (tr("Flag"), &commands::ToggleFlag),
+        (tr("Append to Today’s Note"), &commands::CaptureToday),
+        (tr("Append to draft"), &commands::AppendCapture),
+        (tr("Prepend to draft"), &commands::PrependCapture),
+        (
+            tr("Save to Inbox and edit Omatags"),
+            &commands::CaptureWithTags,
+        ),
+        (
+            tr("Close and keep the text for later"),
+            &commands::DismissCapture,
+        ),
+    ] {
+        add(tr("Quick Capture"), capture, label, command);
+    }
+    add(
+        tr("Scratchpad"),
+        "Scratchpad",
+        tr("Send to Inbox"),
+        &commands::SaveCapture,
+    );
+    add(
+        tr("Scratchpad"),
+        "Scratchpad",
+        tr("Close and keep the text for later"),
+        &commands::CloseWindow,
+    );
+    add(
+        tr("Scratchpad"),
+        "Scratchpad",
+        tr("Save Draft"),
+        &commands::SaveDraft,
+    );
+    for (key, label) in crate::drafts::processing_keys() {
+        result.push(Row {
+            group: tr("Process Inbox"),
+            name: label.to_owned(),
+            key: key.to_owned(),
+        });
+    }
+    #[cfg(unix)]
+    for (name, key) in crate::drafts::action_keys(cx) {
+        result.push(Row {
+            group: tr("Run Action"),
+            name,
+            key,
+        });
+    }
+    let contexts = w.context_stack();
+    if let Some((_, group)) = [
+        (capture, tr("Quick Capture")),
+        ("Scratchpad", tr("Scratchpad")),
+        (editor, tr("Editor")),
+    ]
+    .into_iter()
+    .find(|(name, _)| contexts.iter().any(|ctx| ctx.contains(name)))
+    {
+        result.sort_by_key(|row| row.group != group);
+    }
+    result
+}
+
+struct Guide {
+    rows: Vec<Row>,
+    visible: Vec<usize>,
+}
+
+impl Guide {
+    fn filter(&mut self, query: &str) {
+        let query = query.to_lowercase();
+        self.visible = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| {
+                let text = format!("{} {} {}", row.group, row.name, row.key).to_lowercase();
+                query
+                    .split_whitespace()
+                    .all(|word| text.contains(word))
+                    .then_some(index)
+            })
+            .collect();
+    }
+}
+
+pub fn open(_: &commands::KeyboardShortcuts, window: &mut Window, cx: &mut App) {
+    if window.has_active_dialog(cx) {
+        return;
+    }
+    let rows = rows(window, cx);
+    let visible = (0..rows.len()).collect();
+    let list = cx.new(|cx| ListState::new(Guide { rows, visible }, window, cx).searchable(true));
+    let focus = list.focus_handle(cx);
+    window.open_dialog(cx, move |dialog, w, cx| {
+        let rem = w.rem_size();
+        let height = (w.viewport_size().height - rem * 9.).clamp(rem * 6., rem * 16.);
+        dialog
+            .title(
+                h_flex()
+                    .gap_2()
+                    .child(tr("Keyboard shortcuts"))
+                    .child(cap("Esc".to_owned(), cx)),
+            )
+            .child(
+                List::new(&list)
+                    .search_placeholder(tr("Search commands or keys…"))
+                    .h(height),
+            )
+    });
+    focus.focus(window, cx);
+}
+
+impl ListDelegate for Guide {
+    type Item = ListItem;
+    fn items_count(&self, _: usize, _: &App) -> usize {
+        self.visible.len()
+    }
+    fn perform_search(
+        &mut self,
+        query: &str,
+        _: &mut Window,
+        cx: &mut Context<ListState<Self>>,
+    ) -> Task<()> {
+        self.filter(query);
+        cx.notify();
+        Task::ready(())
+    }
+    fn set_selected_index(
+        &mut self,
+        _: Option<IndexPath>,
+        _: &mut Window,
+        _: &mut Context<ListState<Self>>,
+    ) {
+    }
+    fn render_item(
+        &mut self,
+        ix: IndexPath,
+        _: &mut Window,
+        cx: &mut Context<ListState<Self>>,
+    ) -> Option<ListItem> {
+        let row = self.rows.get(*self.visible.get(ix.row)?)?;
+        Some(
+            ListItem::new(format!("{}-{}-{}", row.group, row.name, row.key))
+                .accessibility_label(format!("{} · {} · {}", row.group, row.name, row.key))
+                .py_1()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(row.group),
+                                )
+                                .child(div().truncate().child(row.name.clone())),
+                        )
+                        .child(cap(row.key.clone(), cx)),
+                ),
+        )
+    }
+    fn render_empty(
+        &mut self,
+        _: &mut Window,
+        _: &mut Context<ListState<Self>>,
+    ) -> impl IntoElement {
+        div().p_3().child(tr("No matching shortcuts"))
+    }
+    fn cancel(&mut self, w: &mut Window, c: &mut Context<ListState<Self>>) {
+        w.close_dialog(c);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_match_across_context_key_and_command() {
+        let mut guide = Guide {
+            rows: vec![
+                Row {
+                    group: "Quick Capture",
+                    name: "Prepend to draft".into(),
+                    key: "Ctrl+Shift+P".into(),
+                },
+                Row {
+                    group: "Library",
+                    name: "Run Action".into(),
+                    key: "Ctrl+Shift+P".into(),
+                },
+            ],
+            visible: Vec::new(),
+        };
+        guide.filter("shift+p");
+        assert_eq!(guide.visible, [0, 1]);
+        guide.filter("PREPEND  capture Ctrl");
+        assert_eq!(guide.visible, [0]);
+        guide.filter("nothing");
+        assert!(guide.visible.is_empty());
+        guide.filter("");
+        assert_eq!(guide.visible, [0, 1]);
+    }
+}

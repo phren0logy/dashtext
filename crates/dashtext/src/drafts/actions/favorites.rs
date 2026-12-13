@@ -28,7 +28,7 @@ pub(super) fn key(script: &Script) -> &str {
         .unwrap_or_default()
 }
 
-fn defined_slot(script: &Script) -> Option<u8> {
+pub(super) fn defined_slot(script: &Script) -> Option<u8> {
     script.action.as_ref().and_then(|action| action.shortcut)
 }
 
@@ -50,17 +50,15 @@ impl Preferences {
         } else {
             ""
         };
-        let name = &script.name;
-        if let Some(slot) = self.slot(script) {
-            let modifier = if cfg!(target_os = "macos") {
-                "Cmd"
-            } else {
-                "Ctrl"
-            };
-            format!("{star}{name}  ·  {modifier}+Alt+{slot}")
+        format!("{star}{}", script.name)
+    }
+    pub(super) fn shortcut(&self, script: &Script) -> Option<String> {
+        let modifier = if cfg!(target_os = "macos") {
+            "Cmd"
         } else {
-            format!("{star}{name}")
-        }
+            "Ctrl"
+        };
+        Some(format!("{modifier}+Alt+{}", self.slot(script)?))
     }
 
     pub(super) fn matches(&self, scripts: &[Script], query: &str) -> Vec<usize> {

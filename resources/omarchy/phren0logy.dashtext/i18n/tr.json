@@ -24,5 +24,6 @@
   "dropFailed": "Bırakılan metin kaydedilemedi",
   "saved.inbox": "Gelen kutusuna kaydedildi",
   "saved.daily": "Bugünün notuna eklendi",
-  "saved.draft": "Taslağa eklendi"
+  "saved.draft": "Taslağa eklendi",
+  "guide": "↑↓ Gezin   ↵ Aç   Esc Kapat"
 }

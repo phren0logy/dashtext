@@ -24,5 +24,6 @@
   "dropFailed": "Hindi ma-save ang na-drop na teksto",
   "saved.inbox": "Na-save sa inbox",
   "saved.daily": "Idinagdag sa tala ngayong araw",
-  "saved.draft": "Idinagdag sa burador"
+  "saved.draft": "Idinagdag sa burador",
+  "guide": "↑↓ Lumipat   ↵ Buksan   Esc Isara"
 }

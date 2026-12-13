@@ -24,5 +24,6 @@
   "dropFailed": "No s’ha pogut desar el text arrossegat",
   "saved.inbox": "Desat a la safata d’entrada",
   "saved.daily": "Afegit a la nota d’avui",
-  "saved.draft": "Afegit a l’esborrany"
+  "saved.draft": "Afegit a l’esborrany",
+  "guide": "↑↓ Navega   ↵ Obre   Esc Tanca"
 }

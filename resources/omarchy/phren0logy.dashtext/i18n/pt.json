@@ -24,5 +24,6 @@
   "dropFailed": "Não foi possível guardar o texto largado",
   "saved.inbox": "Guardado na caixa de entrada",
   "saved.daily": "Adicionado à nota de hoje",
-  "saved.draft": "Adicionado ao rascunho"
+  "saved.draft": "Adicionado ao rascunho",
+  "guide": "↑↓ Navegar   ↵ Abrir   Esc Fechar"
 }

@@ -24,5 +24,6 @@
   "dropFailed": "Níorbh fhéidir an téacs a sábháil",
   "saved.inbox": "Sábháilte sa bhosca isteach",
   "saved.daily": "Curtha le nóta an lae inniu",
-  "saved.draft": "Curtha leis an dréacht"
+  "saved.draft": "Curtha leis an dréacht",
+  "guide": "↑↓ Bog   ↵ Oscail   Esc Dún"
 }

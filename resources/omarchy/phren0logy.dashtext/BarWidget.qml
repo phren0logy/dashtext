@@ -12,6 +12,7 @@ BarWidget {
   moduleName: "phren0logy.dashtext"
   implicitWidth: buttons.implicitWidth
   implicitHeight: buttons.implicitHeight
+  property var shortcuts: ({})
   property int count: -1
   property bool popupOpen: false
   property bool pending: false
@@ -76,13 +77,15 @@ BarWidget {
   }
   onPopupOpenChanged: {
     if (!popupOpen) {
+      shortcutReader.cancel()
+      shortcuts = ({})
       titles.cancel()
       setHistory(false)
       drafts = []
     } else {
       selected = 0
       failed = false
-      if (!needsApp) refresh()
+      if (!needsApp) { refresh(); shortcutReader.request() }
       if (showTitles && !needsApp) titles.request()
     }
   }
@@ -235,6 +238,13 @@ BarWidget {
     }
   }
   Reader {
+    id: shortcutReader
+    query: "shortcuts"
+    onFinished: function(code, line) {
+      if (root.popupOpen && !queued) root.shortcuts = code === 0 ? Panel.shortcuts(line) : ({})
+    }
+  }
+  Reader {
     id: titles
     query: "titles"
     onFinished: function(code, line) {
@@ -365,11 +375,11 @@ BarWidget {
     open: root.popupOpen
     focusTarget: popup.loadedContent
     onVisibleChanged: if (!visible) root.selected = 0
-    contentWidth: popup.fittedContentWidth(Style.space(330))
+    contentWidth: popup.fittedContentWidth(Style.space(390))
     contentHeight: popup.fittedContentHeight(popup.loadedContentHeight)
 
     content: PanelKeyCatcher {
-      implicitHeight: column.implicitHeight
+      implicitHeight: column.implicitHeight + guide.height
       onCloseRequested: root.close()
       onActivateRequested: root.activate(root.entries[root.selected])
       onMoveRequested: function(dx, dy) { if (dy) move(dy) }
@@ -386,6 +396,9 @@ BarWidget {
         id: entry
         required property string label
         property string glyph: ""
+        property string shortcut: ""
+        Accessible.name: label + (shortcut ? " " + shortcut : "")
+        Accessible.role: Accessible.Button
         required property int row
         readonly property bool current: root.selected === row
         width: parent.width
@@ -419,7 +432,19 @@ BarWidget {
           font.pixelSize: Style.font.subtitle
         }
         Text {
+          id: keyLabel
+          anchors.right: parent.right
+          anchors.rightMargin: Style.spacing.controlPaddingX
+          anchors.verticalCenter: parent.verticalCenter
+          text: entry.shortcut
+          textFormat: Text.PlainText
+          color: Commons.Color.accent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+        Text {
           anchors.fill: parent
+          anchors.rightMargin: keyLabel.width + Style.spacing.controlPaddingX
           leftPadding: Style.spacing.controlPaddingX + (entry.glyph && !Commons.I18n.rightToLeft ? Style.space(24) : 0)
           rightPadding: Style.spacing.controlPaddingX + (entry.glyph && Commons.I18n.rightToLeft ? Style.space(24) : 0)
           verticalAlignment: Text.AlignVCenter
@@ -452,9 +477,23 @@ BarWidget {
         font.pixelSize: Style.font.caption
         font.bold: true
       }
+      Text {
+        id: guide
+        anchors.bottom: parent.bottom
+        width: parent.width
+        padding: Style.spacing.controlPaddingX
+        textFormat: Text.PlainText
+        text: strings.t("guide")
+        wrapMode: Text.Wrap
+        horizontalAlignment: Text.AlignHCenter
+        color: Commons.Color.popups.text
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+      }
       Flickable {
         id: scroll
         anchors.fill: parent
+        anchors.bottomMargin: guide.height
         clip: true
         contentWidth: width
         contentHeight: column.implicitHeight
@@ -489,6 +528,7 @@ BarWidget {
               }
               MenuEntry {
                 row: item.index
+                shortcut: root.shortcuts[item.modelData.key] || ""
                 glyph: item.modelData.glyph || ""
                 label: item.modelData.key
                   ? strings.t(item.modelData.key === "capture" && root.pending ? "resume" : item.modelData.key)

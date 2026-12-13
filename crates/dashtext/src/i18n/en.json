@@ -383,5 +383,18 @@
   "Sync interrupted. Retrying…": "Sync interrupted. Retrying…",
   "Sync paused. Check Tailscale.": "Sync paused. Check Tailscale.",
   "Sync paused. Tailnet changed.": "Sync paused. Tailnet changed.",
-  "Waiting for devices…": "Waiting for devices…"
+  "Waiting for devices…": "Waiting for devices…",
+  "Navigate": "Navigate",
+  "Keyboard shortcuts": "Keyboard shortcuts",
+  "Search commands or keys…": "Search commands or keys…",
+  "Append": "Append",
+  "Assign": "Assign",
+  "Clear": "Clear",
+  "Exit": "Exit",
+  "Favorite": "Favorite",
+  "Focus list": "Focus list",
+  "No matching shortcuts": "No matching shortcuts",
+  "Prepend": "Prepend",
+  "Preview": "Preview",
+  "Quick Open": "Quick Open"
 }

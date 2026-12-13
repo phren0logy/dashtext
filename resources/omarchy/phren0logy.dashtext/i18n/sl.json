@@ -24,5 +24,6 @@
   "dropFailed": "Spuščenega besedila ni bilo mogoče shraniti",
   "saved.inbox": "Shranjeno v mapo Prejeto",
   "saved.daily": "Dodano današnji beležki",
-  "saved.draft": "Dodano osnutku"
+  "saved.draft": "Dodano osnutku",
+  "guide": "↑↓ Premikanje   ↵ Odpri   Esc Zapri"
 }

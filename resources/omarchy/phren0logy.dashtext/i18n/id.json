@@ -24,5 +24,6 @@
   "dropFailed": "Gagal menyimpan teks yang dilepaskan",
   "saved.inbox": "Disimpan di kotak masuk",
   "saved.daily": "Ditambahkan ke catatan hari ini",
-  "saved.draft": "Ditambahkan ke draf"
+  "saved.draft": "Ditambahkan ke draf",
+  "guide": "↑↓ Navigasi   ↵ Buka   Esc Tutup"
 }

@@ -24,5 +24,6 @@
   "dropFailed": "Não foi possível salvar o texto solto",
   "saved.inbox": "Salvo na caixa de entrada",
   "saved.daily": "Adicionado à nota de hoje",
-  "saved.draft": "Adicionado ao rascunho"
+  "saved.draft": "Adicionado ao rascunho",
+  "guide": "↑↓ Navegar   ↵ Abrir   Esc Fechar"
 }

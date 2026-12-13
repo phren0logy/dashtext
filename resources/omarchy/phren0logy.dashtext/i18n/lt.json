@@ -24,5 +24,6 @@
   "dropFailed": "Nepavyko įrašyti numesto teksto",
   "saved.inbox": "Įrašyta į gautuosius",
   "saved.daily": "Pridėta prie šiandienos užrašo",
-  "saved.draft": "Pridėta prie juodraščio"
+  "saved.draft": "Pridėta prie juodraščio",
+  "guide": "↑↓ Judėti   ↵ Atverti   Esc Užverti"
 }

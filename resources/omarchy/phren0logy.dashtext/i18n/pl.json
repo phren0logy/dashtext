@@ -24,5 +24,6 @@
   "dropFailed": "Nie udało się zapisać upuszczonego tekstu",
   "saved.inbox": "Zapisano w skrzynce odbiorczej",
   "saved.daily": "Dodano do dzisiejszej notatki",
-  "saved.draft": "Dodano do szkicu"
+  "saved.draft": "Dodano do szkicu",
+  "guide": "↑↓ Nawigacja   ↵ Otwórz   Esc Zamknij"
 }

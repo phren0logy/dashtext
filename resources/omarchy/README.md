@@ -78,6 +78,8 @@ omarchy bar set phren0logy.dashtext showTitles false --json
 omarchy bar set phren0logy.dashtext confirmSaves false --json
 ```
 
+Open the widget menu to see navigation keys and configured shortcuts for Quick Capture, Scratchpad and Search. Disabled or skipped shortcuts stay hidden. The widget reads the managed bindings on open. It does not register new keys.
+
 The bundled widget includes all 50 current Omarchy languages and mirrors icon spacing for right-to-left text. The chevron and hover marker follow Omarchy’s animation settings and accent color. The widget skips checks while hidden, locked or covered by a fullscreen window. It no longer polls on a timer. No Dashtext background service is required.
 
 Run `dashtext omarchy widget remove` to remove the widget independently of your shortcuts and theme integration.

@@ -24,5 +24,6 @@
   "dropFailed": "Impossible d’enregistrer le texte déposé",
   "saved.inbox": "Enregistré dans la boîte de réception",
   "saved.daily": "Ajouté à la note du jour",
-  "saved.draft": "Ajouté au brouillon"
+  "saved.draft": "Ajouté au brouillon",
+  "guide": "↑↓ Naviguer   ↵ Ouvrir   Esc Fermer"
 }

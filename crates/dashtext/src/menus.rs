@@ -28,7 +28,7 @@ pub fn install(state: MenuState, menu_bar: &Entity<AppMenuBar>, cx: &mut App) {
     menu_bar.update(cx, AppMenuBar::reload);
 }
 
-fn build(state: MenuState) -> Vec<Menu> {
+pub(crate) fn build(state: MenuState) -> Vec<Menu> {
     let folder = state.draft.map(|(folder, _)| folder);
     let flagged = state.draft.is_some_and(|(_, flagged)| flagged);
     let no_draft = state.draft.is_none();
@@ -138,6 +138,7 @@ fn file_menu() -> Menu {
         MenuItem::action(tr("Recover from Backup…"), commands::RecoverLibrary),
         MenuItem::action(tr("Import Markdown Folder…"), commands::ImportFolder),
         MenuItem::action(tr("Export Visible Drafts…"), commands::ExportView),
+        MenuItem::action(tr("Keyboard shortcuts"), commands::KeyboardShortcuts),
         MenuItem::action(tr("Settings…"), commands::Settings),
         MenuItem::action(tr("Capture API…"), commands::CaptureClients),
         MenuItem::action(tr("Close Window"), commands::CloseWindow),

@@ -12,6 +12,19 @@ pub(super) struct LastMove {
     to: Folder,
 }
 
+pub(crate) fn processing_keys() -> [(&'static str, &'static str); 9] {
+    [
+        ("J/K", tr("Navigate")),
+        ("A", tr("Archive")),
+        ("T", tr("Trash")),
+        ("F", tr("Flag")),
+        ("G", tr("Tags")),
+        ("O", "Omatags"),
+        ("Enter", tr("Edit")),
+        ("Z", tr("Undo")),
+        ("Esc", tr("Exit")),
+    ]
+}
 impl DraftsWindow {
     pub(super) fn offer_undo(
         &mut self,
@@ -171,19 +184,17 @@ impl DraftsWindow {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(format!("{} · {count}", tr("Process Inbox"))),
             )
-            .when(count > 0, |row| {
-                row.children([
-                    tr("J/K Navigate"),
-                    tr("A Archive"),
-                    tr("T Trash"),
-                    tr("F Flag"),
-                    tr("G Tags"),
-                    tr("O Omatags"),
-                    tr("Enter Edit"),
-                ])
-            })
-            .when(self.last_move.is_some(), |row| row.child(tr("Z Undo")))
-            .child(tr("Esc Exit"))
+            .gap_y_1()
+            .children(
+                processing_keys()
+                    .into_iter()
+                    .filter(|(key, _)| match *key {
+                        "Esc" => true,
+                        "Z" => self.last_move.is_some(),
+                        _ => count > 0,
+                    })
+                    .map(|(key, label)| crate::guide::hint(label, key.to_owned(), cx)),
+            )
     }
 }
 

@@ -24,5 +24,6 @@
   "dropFailed": "Kunne ikke gemme den indsatte tekst",
   "saved.inbox": "Gemt i indbakken",
   "saved.daily": "Føjet til dagens note",
-  "saved.draft": "Føjet til kladden"
+  "saved.draft": "Føjet til kladden",
+  "guide": "↑↓ Naviger   ↵ Åbn   Esc Luk"
 }

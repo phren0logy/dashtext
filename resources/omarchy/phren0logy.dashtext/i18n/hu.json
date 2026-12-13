@@ -24,5 +24,6 @@
   "dropFailed": "A behúzott szöveg mentése sikertelen",
   "saved.inbox": "Mentve a beérkezett jegyzetek közé",
   "saved.daily": "Hozzáadva a mai jegyzethez",
-  "saved.draft": "Hozzáadva a piszkozathoz"
+  "saved.draft": "Hozzáadva a piszkozathoz",
+  "guide": "↑↓ Mozgás   ↵ Megnyitás   Esc Bezárás"
 }

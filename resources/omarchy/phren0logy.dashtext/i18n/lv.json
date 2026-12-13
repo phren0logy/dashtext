@@ -24,5 +24,6 @@
   "dropFailed": "Neizdevās saglabāt nomesto tekstu",
   "saved.inbox": "Saglabāts iesūtnē",
   "saved.daily": "Pievienots šodienas piezīmei",
-  "saved.draft": "Pievienots melnrakstam"
+  "saved.draft": "Pievienots melnrakstam",
+  "guide": "↑↓ Pārvietoties   ↵ Atvērt   Esc Aizvērt"
 }

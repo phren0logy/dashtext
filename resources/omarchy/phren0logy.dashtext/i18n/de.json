@@ -24,5 +24,6 @@
   "dropFailed": "Abgelegter Text konnte nicht gespeichert werden",
   "saved.inbox": "Im Eingang gespeichert",
   "saved.daily": "Zur heutigen Notiz hinzugefügt",
-  "saved.draft": "Zum Entwurf hinzugefügt"
+  "saved.draft": "Zum Entwurf hinzugefügt",
+  "guide": "↑↓ Navigieren   ↵ Öffnen   Esc Schließen"
 }

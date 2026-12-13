@@ -24,5 +24,6 @@
   "dropFailed": "Pudotetun tekstin tallennus epäonnistui",
   "saved.inbox": "Tallennettu saapuneisiin",
   "saved.daily": "Lisätty päivän muistiinpanoon",
-  "saved.draft": "Lisätty luonnokseen"
+  "saved.draft": "Lisätty luonnokseen",
+  "guide": "↑↓ Siirry   ↵ Avaa   Esc Sulje"
 }

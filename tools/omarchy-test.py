@@ -109,8 +109,10 @@ esac
             self.assertEqual(path.read_text(), "mine")
 
     def test_shortcut_changes_validate_then_persist(self):
+        self.assertEqual(json.loads(self.call("shortcuts", "--installed")), {})
         self.call("setup")
         keys = json.loads(self.call("shortcuts"))
+        self.assertEqual(json.loads(self.call("shortcuts", "--installed")), keys)
         self.assertEqual(keys["capture"], "SUPER + D")
         self.assertEqual(keys["inbox"], "")
         self.assertEqual(keys["clipboard"], "")

@@ -24,5 +24,6 @@
   "dropFailed": "Tashlangan matnni saqlab boʻlmadi",
   "saved.inbox": "Kiruvchi qaydlarga saqlandi",
   "saved.daily": "Bugungi qaydga qoʻshildi",
-  "saved.draft": "Qoralamaga qoʻshildi"
+  "saved.draft": "Qoralamaga qoʻshildi",
+  "guide": "↑↓ Yurish   ↵ Ochish   Esc Yopish"
 }

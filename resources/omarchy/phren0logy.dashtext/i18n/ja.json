@@ -24,5 +24,6 @@
   "dropFailed": "ドロップしたテキストを保存できませんでした",
   "saved.inbox": "受信箱に保存しました",
   "saved.daily": "今日のノートに追加しました",
-  "saved.draft": "下書きに追加しました"
+  "saved.draft": "下書きに追加しました",
+  "guide": "↑↓ 移動   ↵ 開く   Esc 閉じる"
 }

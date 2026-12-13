@@ -24,5 +24,6 @@
   "dropFailed": "Kunde inte spara den släppta texten",
   "saved.inbox": "Sparat i inkorgen",
   "saved.daily": "Tillagt i dagens anteckning",
-  "saved.draft": "Tillagt i utkastet"
+  "saved.draft": "Tillagt i utkastet",
+  "guide": "↑↓ Navigera   ↵ Öppna   Esc Stäng"
 }

@@ -24,5 +24,6 @@
   "dropFailed": "Spremanje ispuštenog teksta nije uspjelo",
   "saved.inbox": "Spremljeno u ulaznu poštu",
   "saved.daily": "Dodano današnjoj bilješci",
-  "saved.draft": "Dodano skici"
+  "saved.draft": "Dodano skici",
+  "guide": "↑↓ Kretanje   ↵ Otvori   Esc Zatvori"
 }

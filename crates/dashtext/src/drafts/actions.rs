@@ -232,6 +232,18 @@ pub(super) fn show(
     open_picker(scripts, preferences, snapshot, owner, window, cx);
 }
 
+pub(crate) fn action_keys(cx: &gpui_kit::App) -> Vec<(String, String)> {
+    let Ok(prefs) = Preferences::load(cx) else {
+        return Vec::new();
+    };
+    let Ok(scripts) = Paths::actions().and_then(|dir| all_scripts(&dir, |_| {})) else {
+        return Vec::new();
+    };
+    scripts
+        .into_iter()
+        .filter_map(|s| prefs.shortcut(&s).map(|key| (s.name, key)))
+        .collect()
+}
 fn open_picker(
     scripts: Vec<Script>,
     preferences: Preferences,
@@ -263,15 +275,10 @@ fn open_picker(
         list
     });
     let focus = list.focus_handle(cx);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let keys = list.clone();
         dialog
             .title(tr("Run Action"))
-            .child(if cfg!(target_os = "macos") {
-                tr("Enter run · Cmd+Enter preview · F2 favorite")
-            } else {
-                tr("Enter run · Ctrl+Enter preview · F2 favorite")
-            })
             .child(
                 gpui_kit::div()
                     .capture_key_down(move |event, window, cx| {
@@ -285,15 +292,7 @@ fn open_picker(
                             .h_64(),
                     ),
             )
-            .child(
-                gpui_kit::div()
-                    .text_sm()
-                    .child(if cfg!(target_os = "macos") {
-                        tr("Cmd+1–9 assign shortcut · Cmd+0 clear")
-                    } else {
-                        tr("Ctrl+1–9 assign shortcut · Ctrl+0 clear")
-                    }),
-            )
+            .child(list.read(cx).delegate().guide(cx))
     });
     focus.focus(window, cx);
 }
@@ -310,6 +309,44 @@ struct Picker {
 }
 
 impl Picker {
+    fn guide(&self, cx: &gpui_kit::App) -> gpui_kit::Div {
+        let row = gpui_kit::component::h_flex().flex_wrap().gap_2();
+        let Some(script) = self.selected.and_then(|ix| self.script(ix)) else {
+            return row.child(crate::guide::hint(tr("Cancel"), "Esc".into(), cx));
+        };
+        let modifier = if cfg!(target_os = "macos") {
+            "Cmd"
+        } else {
+            "Ctrl"
+        };
+        let row = if self.query.starts_with('!') {
+            row.child(crate::guide::hint(
+                tr("Review to Run Again"),
+                "Enter".into(),
+                cx,
+            ))
+        } else {
+            row.child(crate::guide::hint(tr("Run"), "Enter".into(), cx))
+                .child(crate::guide::hint(
+                    tr("Preview"),
+                    format!("{modifier}+Enter"),
+                    cx,
+                ))
+        };
+        let mut row = row.child(crate::guide::hint(tr("Favorite"), "F2".into(), cx));
+        if favorites::defined_slot(script).is_none() {
+            row = row.child(crate::guide::hint(
+                tr("Assign"),
+                format!("{modifier}+1–9"),
+                cx,
+            ));
+            if self.preferences.slot(script).is_some() {
+                row = row.child(crate::guide::hint(tr("Clear"), format!("{modifier}+0"), cx));
+            }
+        }
+        row
+    }
+
     fn refresh_matches(&mut self) {
         self.matches = self
             .search
@@ -366,19 +403,30 @@ impl ListDelegate for Picker {
         &mut self,
         ix: IndexPath,
         _: &mut Window,
-        _: &mut Context<ListState<Self>>,
+        cx: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
         let name = SharedString::from(self.search.label(
             self.script(ix)?,
             &self.query,
             &self.preferences,
         ));
+        let key = self.preferences.shortcut(self.script(ix)?);
         Some(
             ListItem::new(SharedString::from(
                 self.script(ix)?.path.to_string_lossy().into_owned(),
             ))
+            .accessibility_label(
+                key.as_ref()
+                    .map_or_else(|| name.to_string(), |k| format!("{name} · {k}")),
+            )
             .py_2()
-            .child(name),
+            .child(
+                gpui_kit::component::h_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(gpui_kit::div().min_w_0().flex_1().truncate().child(name))
+                    .children(key.map(|k| crate::guide::cap(k, cx))),
+            ),
         )
     }
 

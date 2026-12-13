@@ -29,7 +29,7 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 
 - Try `dashtext scratchpad --floating` for a compact autosaving editor. Press Esc to keep working later or Ctrl+Enter to send the note to Inbox. The next Scratchpad opens fresh.
 - In the action picker (`Ctrl+Shift+P`), type `?` for suggestions, `!` for recent actions, `!failed` for failures or `!done` for successful runs on this draft. Add a search term to narrow the results.
-- Dashtext follows Omarchy’s language, shell font size and Hyprland corner rounding. The main controls support German, Spanish and French. Other languages fall back to English. Some messages and tools remain in English.
+- Dashtext follows Omarchy’s colors, language, font family, base size, rounding and reduced motion. You can still choose a separate editor typeface. The widget and common capture and shortcut labels cover all 50 Omarchy languages. The desktop app has broader coverage in English, German, Spanish and French. Untranslated text appears in English.
 - The Quickshell widget refreshes on changes, unlock, return from idle and menu open. It no longer polls. If an outside tool changes the database silently, open the menu to refresh.
 - In Quick Capture, press `Ctrl+Alt+T` to save to Inbox and review system tags. Confirm to assign them in Omatags. Canceling leaves the local draft intact. Use `Ctrl+Enter` for a local save as usual.
 - In the drafts window, press `Ctrl+Alt+Shift+T` to edit the saved draft’s system tags. Use `Ctrl+Alt+Y` to browse Omatags. Both commands use the shared Omatags picker when available. Enabling Omatags suggestions in Settings also adds a sidebar entry and a Quick Capture button.
@@ -248,6 +248,10 @@ Press `Ctrl+Alt+Shift+T` to edit a saved draft’s system tags. Omatags handles 
 If the shared picker is unavailable, Dashtext offers a manual editor. It uses the draft ID, tag changes and typed prefixes. Older versions without draft review receive no draft text.
 
 ### Keyboard shortcuts
+
+Press **F1** in the editor, Quick Capture or floating Scratchpad. Search by command, key or window name. Press **Esc** to return to your text. You can also choose **File → Keyboard shortcuts**.
+
+Quick Capture shows save and append keys as you type. The action picker shows assigned shortcuts beside each action. Its footer changes as you select an action or browse history.
 
 | Command | Shortcut |
 | --- | --- |
