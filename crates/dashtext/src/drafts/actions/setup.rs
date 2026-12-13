@@ -34,6 +34,13 @@ pub(super) fn prepare(
     window: &mut Window,
     cx: &mut App,
 ) {
+    // Run, Preview, Retry and assigned keys all require the same explicit Generate.
+    if script.is_ai() {
+        window.defer(cx, move |w, c| {
+            assist::open_script(script, snapshot, owner, w, c);
+        });
+        return;
+    }
     if let Some(action) = script.action.take() {
         match script
             .path

@@ -1,4 +1,7 @@
 //! File-based actions. Only trusted, explicitly installed files are run.
+mod assist;
+pub use assist::ai_presets;
+pub use assist::save_instruction;
 #[cfg(unix)]
 mod collection;
 pub mod recipe;
@@ -61,6 +64,9 @@ pub struct Prompt {
 #[derive(Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
+    Assist {
+        instruction: String,
+    },
     Include {
         action: String,
     },
@@ -173,6 +179,7 @@ pub fn parse(bytes: &[u8]) -> anyhow::Result<Action> {
             template::validate(s, &action.prompts).with_context(|| format!("step {}", index + 1))
         };
         match step {
+            Step::Assist { instruction } => action.validate_instruction(instruction)?,
             Step::Transform { .. } => {}
             Step::Copy { text }
             | Step::Template { text }
@@ -335,6 +342,7 @@ impl Action {
             ),
         ]
         .into_iter()
+        .chain(assist::builtins())
         .map(|(id, group, name, step)| {
             (
                 id,
@@ -411,6 +419,7 @@ impl Action {
             let render = |s: &str| snapshot.render(s, &result);
             let mut execute = || -> anyhow::Result<Option<String>> {
                 match step {
+                    Step::Assist { .. } => anyhow::bail!("AI edits require interactive review"),
                     Step::Include { .. } => anyhow::bail!("unresolved action"),
                     Step::Template { text } => return render(text).map(Some),
                     Step::AppendDraft { text, prepend } => {

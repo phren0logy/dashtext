@@ -54,6 +54,9 @@ impl Action {
                 snapshot.render(text, result.as_deref().unwrap_or_default())
             };
             let (title, detail) = match step {
+                Step::Assist { instruction } => {
+                    (crate::i18n::tr("Edit with AI…").into(), instruction.clone())
+                }
                 Step::Include { .. } => anyhow::bail!("unresolved action"),
                 Step::Template { text } => ("Render Template".into(), render(text)?),
                 Step::AppendDraft { text, prepend } => {

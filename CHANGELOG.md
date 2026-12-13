@@ -19,6 +19,7 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 ## [Unreleased]
 
 - Ask a local model server to edit the selected text or draft with Ctrl+J (Cmd+J on Mac). Review the suggestion before copying or saving.
+- Save reusable instructions and assign shortcuts through `@ai`. Review one draft at a time in Process Inbox.
 - Combine simple text filters with Draft → Text Actions…
 
 - Preview a built-in transformation and choose where the result goes. Replace the source, copy it, append it or create an Inbox draft.

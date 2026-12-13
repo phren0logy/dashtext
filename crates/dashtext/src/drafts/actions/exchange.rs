@@ -63,6 +63,19 @@ fn review(collection: Collection, dir: PathBuf, window: &mut Window, cx: &mut Ap
 }
 
 pub(in crate::drafts) fn export(window: &mut Window, cx: &mut App) {
+    window.open_dialog(cx, |dialog, _, _| {
+        dialog
+            .title(tr("Export actions?"))
+            .child(tr("The file includes saved AI instructions and any secrets in action definitions. Check it before sharing."))
+            .footer(tools::buttons(tr("Choose Folder…")))
+            .on_ok(|_, w, c| {
+                w.defer(c, choose_folder);
+                true
+            })
+    });
+}
+
+fn choose_folder(window: &mut Window, cx: &mut App) {
     let paths = cx.prompt_for_paths(PathPromptOptions {
         files: false,
         directories: true,

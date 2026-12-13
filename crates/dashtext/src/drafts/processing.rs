@@ -166,8 +166,24 @@ impl DraftsWindow {
         cx.stop_propagation();
     }
 
-    pub(super) fn processing_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn processing_bar(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let count = self.list.read(cx).delegate().len();
+        let assist = self.editor.read(cx).draft().and_then(|draft| {
+            if draft.folder() != Folder::Inbox || draft.content().trim().is_empty() {
+                return None;
+            }
+            crate::guide::action(
+                tr("Edit with AI…"),
+                &commands::AssistText,
+                DRAFTS_CONTEXT,
+                window,
+                cx,
+            )
+        });
         h_flex()
             .track_focus(&self.processing)
             .on_key_down(cx.listener(Self::process_key))
@@ -185,6 +201,7 @@ impl DraftsWindow {
                     .child(format!("{} · {count}", tr("Process Inbox"))),
             )
             .gap_y_1()
+            .children(assist)
             .children(
                 processing_keys()
                     .into_iter()
@@ -251,6 +268,35 @@ mod tests {
         }
         press(cx, window, &["escape", "g", "o"]);
         assert_eq!(test_support::contents(cx, Scope::Inbox), ["Firstgo"]);
+    }
+
+    #[gpui_kit::test]
+    fn process_inbox_ai_cancel_returns_to_navigation(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &["First", "Second"]);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        press(
+            cx,
+            window,
+            &["secondary-alt-i", "secondary-j", "text:adjust"],
+        );
+        cx.update_window(window.into(), |_, w, c| {
+            assert!(w.has_active_dialog(c));
+        })
+        .expect("AI dialog");
+        press(cx, window, &["escape", "j"]);
+        cx.update_window(window.into(), |_, w, c| {
+            assert!(!w.has_active_dialog(c));
+            assert!(drafts.read(c).processing.is_focused(w));
+            assert_eq!(
+                drafts.read(c).current_draft(c).expect("source").content(),
+                "First"
+            );
+        })
+        .expect("resume navigation");
+        press(cx, window, &["a"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["Second"]);
+        assert_eq!(test_support::contents(cx, Scope::Archive), ["First"]);
     }
 
     #[gpui_kit::test]

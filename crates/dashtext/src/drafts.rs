@@ -2,6 +2,7 @@
 
 mod actions;
 pub(crate) use actions::action_keys;
+pub(crate) use actions::assist::SAVE_AS_KEY;
 mod clients;
 mod editor;
 mod list;
@@ -1376,7 +1377,7 @@ impl Render for DraftsWindow {
                 )
             })
             .when(self.processing.is_focused(window), |root| {
-                root.child(self.processing_bar(cx))
+                root.child(self.processing_bar(window, cx))
             })
             .child(self.render_panes(window, cx))
     }

@@ -63,6 +63,15 @@ struct Script {
     action: Option<automation::Action>,
 }
 
+impl Script {
+    fn is_ai(&self) -> bool {
+        self.action
+            .as_ref()
+            .and_then(automation::Action::instruction)
+            .is_some()
+    }
+}
+
 fn discover(dir: &Path, mut warn: impl FnMut(String)) -> anyhow::Result<Vec<Script>> {
     let mut scripts = Vec::new();
     let entries = match fs::read_dir(dir) {
@@ -93,7 +102,7 @@ fn discover(dir: &Path, mut warn: impl FnMut(String)) -> anyhow::Result<Vec<Scri
                 }
             };
             #[cfg(not(unix))]
-            if action.filters().is_none() {
+            if action.filters().is_none() && action.instruction().is_none() {
                 continue;
             }
             let mut label = action.name.clone();
@@ -134,8 +143,8 @@ fn all_scripts(dir: &Path, warn: impl FnMut(String)) -> anyhow::Result<Vec<Scrip
             action: Some(action),
         });
     }
-    scripts.sort_by(|a, b| a.name.cmp(&b.name));
-    // Keep the existing default action in first place.
+    // Preserve the default action when AI entries are added.
+    scripts.sort_by(|a, b| (a.is_ai(), &a.name).cmp(&(b.is_ai(), &b.name)));
     for (key, label) in [
         (CAPTURE_CLIPBOARD, tr("Capture from Clipboard…")),
         (COPY_SELECTION, tr("Copy Selection or Draft")),
@@ -151,7 +160,13 @@ fn all_scripts(dir: &Path, warn: impl FnMut(String)) -> anyhow::Result<Vec<Scrip
 
 fn matches_query(script: &Script, query: &str) -> bool {
     if let Some(group) = query.strip_prefix('@') {
+        if let Some(filter) = group.strip_prefix("ai ") {
+            return script.is_ai() && script.name.to_lowercase().contains(filter.trim());
+        }
         let (group, name) = group.split_once('/').unwrap_or((group, ""));
+        if group == "ai" {
+            return script.is_ai() && script.name.to_lowercase().contains(name.trim());
+        }
         if matches!(favorites::key(script), CAPTURE_CLIPBOARD | COPY_SELECTION) {
             return "clipboard".starts_with(group.trim())
                 && script.name.to_lowercase().contains(name.trim());
@@ -356,7 +371,9 @@ impl Picker {
         } else {
             "Ctrl"
         };
-        let row = if self.query.starts_with('!') {
+        let row = if script.is_ai() {
+            row.child(crate::guide::hint(tr("Edit with AI…"), "Enter".into(), cx))
+        } else if self.query.starts_with('!') {
             row.child(crate::guide::hint(
                 tr("Review to Run Again"),
                 "Enter".into(),

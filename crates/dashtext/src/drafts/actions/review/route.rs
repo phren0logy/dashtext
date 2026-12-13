@@ -2,6 +2,11 @@
 use std::cell::Cell;
 use std::ops::Range;
 
+use gpui_kit::Div;
+use gpui_kit::FontWeight;
+use gpui_kit::Pixels;
+use gpui_kit::ScrollHandle;
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::ButtonVariants as _;
@@ -98,13 +103,107 @@ impl ResultText {
     }
 }
 
-fn compare(snapshot: &Snapshot, range: &Range<usize>, text: &str) -> String {
-    let original = &snapshot.draft.content()[range.clone()];
-    format!(
-        "{}\n{original}\n\n{}\n{text}",
-        tr("Original"),
-        tr("Suggestion")
-    )
+fn compare(before: SharedString, after: SharedString, w: &Window, cx: &App) -> Div {
+    let wide = w.viewport_size().width >= w.rem_size() * 42.;
+    let column = |label: &'static str, text: SharedString| {
+        let panel = v_flex().gap_2().min_w_0();
+        let panel = if wide {
+            panel.flex_1()
+        } else {
+            panel.flex_none()
+        };
+        panel
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .bg(cx.theme().muted)
+                    .rounded(cx.theme().radius)
+                    .child(label),
+            )
+            .child(div().px_2().child(text))
+    };
+    let body = if wide {
+        div().flex().flex_row()
+    } else {
+        v_flex()
+    };
+    body.gap_3()
+        .child(column(tr("Original"), before))
+        .child(column(tr("Suggestion"), after))
+}
+
+fn scroll_preview(key: &str, scroll: &ScrollHandle, window: &mut Window) -> bool {
+    let mut offset = scroll.offset();
+    let page = scroll.bounds().size.height * 0.9;
+    let end = -scroll.max_offset().y;
+    offset.y = match key {
+        "pageup" => offset.y + page,
+        "pagedown" => offset.y - page,
+        "up" => offset.y + window.line_height(),
+        "down" => offset.y - window.line_height(),
+        "home" => Pixels::default(),
+        "end" => end,
+        _ => return false,
+    }
+    .clamp(end, Pixels::default());
+    scroll.set_offset(offset);
+    window.refresh();
+    true
+}
+
+fn destinations(
+    output: &ResultText,
+    selected: &Rc<Cell<Route>>,
+    keys: &gpui_kit::FocusHandle,
+    scroll: ScrollHandle,
+) -> Div {
+    let replace = if output.range == (0..output.snapshot.draft.content().len()) {
+        tr("Replace Draft")
+    } else {
+        tr("Replace Selection")
+    };
+    let choices = [
+        ("1", Route::Replace, replace),
+        ("2", Route::Copy, tr("Copy")),
+        ("3", Route::Append, tr("Append to This Draft")),
+        ("4", Route::New, tr("New Inbox Draft")),
+    ];
+    let key_choice = Rc::clone(selected);
+    h_flex()
+        .mt_2()
+        .flex_wrap()
+        .gap_1()
+        .track_focus(keys)
+        .on_key_down(move |event, window, cx| {
+            if event.keystroke.modifiers != gpui_kit::Modifiers::default() {
+                return;
+            }
+            if scroll_preview(&event.keystroke.key, &scroll, window) {
+                cx.stop_propagation();
+            } else if let Some((_, route, _)) = choices
+                .iter()
+                .find(|(key, _, _)| *key == event.keystroke.key)
+            {
+                key_choice.set(*route);
+                cx.stop_propagation();
+                window.refresh();
+            }
+        })
+        .children(choices.into_iter().map(|(key, route, label)| {
+            let selected = Rc::clone(selected);
+            Button::new(key)
+                .small()
+                .ghost()
+                .label(format!("{key}  {label}"))
+                .selected(selected.get() == route)
+                .toggled(selected.get() == route)
+                .on_click(move |_, window, _| {
+                    selected.set(route);
+                    window.refresh();
+                })
+        }))
 }
 
 pub(in crate::drafts::actions) fn show(
@@ -115,82 +214,59 @@ pub(in crate::drafts::actions) fn show(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (title, preview) = if let Some(s) = script {
-        (
-            format!("{} · {}", tr("Preview"), s.name),
-            automation::excerpt(&text),
-        )
+    let ai = script.is_none_or(|s| s.action.as_ref().is_some_and(|a| a.instruction().is_some()));
+    let title = if ai {
+        tr("Review AI edit")
     } else {
-        (
-            tr("Review AI edit").to_owned(),
-            compare(&snapshot, &range, &text),
-        )
+        tr("Preview")
     };
+    let title = script.map_or_else(|| title.to_owned(), |s| format!("{title} · {}", s.name));
+    let original =
+        ai.then(|| SharedString::from(snapshot.draft.content()[range.clone()].to_owned()));
+    let preview = SharedString::from(if ai {
+        text.clone()
+    } else {
+        automation::excerpt(&text)
+    });
+    let scroll = ScrollHandle::new();
     let output = Rc::new(ResultText {
         snapshot,
         range,
         text,
         filename: script.map(|s| favorites::key(s).to_owned()),
     });
-    let initial = script.map_or(Route::Copy, |_| Route::Replace);
+    let initial = if ai { Route::Copy } else { Route::Replace };
     let selected = Rc::new(Cell::new(initial));
     let focus = cx.focus_handle();
     let keys = focus.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
-        let replace = if output.range == (0..output.snapshot.draft.content().len()) {
-            tr("Replace Draft")
+    window.open_dialog(cx, move |dialog, w, cx| {
+        let mut body = div()
+            .id("transform-output")
+            .max_h_64()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .text_sm();
+        let dialog = if let Some(before) = &original {
+            body = body.max_h(w.viewport_size().height * 0.48).child(compare(
+                before.clone(),
+                preview.clone(),
+                w,
+                cx,
+            ));
+            dialog
+                .w(w.rem_size() * 56.)
+                .max_w(w.viewport_size().width * 0.94)
         } else {
-            tr("Replace Selection")
+            body = body.child(preview.clone());
+            dialog
         };
-        let choices = [
-            ("1", Route::Replace, replace),
-            ("2", Route::Copy, tr("Copy")),
-            ("3", Route::Append, tr("Append to This Draft")),
-            ("4", Route::New, tr("New Inbox Draft")),
-        ];
-        let key_choice = Rc::clone(&selected);
-        let routes = h_flex()
-            .mt_2()
-            .flex_wrap()
-            .gap_1()
-            .track_focus(&keys)
-            .on_key_down(move |event, window, cx| {
-                if event.keystroke.modifiers == gpui_kit::Modifiers::default()
-                    && let Some((_, route, _)) = choices
-                        .iter()
-                        .find(|(key, _, _)| *key == event.keystroke.key)
-                {
-                    key_choice.set(*route);
-                    cx.stop_propagation();
-                    window.refresh();
-                }
-            })
-            .children(choices.into_iter().map(|(key, route, label)| {
-                let selected = Rc::clone(&selected);
-                Button::new(key)
-                    .small()
-                    .ghost()
-                    .label(format!("{key}  {label}"))
-                    .selected(selected.get() == route)
-                    .toggled(selected.get() == route)
-                    .on_click(move |_, window, _| {
-                        selected.set(route);
-                        window.refresh();
-                    })
-            }));
+        let routes = destinations(&output, &selected, &keys, scroll.clone());
         let owner = owner.clone();
         let output = Rc::clone(&output);
         let selected = Rc::clone(&selected);
         dialog
             .title(title.clone())
-            .child(
-                div()
-                    .id("transform-output")
-                    .max_h_64()
-                    .overflow_y_scroll()
-                    .text_sm()
-                    .child(preview.clone()),
-            )
+            .child(body)
             .child(routes)
             .footer(buttons(tr("Apply")))
             .on_ok(move |_, window, cx| {
@@ -219,6 +295,88 @@ mod tests {
 
     use super::*;
     use crate::test_support;
+
+    #[gpui_kit::test]
+    fn ai_review_in_processing_defaults_to_copy_and_keeps_source_focused(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &["Earlier", "Source"]);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        let handoff = all_scripts(dir.path(), |_| {})
+            .expect("actions")
+            .into_iter()
+            .find(|s| favorites::key(s) == ".builtin-ai-handoff")
+            .expect("handoff");
+        let press = |cx: &mut TestAppContext, keys: &[&str]| {
+            for key in keys {
+                cx.update_window(window.into(), |_, w, c| w.press(key, c))
+                    .expect("key");
+                cx.executor()
+                    .advance_clock(std::time::Duration::from_secs(1));
+                cx.run_until_parked();
+            }
+        };
+        let review = |cx: &mut TestAppContext, script: Option<&Script>| {
+            cx.update_window(window.into(), |_, w, c| {
+                drafts.update(c, |this, c| {
+                    assert!(this.processing.is_focused(w));
+                    let source = snapshot(this, w, c).expect("snapshot");
+                    let end = source.draft.content().len();
+                    let id = source.draft.id();
+                    show(
+                        script,
+                        c.weak_entity(),
+                        source,
+                        (0..end, "Suggestion".into()),
+                        w,
+                        c,
+                    );
+                    id
+                })
+            })
+            .expect("review")
+        };
+        let clipboard = |cx: &mut TestAppContext| {
+            cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()))
+        };
+        press(cx, &["secondary-alt-i"]);
+        cx.update(|c| c.write_to_clipboard(gpui_kit::ClipboardItem::new_string("old".into())));
+        let id = review(cx, None);
+        press(cx, &["1", "escape"]);
+        assert_eq!(clipboard(cx).as_deref(), Some("old"));
+        assert_eq!(review(cx, Some(&handoff)), id);
+        press(cx, &["enter"]);
+        assert_eq!(clipboard(cx).as_deref(), Some("Suggestion"));
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["Source", "Earlier"]
+        );
+        assert_eq!(review(cx, None), id);
+        press(cx, &["4", "enter"]);
+        assert_eq!(review(cx, Some(&handoff)), id);
+        press(cx, &["1"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["Suggestion", "Source", "Earlier"]
+        );
+        // A failing log write must not discard the user's confirmed edit.
+        rusqlite::Connection::open(dir.path().join("library.db"))
+            .expect("db")
+            .execute_batch("CREATE TRIGGER fail BEFORE INSERT ON action_runs BEGIN SELECT RAISE(ABORT,'busy'); END;")
+            .expect("trigger");
+        press(cx, &["enter", "a"]);
+        assert_eq!(test_support::contents(cx, Scope::Archive), ["Suggestion"]);
+        cx.update(|c| {
+            let lib = drafts.read(c).library.read(c);
+            assert_eq!(
+                lib.draft(id).expect("source").expect("draft").folder(),
+                Folder::Archive
+            );
+            let runs = lib.action_runs(id).expect("log");
+            assert_eq!(runs.len(), 1);
+            assert_eq!(runs[0].filename, favorites::key(&handoff));
+            assert!(runs[0].succeeded);
+        });
+    }
 
     #[gpui_kit::test]
     fn route_keys_stage_until_confirm_and_preserve_history(cx: &mut TestAppContext) {

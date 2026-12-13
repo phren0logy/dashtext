@@ -51,7 +51,7 @@ Dashtext is an open-source desktop app for quick capture and keyboard-driven tex
 
 ## Features
 
-In native builds after 0.10.0, press **Ctrl+J** (**Cmd+J** on Mac) to [edit with AI](resources/actions.md#edit-with-ai). Ask a model server on your computer to tighten a paragraph, extract tasks or follow your own instruction. Review the result before you copy or save it.
+In native builds after 0.10.0, press **Ctrl+J** (**Cmd+J** on Mac) to [edit with AI](resources/actions.md#edit-with-ai). Ask a model server on your computer to tighten a paragraph, extract tasks or follow your own instruction. Review the result before you copy or save it. Open the action picker and type `@ai` to [reuse an instruction](resources/actions.md#reuse-an-instruction) or assign a shortcut.
 
 ![The drafts window: sidebar with Inbox, Flagged, Archive, All and Trash, the draft list and the editor](assets/drafts-window.png)
 
@@ -300,6 +300,7 @@ Quick Capture shows save and append keys as you type. The action picker shows as
 | Toggle library and editor | `Ctrl+Shift+B` |
 | Quick Open / pin current draft | `Ctrl+O` / `Ctrl+Alt+P` |
 | Append capture to Today’s Note | `Ctrl+Alt+D` |
+| Edit with AI / save an instruction in the AI dialog | `Ctrl+J` / `Ctrl+Shift+S` |
 | Process Inbox / undo last move | `Ctrl+Alt+I` / `Ctrl+Alt+Z` |
 | Append / prepend in Quick Capture | `Ctrl+Shift+A` / `Ctrl+Shift+P` |
 | Select Drafts | `Ctrl+Shift+U` |
@@ -439,7 +440,7 @@ $env:DASHTEXT_SYNC_OFF = '1'
 .\target\windows\DashtextDesktop.exe capture
 ```
 
-Press **Ctrl+Enter** to save or **Esc** to keep the capture for later. **Ctrl+Shift+N** opens Quick Capture in the app. **Ctrl+Q** exits. Use **Ctrl+Shift+P** for built-in actions. Windows also runs filters made in **Text Actions…**. Scripts and advanced JSON actions require Linux or macOS.
+Press **Ctrl+Enter** to save or **Esc** to keep the capture for later. **Ctrl+Shift+N** opens Quick Capture in the app. **Ctrl+Q** exits. Use **Ctrl+Shift+P** for built-in actions. Windows also supports saved AI instructions and filters made in **Text Actions…**. Scripts and advanced JSON actions require Linux or macOS.
 
 In **Settings → Global Quick Capture**, choose **Ctrl+Alt+D** or **Ctrl+Shift+F10** to capture from another app while Dashtext is running. The default is **Off**. If another app owns the shortcut, choose a different one.
 

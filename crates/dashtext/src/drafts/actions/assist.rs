@@ -1,6 +1,6 @@
 //! A single explicit request, scoped to the current selection or draft.
 mod client;
-
+mod save;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -10,9 +10,14 @@ use gpui_kit::Entity;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::h_flex;
+use gpui_kit::component::input::IndentInline;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::OutdentInline;
+use gpui_kit::component::input::Textarea;
+use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::v_flex;
+pub(crate) use save::SAVE_AS_KEY;
 
 use super::*;
 use crate::drafts::tools;
@@ -20,7 +25,8 @@ use crate::library::Library;
 
 const SETTING: &str = "assist.server";
 struct Form {
-    prompt: Entity<InputState>,
+    prompt: Entity<TextareaState>,
+    script: RefCell<Option<Script>>,
     model: Entity<InputState>,
     port: Entity<InputState>,
     source: Snapshot,
@@ -33,8 +39,27 @@ pub(in crate::drafts) fn open(this: &DraftsWindow, w: &mut Window, c: &mut Conte
     let Some(source) = snapshot(this, w, c) else {
         return;
     };
-    let server: Server = this
-        .library
+    show(None, source, c.weak_entity(), w, c);
+}
+
+pub(super) fn open_script(
+    script: Script,
+    source: Snapshot,
+    owner: WeakEntity<DraftsWindow>,
+    w: &mut Window,
+    c: &mut App,
+) {
+    show(Some(script), source, owner, w, c);
+}
+
+fn show(
+    script: Option<Script>,
+    source: Snapshot,
+    owner: WeakEntity<DraftsWindow>,
+    w: &mut Window,
+    c: &mut App,
+) {
+    let server: Server = Library::global(c)
         .read(c)
         .setting(SETTING)
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -42,22 +67,40 @@ pub(in crate::drafts) fn open(this: &DraftsWindow, w: &mut Window, c: &mut Conte
             model: String::new(),
             port: 11434,
         });
-    let prompt = tools::field("", tr("How should this text change?"), w, c);
+    let instruction = script
+        .as_ref()
+        .and_then(|s| s.action.as_ref())
+        .and_then(automation::Action::instruction)
+        .unwrap_or_default();
+    let prompt = c.new(|cx| {
+        TextareaState::new(w, cx)
+            .soft_wrap(true)
+            .auto_grow(2, 5)
+            .submit_on_enter(true)
+            .placeholder(tr("How should this text change?"))
+            .default_value(instruction.to_owned())
+    });
     let focus = prompt.focus_handle(c);
     let form = Rc::new(Form {
         prompt,
         model: tools::field(&server.model, tr("Model name"), w, c),
         port: tools::field(&server.port.to_string(), tr("Port"), w, c),
         source,
-        owner: c.weak_entity(),
+        owner,
+        script: RefCell::new(script),
         waiting_focus: c.focus_handle(),
         pending: RefCell::new(None),
     });
     w.open_dialog(c, move |dialog, w, _| {
         let form = Rc::clone(&form);
         let waiting = form.pending.borrow().is_some();
+        let mut title = tr("Edit with AI…").to_owned();
+        if let Some(script) = form.script.borrow().as_ref() {
+            title.push_str(" · ");
+            title.push_str(&script.name);
+        }
         let dialog = dialog
-            .title(tr("Edit with AI…"))
+            .title(title)
             .w(w.rem_size() * 36.)
             .max_w(w.viewport_size().width * 0.94);
         if waiting {
@@ -105,24 +148,9 @@ impl Form {
         }
     }
 
-    fn fields(&self) -> gpui_kit::Div {
+    fn fields(self: &Rc<Self>) -> gpui_kit::Div {
         let mut presets = h_flex().flex_wrap().gap_1();
-        for (label, instruction) in [
-            (
-                tr("Tighten"),
-                tr("Make this concise. Preserve facts, tone and formatting."),
-            ),
-            (
-                tr("Tasks"),
-                tr(
-                    "Extract a Markdown checklist. Keep stated owners and deadlines. Do not invent any.",
-                ),
-            ),
-            (
-                tr("Summarize"),
-                tr("Summarize the main points and list unresolved questions."),
-            ),
-        ] {
+        for (label, instruction) in automation::ai_presets().into_iter().take(3) {
             let field = self.prompt.clone();
             presets = presets.child(Button::new(label).small().label(label).on_click(
                 move |_, w, c| {
@@ -137,18 +165,52 @@ impl Form {
             tr("Selected text")
         };
         let size = tr("%1 bytes").replace("%1", &self.range().len().to_string());
-        v_flex().gap_2()
+        let form = Rc::clone(self);
+        let notice = if flatpak() {
+            tr("Flatpak can’t reach a model server on the host.")
+        } else {
+            tr(
+                "Generate sends the text and instruction to this server. It may forward them. Dashtext remembers the model and port.",
+            )
+        };
+        v_flex()
+            .gap_2()
             .child(format!("{scope} · {size}"))
-            .child(Input::new(&self.prompt))
+            // Keep Tab for navigation, even when the instruction spans several lines.
+            .child(
+                gpui_kit::div()
+                    .capture_action(|_: &IndentInline, w, c| {
+                        c.stop_propagation();
+                        w.focus_next(c);
+                    })
+                    .capture_action(|_: &OutdentInline, w, c| {
+                        c.stop_propagation();
+                        w.focus_prev(c);
+                    })
+                    .child(Textarea::new(&self.prompt)),
+            )
             .child(presets)
-            .child(h_flex().gap_2().child("127.0.0.1").child(Input::new(&self.port)).child(Input::new(&self.model)))
-            .child(gpui_kit::div().text_sm().child(tr("Generate sends this text and instruction to the local server. It may forward them. Only the model and port are remembered.")))
+            .child(self.save_buttons())
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child("127.0.0.1")
+                    .child(Input::new(&self.port).aria_label(tr("Port")))
+                    .child(Input::new(&self.model).aria_label(tr("Model name"))),
+            )
+            .child(gpui_kit::div().text_sm().child(notice))
+            .capture_key_down(move |event, w, c| form.save_shortcut(event, w, c))
     }
 
     fn submit(self: &Rc<Self>, w: &mut Window, c: &mut App) -> anyhow::Result<()> {
         if self.pending.borrow().is_some() {
             return Ok(());
         }
+        ensure!(
+            !flatpak(),
+            "{}",
+            tr("Flatpak can’t reach a model server on the host.")
+        );
         let server = Server {
             port: self
                 .port
@@ -190,7 +252,12 @@ impl Form {
                     w.close_dialog(c);
                     w.defer(c, move |w, c| {
                         review::route::show(
-                            None, form.owner.clone(), form.source.clone(), (form.range(), text), w, c,
+                            form.script.borrow().as_ref(),
+                            form.owner.clone(),
+                            form.source.clone(),
+                            (form.range(), text),
+                            w,
+                            c,
                         );
                     });
                 } else {
@@ -204,4 +271,8 @@ impl Form {
         .detach();
         Ok(())
     }
+}
+
+fn flatpak() -> bool {
+    std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists()
 }

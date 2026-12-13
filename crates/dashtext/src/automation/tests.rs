@@ -474,6 +474,12 @@ fn preview_preserves_exact_output_and_range_only_for_pure_transforms() {
     let mut snap = fixture(&format!("{prefix}{selected} suffix"));
     snap.selection = prefix.len()..prefix.len() + selected.len();
     for (id, action) in Action::builtins() {
+        if action.instruction().is_some() {
+            let rows = action.preview(&snap).expect("preview");
+            assert!(rows.iter().all(|r| r.replacement.is_none()));
+            assert!(action.run(Path::new("."), &snap).is_err());
+            continue;
+        }
         if action.destination().is_some() {
             continue;
         }
@@ -508,4 +514,96 @@ fn preview_preserves_exact_output_and_range_only_for_pure_transforms() {
                 .all(|row| row.replacement.is_none())
         );
     }
+}
+
+#[test]
+fn ai_presets_open_only_for_review_and_have_stable_keys() {
+    let actions: Vec<_> = Action::builtins()
+        .filter(|(_, a)| a.instruction().is_some())
+        .collect();
+    assert_eq!(actions.len(), 8);
+    let mut ids = std::collections::HashSet::new();
+    for ((id, action), (label, instruction)) in actions.iter().zip(ai_presets()) {
+        assert!(id.starts_with("ai-") && ids.insert(id));
+        assert_eq!(action.group, "AI");
+        assert_eq!(action.name, label);
+        assert_eq!(action.instruction(), Some(instruction));
+        action
+            .validate_instruction(instruction)
+            .expect("valid preset");
+    }
+}
+
+#[test]
+fn assist_is_literal_and_cannot_be_automated() {
+    let text = "Explain [[selection]] and [[missing]]";
+    let dir = tempfile::tempdir().expect("dir");
+    let (_, action) = save_instruction(dir.path(), "Explain", text, None).expect("new action");
+    let snap = fixture("secret");
+    let rows = action.preview(&snap).expect("preview");
+    assert_eq!(rows[0].detail, text);
+    assert!(rows[0].replacement.is_none());
+    assert!(action.run(dir.path(), &snap).is_err());
+    let wrapper = parse(br#"{"name":"Calls AI","steps":[{"type":"include","action":"ai"}]}"#)
+        .expect("include");
+    assert!(wrapper.expand(&mut |_| Ok(action.clone())).is_err());
+    for invalid in [
+        r#"{"name":"bad","archive":true,"steps":[{"type":"assist","instruction":"x"}]}"#,
+        r#"{"name":"bad","prompts":[{"key":"x","label":"X"}],"steps":[{"type":"assist","instruction":"x"}]}"#,
+        r#"{"name":"bad","steps":[{"type":"assist","instruction":"x"},{"type":"copy"}]}"#,
+        r#"{"name":"bad","steps":[{"type":"assist","instruction":"x","model":"secret"}]}"#,
+    ] {
+        assert!(parse(invalid.as_bytes()).is_err());
+    }
+    for invalid in ["   ", "a\0b", &"β".repeat(2049)] {
+        assert!(save_instruction(dir.path(), "Test", invalid, None).is_err());
+    }
+    assert_eq!(fs::read_dir(dir.path()).expect("files").count(), 1);
+}
+
+#[test]
+fn saved_instructions_keep_identity_and_reject_stale_changes() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (path, old) = save_instruction(dir.path(), "A/B", "Tidy", None).expect("save");
+    assert_eq!(path.parent(), Some(dir.path()));
+    let (renamed, new) =
+        save_instruction(dir.path(), "Renamed", "Translate", Some((&path, &old))).expect("rename");
+    assert_eq!(renamed, path);
+    assert_eq!(new.name, "Renamed");
+    assert!(save_instruction(dir.path(), "Stale", "Overwrite", Some((&path, &old))).is_err());
+    assert_eq!(
+        parse(&read_file(&path).expect("read"))
+            .expect("parse")
+            .instruction(),
+        Some("Translate")
+    );
+    let special = br#"{"name":"Custom","group":"Work","shortcut":4,"steps":[{"type":"assist","instruction":"Think"}]}"#;
+    fs::write(&path, special).expect("edit");
+    let saved = parse(special).expect("parse");
+    let (_, updated) =
+        save_instruction(dir.path(), "Think again", "Explain", Some((&path, &saved)))
+            .expect("edit");
+    assert_eq!(updated.group, "Work");
+    assert_eq!(updated.shortcut, Some(4));
+}
+
+#[cfg(unix)]
+#[test]
+fn collection_keeps_the_instruction_and_its_identity() {
+    let source = tempfile::tempdir().expect("source");
+    let target = tempfile::tempdir().expect("target");
+    let file = source.path().join("collection.json");
+    let (path, _) =
+        save_instruction(source.path(), "Review", "Review [[literal]]", None).expect("save");
+    Collection::from_dir(source.path(), Some("AI"))
+        .expect("export")
+        .save(&file)
+        .expect("save");
+    Collection::read(&file)
+        .expect("read")
+        .install(target.path())
+        .expect("install");
+    let restored = target.path().join(path.file_name().expect("id"));
+    let action = parse(&read_file(&restored).expect("read")).expect("parse");
+    assert_eq!(action.instruction(), Some("Review [[literal]]"));
 }

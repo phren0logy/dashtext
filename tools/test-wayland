@@ -471,7 +471,7 @@ if command -v wl-paste >/dev/null; then
     unset app
 fi
 if command -v wl-paste >/dev/null && command -v python3 >/dev/null; then
-    # Copy once, then cancel a delayed reply. Fail if the unselected header left the editor.
+    # Save, assign, run in Process Inbox, then cancel a delayed reply. Fail if the unselected header left the editor.
     python3 - >"$sandbox/port" 2>"$sandbox/model.log" <<'PYTHON' &
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -484,6 +484,8 @@ class Handler(BaseHTTPRequestHandler):
         assert "Private header" not in str(body)
         assert body["messages"][1]["content"] == "The meeting is on Monday."
         assert body["model"] == "local-test"
+        if not delayed:
+            assert "Translate this sentence into French." in body["messages"][0]["content"]
         reply = {"finish_reason": "stop", "message": {"content": "La réunion a lieu lundi."}}
         data = json.dumps({"choices": [reply]}).encode()
         if delayed:
@@ -498,7 +500,7 @@ class Handler(BaseHTTPRequestHandler):
 
 with HTTPServer(("127.0.0.1", 0), Handler) as server:
     print(server.server_port, flush=True)
-    server.timeout = 20
+    server.timeout = 32
     for delayed in (False, True):
         server.handle_request()
 PYTHON
@@ -512,11 +514,25 @@ PYTHON
     press -M ctrl -k End -m ctrl -M shift -k Home -m shift
     press -M ctrl -k j -m ctrl
     press -d 15 'Translate this sentence into French.'
+    press -M ctrl -M shift -k s -m shift -m ctrl
+    press -d 15 'French sample' -k Return
+    press -k Escape
+    press -M ctrl -M shift -k p -m shift -m ctrl
+    press -d 20 '@ai/french sample'
+    press -M ctrl -k 3 -m ctrl
+    press -k Escape
+    press -M ctrl -M alt -k i -m alt -m ctrl
+    press -M ctrl -M alt -k 3 -m alt -m ctrl
+    [[ ! -s $sandbox/model.log ]]
     press -k Return
     sleep .5
     press -k Return
     [[ $(timeout 3 wl-paste --no-newline) == 'La réunion a lieu lundi.' ]]
     [[ $("$bin" get "$draft") == $'Private header\nThe meeting is on Monday.' ]]
+    expect "SELECT count(*) FROM action_runs WHERE filename LIKE 'ai-%.action.json' AND succeeded=1" 1
+    press -k f
+    expect "SELECT count(*) FROM drafts WHERE content LIKE 'Private header%' AND flagged=1" 1
+    press -k Escape
     press -M ctrl -k End -m ctrl -M shift -k Home -m shift
     press -M ctrl -k j -m ctrl
     press -d 15 'Translate again.'

@@ -39,6 +39,10 @@ impl Action {
                 );
                 ensure!(stack.len() < 8, "more than 8 nested actions");
                 let child = load(&action).with_context(|| format!("could not include {action}"))?;
+                ensure!(
+                    child.instruction().is_none(),
+                    "AI instructions cannot be included"
+                );
                 for prompt in child.prompts {
                     if let Some(prior) = self.prompts.iter().find(|p| p.key == prompt.key) {
                         ensure!(prior == &prompt, "conflicting prompt {}", prompt.key);

@@ -7,12 +7,32 @@ Open a saved draft and press **Ctrl+Shift+P** on Linux and Windows or **Cmd+Shif
 In a native desktop build, select text in a saved draft and press **Ctrl+J** (**Cmd+J** on Mac), or choose **Draft → Edit with AI…**. With no selection, Dashtext uses the whole draft. The dialog shows the scope and byte count.
 
 1. Enter the model name and port for a server you trust on this computer. The default port is `11434`. Dashtext needs an OpenAI-compatible `POST /v1/chat/completions` endpoint on `127.0.0.1` without authentication. It doesn’t install a model or start a server.
-2. Choose **Tighten**, **Tasks** or **Summarize**, or write an instruction such as “Turn these meeting notes into decisions and open questions.” You can edit the instruction before pressing **Generate**.
+2. Choose **Tighten**, **Extract Tasks** or **Summarize**, or write an instruction such as “Turn these meeting notes into decisions and open questions.” You can edit the instruction before pressing **Generate**.
 3. Compare the original and suggestion. **Enter** copies by default. Press **1** to replace, **2** to copy, **3** to append or **4** to create an Inbox draft, then **Enter** to confirm. **Esc** discards the suggestion.
 
 Generate sends the chosen text (up to 64 KiB) and instruction (up to 4 KiB) directly to that server. The server can log or forward them. Cancel stops waiting and cannot recall a request. Dashtext remembers the model and port and keeps prompts and replies out of the action log. Copied text may remain in clipboard history. Saved edits follow normal history and sync settings.
 
 Incomplete or empty replies and replies larger than 64 KiB are rejected. If the draft changes while you wait, start again with the current text. The network-isolated Flatpak cannot reach a host model server.
+
+### Reuse an instruction
+
+Press **Ctrl+Shift+P** and type `@ai`. Choose **Clean Dictation**, **Tighten**, **Extract Tasks**, **Summarize**, **Find the Handoff**, **Challenge This**, **Think It Through** or **Draft a Reply**. Enter opens the instruction for review. You can change it for one run. **Shift+Enter** adds a line.
+
+To save your own instruction, press **Ctrl+J**, type it and press **Ctrl+Shift+S**. Name the action and press **Enter**. Saving needs no model and sends nothing. In the AI dialog, **F2** updates a saved action or renames it without losing its shortcut. Use **Ctrl+Shift+S** to save a separate copy.
+
+To assign a shortcut, find the action in the picker and press **Ctrl+3** for an unused slot. Here **F2** stars the action. Press **Esc** to close the picker. **Ctrl+Alt+3** now opens that instruction. On Mac, use **Cmd** for Ctrl and **Option** for Alt.
+
+### Process one Inbox draft at a time
+
+Press **Ctrl+Alt+I**, then open an assigned instruction or press **Ctrl+J**. For example, try **Find the Handoff** on meeting notes to see who promised what, which dates are missing and one question to ask next.
+
+Check the text scope, instruction, model and port. Press **Enter** to generate. Use the arrows, Page Up, Page Down, Home or End to compare long results. The original and suggestion appear side by side when space permits and stack in narrow windows.
+
+Compare each commitment with the quoted sentence. A model can guess an owner or deadline even when asked to leave it unknown.
+
+After copying or canceling, **J** skips and **A** archives. Accepting a suggestion leaves filing up to you. Moving to another draft never sends it to the model.
+
+Saved instructions are plain text in local action files. Draft sync does not copy them. On Linux and Mac, exported collections include saved instructions. Check them before sharing. Each AI action stands alone and cannot run as part of a chain. The Flatpak can save and edit instructions but cannot generate replies.
 
 ## Try a transformation without changing the original
 
@@ -136,7 +156,7 @@ dashtext actions import-collection sharing.actions.json
 
 Group exports include referenced definitions from other groups. Collections can contain up to 128 JSON actions and 4 MiB. They exclude standalone executables and built-ins. Existing files are preserved. Resolve any name conflicts before importing.
 
-Only install collections you trust. Review embedded URLs, file paths, local script names, and shortcuts. Exported definitions include configured secrets such as HTTP headers. Remove those before sharing. Input supplied at run time stays out of the collection.
+Only install collections you trust. Review embedded URLs, file paths, local script names, and shortcuts. Exported definitions include saved instructions and configured secrets such as HTTP headers. Remove those before sharing. Input supplied at run time stays out of the collection.
 
 ## Build a multi-step action
 

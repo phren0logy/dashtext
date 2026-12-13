@@ -84,6 +84,34 @@ struct Row {
     key: String,
 }
 
+fn add_context_keys(result: &mut Vec<Row>, cx: &App) {
+    for (key, label) in crate::drafts::processing_keys() {
+        result.push(Row {
+            group: tr("Process Inbox"),
+            name: label.to_owned(),
+            key: key.to_owned(),
+        });
+    }
+    for (name, key) in [
+        (tr("Save as Action…"), crate::drafts::SAVE_AS_KEY),
+        (tr("Update Action…"), "F2"),
+        (tr("Generate"), "Enter"),
+    ] {
+        result.push(Row {
+            group: tr("Edit with AI…"),
+            name: name.to_owned(),
+            key: key.to_owned(),
+        });
+    }
+    for (name, key) in crate::drafts::action_keys(cx) {
+        result.push(Row {
+            group: tr("Run Action"),
+            name,
+            key,
+        });
+    }
+}
+
 fn rows(w: &Window, cx: &App) -> Vec<Row> {
     use commands::CAPTURE_CONTEXT as capture;
     use commands::DRAFTS_CONTEXT as drafts;
@@ -158,20 +186,7 @@ fn rows(w: &Window, cx: &App) -> Vec<Row> {
         tr("Save Draft"),
         &commands::SaveDraft,
     );
-    for (key, label) in crate::drafts::processing_keys() {
-        result.push(Row {
-            group: tr("Process Inbox"),
-            name: label.to_owned(),
-            key: key.to_owned(),
-        });
-    }
-    for (name, key) in crate::drafts::action_keys(cx) {
-        result.push(Row {
-            group: tr("Run Action"),
-            name,
-            key,
-        });
-    }
+    add_context_keys(&mut result, cx);
     let contexts = w.context_stack();
     if let Some((_, group)) = [
         (capture, tr("Quick Capture")),

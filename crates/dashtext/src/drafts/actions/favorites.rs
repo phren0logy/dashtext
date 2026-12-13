@@ -197,6 +197,38 @@ mod tests {
     use crate::test_support;
 
     #[test]
+    fn ai_entries_are_searchable_without_changing_the_default() {
+        let dir = tempfile::tempdir().expect("temp");
+        let (path, original) =
+            automation::save_instruction(dir.path(), "Find owners", "List owners", None)
+                .expect("save");
+        let scripts = all_scripts(dir.path(), |s| panic!("{s}")).expect("scripts");
+        assert!(!scripts[0].is_ai());
+        let selected = scripts.iter().find(|s| s.path == path).expect("discovered");
+        assert!(matches_query(selected, "@ai/owners"));
+        assert!(matches_query(selected, "@ai owners"));
+        let key = favorites::key(selected);
+        let mut prefs = Preferences::default();
+        prefs
+            .change(selected, &scripts, Edit::Assign(3))
+            .expect("assign");
+        automation::save_instruction(
+            dir.path(),
+            "Identify people",
+            "List people",
+            Some((&path, &original)),
+        )
+        .expect("rename");
+        let scripts = all_scripts(dir.path(), |s| panic!("{s}")).expect("scripts");
+        let renamed = scripts
+            .iter()
+            .find(|s| favorites::key(s) == key)
+            .expect("stable id");
+        assert!(matches_query(renamed, "@ai/people"));
+        assert_eq!(prefs.slot(renamed), Some(3));
+    }
+
+    #[test]
     fn favorites_sort_within_filters_and_protect_definition_shortcuts() {
         let dir = tempfile::tempdir().expect("directory");
         let mut scripts = all_scripts(dir.path(), |_| {}).expect("builtins");
