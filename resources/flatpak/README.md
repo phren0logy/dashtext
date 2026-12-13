@@ -29,10 +29,10 @@ After preparing the archive, run `DASHTEXT_FLATHUB_DIR=target/flatpak just test-
 
 ## Verify the published release
 
-From the matching checkout, point both checks at the complete local release directory. For v0.8.1 this downloads about 180 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
+From the matching checkout, point both checks at the complete local release directory. For v0.8.2 this downloads about 180 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
 
 ```sh
-release=target/release-arch/dashtext-omarchy-0.8.1
+release=target/release-arch/dashtext-omarchy-0.8.2
 DASHTEXT_RELEASE_DIR="$release" DASHTEXT_FLATHUB_DIR="$release" just test-release
 ```
 

@@ -28,6 +28,9 @@
   <content_rating type="oars-1.1"/>
   <supports><control>keyboard</control><control>pointing</control></supports>
   <releases>
+    <release version="0.8.2" date="2026-12-13">
+      <description><p>Continue Markdown lists, find untagged drafts and save searches as workspaces.</p></description>
+    </release>
     <release version="0.8.1" date="2026-12-13">
       <description><p>Complete tags with Tab and review local suggestions in the shared Omatags picker.</p></description>
     </release>
