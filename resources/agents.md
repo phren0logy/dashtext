@@ -1,6 +1,6 @@
 # Using Dashtext with an agent
 
-A local agent can save a handoff, find a previous decision or edit a draft you choose. The CLI works with the desktop app open or closed. These commands are in builds after the published 0.9.1 release. Check for `skill` in `dashtext --help` since development builds may still report 0.9.1.
+A local agent can save a handoff, find a previous decision or edit a draft you choose. The CLI works with the desktop app open or closed. Use Dashtext 0.9.2 or later. Run `dashtext skill` to check that your installation includes the guide.
 
 ## Choose access
 

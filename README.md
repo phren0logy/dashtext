@@ -21,16 +21,18 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 
 [Download the latest release](https://github.com/phren0logy/dashtext/releases/latest) · [Installation](#installation) · [Changelog](CHANGELOG.md) · [Agent guide](resources/agents.md)
 
-- In 0.9.1, press **F1** to search keyboard shortcuts. Quick Capture and the action picker show the keys you can use. The Omarchy widget shows your configured shortcuts.
-- Keep the app open on both devices to sync drafts, local tags, flags and folders. Use **Settings → Draft sync…** to turn sync off, exclude a device or review a Trash conflict. Flatpak stays offline.
-- Use Tab and Shift+Tab to move between Markdown table cells.
-- While processing the Inbox, press G for local tags or O for Heddly. If a save fails while unflagging a draft, the draft stays open for retry.
-
-### In development after 0.9.1
+### New in 0.9.2
 
 - [Save and resume agent handoffs](resources/agents.md), search drafts and check for edits before replacing text. Concurrent appends now queue.
 - [Export Markdown with optional YAML frontmatter](#import-and-export) from the File menu or CLI.
 - Recall a floating Quick Capture panel on Omarchy and see the available keys while choosing tags. [Sway users can add a focus rule](resources/omarchy/README.md#sway).
+
+### Earlier in 0.9
+
+- In 0.9.1, press **F1** to search keyboard shortcuts. Quick Capture and the action picker show the keys you can use. The Omarchy widget shows your configured shortcuts.
+- Keep the app open on both devices to sync drafts, local tags, flags and folders. Use **Settings → Draft sync…** to turn sync off, exclude a device or review a Trash conflict. Flatpak stays offline.
+- Use Tab and Shift+Tab to move between Markdown table cells.
+- While processing the Inbox, press G for local tags or O for Heddly. If a save fails while unflagging a draft, the draft stays open for retry.
 
 ## What’s new in 0.8
 
@@ -310,7 +312,7 @@ macOS uses `~/Library/Application Support/app.dashtext.Dashtext/` and Windows us
 
 ### Use Dashtext with a local agent
 
-In builds after the 0.9.1 release, run `dashtext skill install` to install the guide for agents that read `~/.agents/skills`. For Codex, use `dashtext skill install --dir ~/.codex/skills`. Run `dashtext skill` to read the instructions.
+In 0.9.2 or later, run `dashtext skill install` to install the guide for agents that read `~/.agents/skills`. For Codex, use `dashtext skill install --dir ~/.codex/skills`. Run `dashtext skill` to read the instructions.
 
 Give a trusted agent permission to run Dashtext as your desktop user with access to your library. The skill itself grants no access. For capture alone, use the [write-only API](#capture-from-other-apps).
 
@@ -328,7 +330,7 @@ To build locally on Omarchy or x86-64 Arch Linux, run these commands from this c
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-omarchy-0.9.1-1-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.9.2-1-x86_64.pkg.tar.zst
 ```
 
 If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.

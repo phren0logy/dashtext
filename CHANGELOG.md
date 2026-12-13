@@ -18,6 +18,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.9.2 — 2026-12-13
+
 - Export visible drafts with optional YAML frontmatter from the File menu or with `dashtext export DIR --frontmatter`. Plain Markdown remains the default.
 - Bring an existing Quick Capture panel to the front on Omarchy. Show keyboard hints while choosing tags.
 - Queue concurrent CLI appends so each writer sees the latest draft.
