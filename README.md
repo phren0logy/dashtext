@@ -289,7 +289,7 @@ To build locally on Omarchy or x86-64 Arch Linux, run these commands from this c
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-omarchy-0.8.0-1-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.8.1-1-x86_64.pkg.tar.zst
 ```
 
 If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.

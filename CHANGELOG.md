@@ -18,6 +18,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.8.1 — 2026-12-13
+
 - Complete existing tags with Tab in Quick Capture and the Tags dialog.
 - Open the shared Omatags picker for system tags. Local draft suggestions default to on when you open system tagging. Turn them off in Settings.
 
