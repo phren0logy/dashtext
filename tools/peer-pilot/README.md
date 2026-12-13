@@ -1,5 +1,7 @@
 # Peer delivery experiment
 
+This experiment is retired. Dashtext now relies on Tailscale for device trust and transport encryption. See the [current pilot](../sync-pilot/README.md).
+
 Run `cargo test --locked` here. This standalone Rust workspace tests synthetic batches in memory. It has no application dependency, user data, network or persistent keys.
 
 ## Boundary between clients and delivery

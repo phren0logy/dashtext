@@ -146,6 +146,8 @@ dependencies = [
  "automerge",
  "dashtext-core",
  "rusqlite",
+ "serde_json",
+ "tailnet-sync",
  "tempfile",
  "uuid",
 ]
@@ -577,6 +579,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tailnet-sync"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

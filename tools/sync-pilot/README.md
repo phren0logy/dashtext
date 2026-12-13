@@ -1,11 +1,29 @@
-# Offline draft sync pilot
+# Dashtext sync pilot
 
-This standalone test workspace simulates one synthetic draft on two peers. It has no desktop dependency, network access, user library path or command that accepts real data. Run from this directory.
+Run `just test-sync` from the repository root. These tests use synthetic data and require no tailnet. For keyboard conflict review, run `cargo run --locked --example review` here. Press R to restore, T to keep in Trash or C to cancel, then Enter. Both decisions retain the edited text.
+
+## Shared dependency
+
+`../tailnet-sync` is an exact source snapshot of the independent `tailnet-sync` repository at `c7574af918e0a1d6b22580ab1a395da4b47d06eb`. Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Omatags keep separate namespaces, policy files, journals and merge rules.
+
+## Two-machine check
+
+The separate command below uses the local Tailscale daemon, GNU timeout and TCP 49372 on the Tailscale IPv4 address. Each side checks the current network map, exact local DNS suffix, sharing flags and socket identity. The local tailnet ID is pinned on first use. No app pairing or extra keys are needed.
+
+In this directory on each machine, run
 
 ```sh
-cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
+cargo build --locked
+export DASHTEXT_PILOT_DIR="$(mktemp -d)"
+pilot=target/debug/dashtext-sync-pilot
+"$pilot" status
 ```
+
+Run `"$pilot" listen` on one machine and `"$pilot" sync NAME` on the other. Use the listener's short name from status. The listener exits after one connection. Repeat with the same directories and roles to test duplicate delivery. Use `interrupt NAME` in place of sync to disconnect before the first change. The listener should report an incomplete frame. Restart it before retrying.
+
+Sync defaults on. Use `off`, `on`, `exclude ID` or `allow ID` with the stable ID from status. These settings affect only this pilot directory. A direct exclusion cannot recall copies or prevent transfer through another device. Each session checks policy before sending and before and after receiving frames. An idle listener waits for a connection until stopped. No background service runs.
+
+On December 13, 2026, Strix detected the XPS disconnect. Both machines then merged independent edits and agreed on three changes and identical heads across two runs. Off and exclusion blocked outbound sync on the XPS. This test sends only a fixed synthetic change, verifies it before decoding and persists the merged Automerge document in SQLite. It does not transfer a real library.
 
 The standalone lockfile includes the local `dashtext-core` version. When bumping the release, run `cargo test --offline` here once to refresh it, then repeat the locked checks.
 
@@ -19,15 +37,15 @@ Each peer opens a temporary SQLite database per operation. An immediate transact
 
 ## Full-schema round trip
 
-The library test creates a temporary Dashtext database through `dashtext-core::Store`, including an Inbox draft with history, an unrelated archived draft and a workspace. It verifies a backup and restores it into two private directories. Each restore requires explicit enrollment in the same synthetic collection UUID. A missing or mismatched enrollment blocks projection even when the draft UUID matches. The peers use distinct test writer IDs.
+The library test creates a temporary Dashtext database through `dashtext-core::Store`, including an Inbox draft with history, an unrelated archived draft and a workspace. It verifies a backup and restores it into two private directories. The test assigns both copies the same synthetic collection UUID. A missing or mismatched collection blocks projection even when the draft UUID matches. The peers use distinct test writer IDs.
 
-Each peer edits its own copy offline. The pilot reads back the normalized tags, body and flag, exchanges Automerge changes, then writes the merged result through the store. Projection rejects a mismatched draft or a stale local version. Duplicate delivery of an already applied state skips writes, preserving revision history. Creation time and identity survive while edit timestamps and revision histories remain local.
+Each peer edits its own copy offline. The pilot reads back the normalized tags, body and flag, exchanges Automerge changes, then writes the journal and merged result in one SQLite transaction using test-only SQL. Projection rejects a mismatched draft or a stale local version. Duplicate delivery of an already applied state skips writes, preserving revision history. Creation time and identity survive while edit timestamps and revision histories remain local.
 
 Omatags bindings remain local. A future opt-in reference between independently enrolled collections should contain the Dashtext collection UUID and draft UUID only. It needs no title, text or path.
 
 ## Evidence
 
-All five tests passed on December 13, 2026.
+All eight reconnect tests passed on December 13, 2026.
 
 | Scenario | Observed result |
 | --- | --- |
@@ -39,8 +57,8 @@ All five tests passed on December 13, 2026.
 
 The Omatags durable reconnect experiments informed the transaction boundary and replay scenarios. Those experiments covered tag assignments and references. These tests exercise draft text and do not simulate power loss, torn writes or hostile peers.
 
+A writer exiting before commit left no partial journal, history or draft after reopening. Failure on the last tag rolled back local and remote changes. A delayed dependency survived restart, and an external edit blocked stale projection.
+
 ## Production boundary
 
-The full-schema test uses a single writer per copy. Journal writes and the store’s separate content, tags and flag operations do not share a transaction. A crash between them can leave partial state. Production needs atomic materialization or a resumable reconciliation step. The test collection ID checks routing only and provides no authentication.
-
-A real integration needs explicit enrollment, encryption, authenticated changes, revocation, bounded decoding and durable peer progress. The test actors are fixed synthetic IDs. The harness retains original version heads in memory and uses an unbounded local journal. Checkpointing must preserve unresolved alternatives and unintegrated changes. The live library and its history, search, undo, and backup behavior remain unchanged.
+The desktop app has no sync listener. The shared transport, full-schema transaction and terminal review are separate experiments. Production still needs automatic scheduling, library reconciliation on first contact, bounded history, peer progress, integration with the core writer and desktop conflict review. Test actors and document IDs are synthetic. The existing library schema is unchanged.

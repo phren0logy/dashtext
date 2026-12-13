@@ -349,7 +349,7 @@ Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
 - Flathub distribution
 - Signed browser extension distribution
-- **0.9 draft sync** — optionally sync drafts and their metadata between paired devices. Use Automerge to merge offline edits and encrypt transfers end to end. No central service required. Omatags stays separate. Run `just test-sync` for the [two-device library experiment](tools/sync-pilot/README.md) and [encrypted delivery tests](tools/peer-pilot/README.md). Both use synthetic data only.
+- **0.9 draft sync** — plan to sync automatically between Dashtext devices on the same tailnet. Tailscale handles device trust and encrypted connections. Turn sync off or exclude individual devices. Automerge merges offline edits. Omatags uses the same transport with separate data and settings. [The pilot](tools/sync-pilot/README.md) uses synthetic drafts only. The desktop app does not sync yet.
 - Mobile apps later
 
 ## Contributing

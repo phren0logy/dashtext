@@ -44,8 +44,8 @@ test *ARGS:
 
 # Exercise offline draft merging without opening the desktop library.
 test-sync:
-    cargo test --locked --manifest-path tools/sync-pilot/Cargo.toml
-    cargo test --locked --manifest-path tools/peer-pilot/Cargo.toml
+    cargo test --locked --all-targets --manifest-path tools/sync-pilot/Cargo.toml
+    cargo test --locked --manifest-path tools/tailnet-sync/Cargo.toml
 
 # Build a local Arch package without installing it or changing desktop settings.
 package-arch:

@@ -64,11 +64,12 @@ struct Peer {
 }
 
 impl Peer {
-    fn new(actor: u8) -> Result<Self> {
+    fn new(actor: u8, init: impl FnOnce(&Self) -> Result<()>) -> Result<Self> {
         let peer = Self {
             dir: tempfile::tempdir()?,
             actor,
         };
+        init(&peer)?;
         peer.open()?.execute_batch(
             "PRAGMA journal_mode=WAL;
              CREATE TABLE log (hash BLOB PRIMARY KEY, bytes BLOB NOT NULL) STRICT;
@@ -80,6 +81,7 @@ impl Peer {
     fn open(&self) -> Result<Connection> {
         let db = Connection::open(self.dir.path().join("pilot.db"))?;
         db.pragma_update(None, "synchronous", "FULL")?;
+        db.pragma_update(None, "foreign_keys", "ON")?;
         Ok(db)
     }
 
@@ -100,7 +102,11 @@ impl Peer {
     }
 
     // Use the same durable path for local changes and received deltas.
-    fn publish(&self, prepare: impl FnOnce(&mut AutoCommit) -> Result<Vec<Change>>) -> Result<()> {
+    fn publish(
+        &self,
+        prepare: impl FnOnce(&mut AutoCommit) -> Result<Vec<Change>>,
+        materialize: impl FnOnce(&Connection, &AutoCommit) -> Result<()>,
+    ) -> Result<()> {
         let mut db = self.open()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut doc = self.load(&tx)?;
@@ -117,18 +123,19 @@ impl Peer {
              SET body=excluded.body, folder=excluded.folder",
             params![view.text, view.folder],
         )?;
+        materialize(&tx, &doc)?;
         tx.commit()?;
         Ok(())
     }
 
     fn write(&self, mutate: impl FnOnce(&mut AutoCommit) -> Result<()>) -> Result<()> {
-        self.publish(|doc| {
-            mutate(doc)?;
-            let hash = doc.commit().context("expected a change")?;
-            Ok(vec![
-                doc.get_change_by_hash(&hash).context("missing change")?,
-            ])
-        })
+        self.publish(
+            |doc| {
+                mutate(doc)?;
+                commit_change(doc)
+            },
+            |_, _| Ok(()),
+        )
     }
 
     fn edit(&self, text: &str, tag: &str) -> Result<()> {
@@ -141,10 +148,13 @@ impl Peer {
     }
 
     fn receive(&self, changes: &[Change]) -> Result<()> {
-        self.publish(|doc| {
-            doc.apply_changes(changes.iter().cloned())?;
-            Ok(changes.to_vec())
-        })
+        self.publish(
+            |doc| {
+                doc.apply_changes(changes.iter().cloned())?;
+                Ok(changes.to_vec())
+            },
+            |_, _| Ok(()),
+        )
     }
 
     fn read(&self) -> Result<AutoCommit> {
@@ -163,16 +173,24 @@ impl Peer {
     }
 }
 
+fn commit_change(doc: &mut AutoCommit) -> Result<Vec<Change>> {
+    let hash = doc.commit().context("expected a change")?;
+    Ok(vec![
+        doc.get_change_by_hash(&hash).context("missing change")?,
+    ])
+}
+
 fn pair() -> Result<(Peer, Peer, Vec<ChangeHash>)> {
-    pair_with("Café", |_, _| Ok(()))
+    pair_with(|_| Ok(()), "Café", |_, _| Ok(()))
 }
 
 fn pair_with(
+    init: impl Fn(&Peer) -> Result<()>,
     text: &str,
     metadata: impl FnOnce(&mut AutoCommit, ObjId) -> Result<()>,
 ) -> Result<(Peer, Peer, Vec<ChangeHash>)> {
-    let a = Peer::new(1)?;
-    let b = Peer::new(2)?;
+    let a = Peer::new(1, &init)?;
+    let b = Peer::new(2, init)?;
     a.write(|doc| {
         let body = doc.put_object(ROOT, "body", ObjType::Text)?;
         doc.splice_text(body, 0, 0, text)?;
