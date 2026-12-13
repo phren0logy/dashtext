@@ -6,13 +6,23 @@ Open a saved draft and press **Ctrl+Shift+P** on Linux and Windows or **Cmd+Shif
 
 In a native desktop build, select text in a saved draft and press **Ctrl+J** (**Cmd+J** on Mac), or choose **Draft → Edit with AI…**. With no selection, Dashtext uses the whole draft. The dialog shows the scope and byte count.
 
-1. Enter the model name and port for a server you trust on this computer. The default port is `11434`. Dashtext needs an OpenAI-compatible `POST /v1/chat/completions` endpoint on `127.0.0.1` without authentication. It doesn’t install a model or start a server.
+1. Click a provider or press **F6** to cycle through them. Check the destination before sending. Dashtext remembers the last choice on this device. Saved actions contain no provider settings.
 2. Choose **Tighten**, **Extract Tasks** or **Summarize**, or write an instruction such as “Turn these meeting notes into decisions and open questions.” You can edit the instruction before pressing **Generate**.
 3. Compare the original and suggestion. **Enter** copies by default. Press **1** to replace, **2** to copy, **3** to append or **4** to create an Inbox draft, then **Enter** to confirm. **Esc** discards the suggestion.
 
-Generate sends the chosen text (up to 64 KiB) and instruction (up to 4 KiB) directly to that server. The server can log or forward them. Cancel stops waiting and cannot recall a request. Dashtext remembers the model and port and keeps prompts and replies out of the action log. Copied text may remain in clipboard history. Saved edits follow normal history and sync settings.
+**Generate** sends the chosen text (up to 64 KiB) and instruction (up to 4 KiB) once. Dashtext never switches providers on failure. **Esc** stops waiting but cannot recall a request. Dashtext keeps prompts and replies out of the action log. Copied text may remain in clipboard history. Saved edits follow normal history and sync settings.
 
-Incomplete or empty replies and replies larger than 64 KiB are rejected. If the draft changes while you wait, start again with the current text. The network-isolated Flatpak cannot reach a host model server.
+Empty replies and replies larger than 64 KiB are rejected. If the draft changes while you wait, start again with the current text. The Flatpak can save instructions but cannot generate replies.
+
+### Choose a provider
+
+**Server** takes an OpenAI-compatible base URL and model name. For example, use `http://127.0.0.1:11434/v1` or `http://workstation:8080/v1`. Dashtext adds `/chat/completions`. Use HTTP or HTTPS on localhost or another verified Tailscale device you own. Enter its short name, full MagicDNS name or Tailscale IPv4 address. Draft sync can stay off.
+
+Dashtext uses [async-openai](https://crates.io/crates/async-openai) and ignores ambient OpenAI keys and endpoints. Redirects, public servers and credentials in URLs are blocked. Use a server that needs no API key or configure authentication in your own gateway or CLI. A server can forward or log text.
+
+**Codex**, **Claude Code**, **LLM** and **AIChat** use an installed command (`codex`, `claude`, `llm` or `aichat`). Sign in or configure the tool first. Make sure the desktop app can find it on PATH. Leave the model blank for the tool’s default. Dashtext requests a one-off response and limits agent tools. The command runs with your account and can access files, log text or contact cloud services. Check the tool’s configuration before sending private text.
+
+**Custom** takes an absolute path to a trusted executable (`.exe` on Windows). Dashtext runs it directly without arguments in an empty temporary folder. Standard input contains an editing instruction followed by a single JSON line with `instruction` and `source`. Return plain UTF-8 on standard output and exit successfully within two minutes. Esc stops the direct child process. A separate process it launched may continue.
 
 ### Reuse an instruction
 
@@ -26,13 +36,13 @@ To assign a shortcut, find the action in the picker and press **Ctrl+3** for an 
 
 Press **Ctrl+Alt+I**, then open an assigned instruction or press **Ctrl+J**. For example, try **Find the Handoff** on meeting notes to see who promised what, which dates are missing and one question to ask next.
 
-Check the text scope, instruction, model and port. Press **Enter** to generate. Use the arrows, Page Up, Page Down, Home or End to compare long results. The original and suggestion appear side by side when space permits and stack in narrow windows.
+Check the text scope, instruction, provider and model. Press **Enter** to generate. Use the arrows, Page Up, Page Down, Home or End to compare long results. The original and suggestion appear side by side when space permits and stack in narrow windows.
 
 Compare each commitment with the quoted sentence. A model can guess an owner or deadline even when asked to leave it unknown.
 
 After copying or canceling, **J** skips and **A** archives. Accepting a suggestion leaves filing up to you. Moving to another draft never sends it to the model.
 
-Saved instructions are plain text in local action files. Draft sync does not copy them. On Linux and Mac, exported collections include saved instructions. Check them before sharing. Each AI action stands alone and cannot run as part of a chain. The Flatpak can save and edit instructions but cannot generate replies.
+Saved instructions are plain text in local action files. Draft sync does not copy them. On Linux and Mac, exported collections include saved instructions. Check them before sharing. Each AI action stands alone and cannot run as part of a chain.
 
 ## Try a transformation without changing the original
 

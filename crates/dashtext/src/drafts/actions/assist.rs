@@ -1,11 +1,12 @@
 //! A single explicit request, scoped to the current selection or draft.
+mod cli;
 mod client;
+mod provider;
 mod save;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use client::Request;
-use client::Server;
 use gpui_kit::Entity;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
@@ -17,6 +18,7 @@ use gpui_kit::component::input::OutdentInline;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::v_flex;
+use provider::Provider;
 pub(crate) use save::SAVE_AS_KEY;
 
 use super::*;
@@ -27,8 +29,7 @@ const SETTING: &str = "assist.server";
 struct Form {
     prompt: Entity<TextareaState>,
     script: RefCell<Option<Script>>,
-    model: Entity<InputState>,
-    port: Entity<InputState>,
+    provider: Provider,
     source: Snapshot,
     owner: WeakEntity<DraftsWindow>,
     waiting_focus: gpui_kit::FocusHandle,
@@ -59,14 +60,8 @@ fn show(
     w: &mut Window,
     c: &mut App,
 ) {
-    let server: Server = Library::global(c)
-        .read(c)
-        .setting(SETTING)
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(Server {
-            model: String::new(),
-            port: 11434,
-        });
+    let setting = Library::global(c).read(c).setting(SETTING);
+    let provider = Provider::new(setting.as_deref(), w, c);
     let instruction = script
         .as_ref()
         .and_then(|s| s.action.as_ref())
@@ -83,8 +78,7 @@ fn show(
     let focus = prompt.focus_handle(c);
     let form = Rc::new(Form {
         prompt,
-        model: tools::field(&server.model, tr("Model name"), w, c),
-        port: tools::field(&server.port.to_string(), tr("Port"), w, c),
+        provider,
         source,
         owner,
         script: RefCell::new(script),
@@ -166,13 +160,6 @@ impl Form {
         };
         let size = tr("%1 bytes").replace("%1", &self.range().len().to_string());
         let form = Rc::clone(self);
-        let notice = if flatpak() {
-            tr("Flatpak can’t reach a model server on the host.")
-        } else {
-            tr(
-                "Generate sends the text and instruction to this server. It may forward them. Dashtext remembers the model and port.",
-            )
-        };
         v_flex()
             .gap_2()
             .child(format!("{scope} · {size}"))
@@ -191,15 +178,12 @@ impl Form {
             )
             .child(presets)
             .child(self.save_buttons())
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child("127.0.0.1")
-                    .child(Input::new(&self.port).aria_label(tr("Port")))
-                    .child(Input::new(&self.model).aria_label(tr("Model name"))),
-            )
-            .child(gpui_kit::div().text_sm().child(notice))
-            .capture_key_down(move |event, w, c| form.save_shortcut(event, w, c))
+            .child(self.provider_fields())
+            .capture_key_down(move |event, w, c| {
+                if !form.provider_key(event, w, c) {
+                    form.save_shortcut(event, w, c);
+                }
+            })
     }
 
     fn submit(self: &Rc<Self>, w: &mut Window, c: &mut App) -> anyhow::Result<()> {
@@ -209,20 +193,10 @@ impl Form {
         ensure!(
             !flatpak(),
             "{}",
-            tr("Flatpak can’t reach a model server on the host.")
+            tr("AI editing requires a native installation.")
         );
-        let server = Server {
-            port: self
-                .port
-                .read(c)
-                .value()
-                .trim()
-                .parse()
-                .context(tr("Enter a model and a valid local port."))?,
-            model: self.model.read(c).value().trim().to_owned(),
-        };
         let request = Request {
-            server,
+            server: self.provider.read(c)?,
             instruction: self.prompt.read(c).value().trim().to_owned(),
             source: self
                 .source
@@ -262,7 +236,8 @@ impl Form {
                     });
                 } else {
                     w.refresh();
-                    let message = tr("No complete reply. Check the local server, port and model, then try again.");
+                    let message =
+                        tr("No complete reply. Check the provider and model, then try again.");
                     w.push_notification(Notification::error(message), c);
                     form.prompt.focus_handle(c).focus(w, c);
                 }

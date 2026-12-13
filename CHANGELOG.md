@@ -18,7 +18,7 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
-- Ask a local model server to edit the selected text or draft with Ctrl+J (Cmd+J on Mac). Review the suggestion before copying or saving.
+- Use a local or Tailscale model server or an installed AI CLI to edit the selected text or draft with Ctrl+J (Cmd+J on Mac). Review the suggestion before copying or saving.
 - Save reusable instructions and assign shortcuts through `@ai`. Review one draft at a time in Process Inbox.
 - Combine simple text filters with Draft → Text Actions…
 

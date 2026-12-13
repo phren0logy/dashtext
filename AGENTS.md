@@ -12,7 +12,7 @@ Use the [project boundaries](README.md#project-scope) when proposing, implementi
 
 Prefer an existing command, action or public integration API. Keep system tag UI and inference in Heddly, shared transport and peer checks in tailnet-sync, and desktop wiring in the optional integration. Change shared behavior in its owning repository and update the tested dependency here. Add a new abstraction only for a demonstrated need.
 
-For AI editing, show the input scope and destination before sending anything. Send only the requested text and instruction on an explicit command. Treat replies as text, let users review them and require a choice before changing a draft. Keep capture and editing usable offline without a model.
+Use a maintained SDK or an installed CLI for model requests. Keep provider selection on the device and out of saved actions. Keep provider routing, authentication and inference outside Dashtext. For AI editing, show the input scope and destination before sending anything. Send only the requested text and instruction on an explicit command. Treat replies as text, let users review them and require a choice before changing a draft. Keep capture and editing usable offline without a model.
 
 ## Interaction conventions
 

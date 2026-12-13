@@ -51,7 +51,7 @@ Dashtext is an open-source desktop app for quick capture and keyboard-driven tex
 
 ## Features
 
-In native builds after 0.10.0, press **Ctrl+J** (**Cmd+J** on Mac) to [edit with AI](resources/actions.md#edit-with-ai). Ask a model server on your computer to tighten a paragraph, extract tasks or follow your own instruction. Review the result before you copy or save it. Open the action picker and type `@ai` to [reuse an instruction](resources/actions.md#reuse-an-instruction) or assign a shortcut.
+In native builds after 0.10.0, press **Ctrl+J** (**Cmd+J** on Mac) to [edit with AI](resources/actions.md#edit-with-ai). Use a local or Tailscale model server, Codex, Claude Code, LLM, AIChat or a trusted command to tighten a paragraph, extract tasks or follow your own instruction. Review the result before you copy or save it. Open the action picker and type `@ai` to [reuse an instruction](resources/actions.md#reuse-an-instruction) or assign a shortcut.
 
 ![The drafts window: sidebar with Inbox, Flagged, Archive, All and Trash, the draft list and the editor](assets/drafts-window.png)
 

@@ -486,8 +486,10 @@ class Handler(BaseHTTPRequestHandler):
         assert body["model"] == "local-test"
         if not delayed:
             assert "Translate this sentence into French." in body["messages"][0]["content"]
-        reply = {"finish_reason": "stop", "message": {"content": "La réunion a lieu lundi."}}
-        data = json.dumps({"choices": [reply]}).encode()
+        assert self.headers.get("Authorization") == "Bearer local"
+        assert "OpenAI-Organization" not in self.headers and "OpenAI-Project" not in self.headers
+        reply = {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "La réunion a lieu lundi."}}
+        data = json.dumps({"id": "test", "created": 0, "model": "local-test", "object": "chat.completion", "choices": [reply]}).encode()
         if delayed:
             time.sleep(2)
         try:
@@ -510,7 +512,9 @@ PYTHON
     [[ $port =~ ^[0-9]+$ ]]
     draft=$("$bin" new --verbatim $'Private header\nThe meeting is on Monday.')
     sql "INSERT OR REPLACE INTO settings(key,value) VALUES('assist.server',json_object('port',$port,'model','local-test'))"
-    launch
+    # Simulate ambient SDK configuration. None of it may reach the model.
+    OPENAI_BASE_URL=http://127.0.0.1:1 OPENAI_API_KEY=test-only \
+        OPENAI_ORG_ID=test-org OPENAI_PROJECT_ID=test-project launch
     press -M ctrl -k End -m ctrl -M shift -k Home -m shift
     press -M ctrl -k j -m ctrl
     press -d 15 'Translate this sentence into French.'
@@ -548,6 +552,35 @@ PYTHON
     wait "$app"
     unset app
     echo 'Wayland selection-only AI review, copy and cancellation passed.'
+    # Use only private stand-ins, even if an unexpected provider is selected.
+    cat >"$sandbox/codex" <<'PYTHON'
+#!/usr/bin/env python3
+import json, sys
+assert "--ephemeral" in sys.argv and "--sandbox" in sys.argv
+assert "Private header" not in str(sys.argv)
+assert "Monday" not in str(sys.argv)
+request = json.loads(sys.stdin.read().splitlines()[-1])
+assert request == {"instruction":"Rewrite this.", "source":"The meeting is on Monday. Still editing."}
+print("CLI review", end="")
+PYTHON
+    chmod +x "$sandbox/codex"
+    for cmd in claude llm aichat; do ln -s /usr/bin/false "$sandbox/$cmd"; done
+    PATH="$sandbox:$PATH" launch
+    press -M ctrl -k End -m ctrl -M shift -k Home -m shift
+    press -M ctrl -k j -m ctrl
+    press -d 15 'Rewrite this.'
+    press -k F6
+    expect "SELECT json_extract(value,'$.url') LIKE 'http://127.0.0.1:%/v1' FROM settings WHERE key='assist.server'" 1
+    press -k Return
+    sleep .5
+    press -k Return
+    [[ $(timeout 3 wl-paste --no-newline) == 'CLI review' ]]
+    expect "SELECT json_extract(value,'$.url') FROM settings WHERE key='assist.server'" 'cli:codex'
+    [[ $("$bin" get "$draft") == $'Private header\nThe meeting is on Monday. Still editing.' ]]
+    press -M ctrl -k q -m ctrl
+    wait "$app"
+    unset app
+    echo 'Wayland provider switch and stdin-only CLI review passed.'
 fi
 echo 'Wayland action favorites and shortcuts passed.'
 shopt -s nullglob

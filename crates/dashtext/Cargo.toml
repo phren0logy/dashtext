@@ -29,10 +29,12 @@ serde_json.workspace = true
 url = "2.5"
 http = "1"
 http-body-util = "0.1"
-hyper = { version = "1", features = ["client", "http1"] }
-hyper-util = { version = "0.1", features = ["tokio"] }
+async-openai = { version = "0.43", default-features = false, features = ["chat-completion", "middleware"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+tower = { version = "0.5", features = ["util"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
-tokio = { version = "1", features = ["rt", "time", "net", "macros"] }
+tokio = { version = "1", features = ["rt", "time", "net", "macros", "io-util", "process"] }
 sha2 = "0.10"
 getrandom = "0.4"
 tempfile.workspace = true
@@ -42,6 +44,9 @@ base64 = "0.22"
 notify.workspace = true
 ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "global_shortcuts"] }
 futures-lite = "2"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+if-addrs = "0.14"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
 automerge = "=0.12.0"
@@ -56,7 +61,6 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSWo
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["UI_ViewManagement"] }
 windows-sys = { version = "0.61.2", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-tokio = { version = "1", features = ["io-util", "macros"] }
 
 [dev-dependencies]
 rusqlite.workspace = true
