@@ -44,6 +44,14 @@ web-ext sign --channel unlisted --source-dir target/browser/firefox --artifacts-
 
 Keep credentials out of shell history and build artifacts. Verify the returned signed XPI in a fresh Firefox profile before distributing it. For a public listing, use the listed submission flow in the developer hub with the materials above. Desktop Firefox 140 supports the declared consent metadata. Android is outside this extension’s scope. The Mozilla linter may warn that Android introduced the same key in version 142.
 
+Before distributing the returned XPI, compare it with the original upload ZIP. Keep both files unchanged.
+
+```sh
+DASHTEXT_BROWSER_DIR=target/browser DASHTEXT_FIREFOX_XPI=/path/to/returned.xpi just test-release
+```
+
+This checks that only signing metadata was added. Firefox still needs to verify the signature during normal installation in a fresh profile.
+
 ## Chrome Web Store
 
 Upload the Chrome ZIP through the [developer dashboard](https://chrome.google.com/webstore/devconsole/) after owner approval. Supply the listing copy, screenshots, permissions explanations, privacy details and reviewer steps above. Confirm the public support contact, publisher identity and distribution settings. Save as a draft for review before submitting.

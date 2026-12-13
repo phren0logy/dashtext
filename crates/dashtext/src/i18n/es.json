@@ -351,6 +351,9 @@
   "Couldn’t send the scratchpad to Inbox. Your text is kept here.": "No se pudo enviar el bloc de notas a la bandeja de entrada. Tu texto sigue aquí.",
   "↑ ↓ choose · Tab completes · Enter adds selection or saves": "↑ ↓ elegir · Tab completa · Enter agrega la selección o guarda",
   "Draft suggestions": "Sugerencias para borradores",
-  "Use draft text": "Usar texto del borrador",
-  "Off": "Desactivadas"
+  "Off": "Desactivadas",
+  "Share with Omatags": "Compartir con Omatags",
+  "Omatags controls whether a server may receive draft excerpts.": "En Omatags decides si un servidor puede recibir fragmentos del borrador.",
+  "G Tags": "G Etiquetas",
+  "O Omatags": "O Omatags"
 }

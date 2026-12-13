@@ -79,7 +79,7 @@ impl Controls {
                 cx,
             ),
             suggestions: choice(
-                vec![tr("Use draft text"), tr("Off")],
+                vec![tr("Share with Omatags"), tr("Off")],
                 usize::from(p.draft_suggestions == crate::preferences::DraftSuggestions::Off),
                 window,
                 cx,
@@ -117,7 +117,7 @@ impl Controls {
             reduce_motion: selected(&self.motion, cx) == 1,
             resident: selected(&self.resident, cx) == 1,
             draft_suggestions: if selected(&self.suggestions, cx) == 0 {
-                crate::preferences::DraftSuggestions::Local
+                crate::preferences::DraftSuggestions::Omatags
             } else {
                 crate::preferences::DraftSuggestions::Off
             },
@@ -220,6 +220,14 @@ impl DraftsWindow {
                             (tr("Capture tags"), &controls.omatags),
                             (tr("Draft suggestions"), &controls.suggestions),
                         ))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(tr(
+                                    "Omatags controls whether a server may receive draft excerpts.",
+                                )),
+                        )
                         .child(
                             div()
                                 .text_xs()

@@ -351,6 +351,9 @@
   "Couldn’t send the scratchpad to Inbox. Your text is kept here.": "Couldn’t send the scratchpad to Inbox. Your text is kept here.",
   "↑ ↓ choose · Tab completes · Enter adds selection or saves": "↑ ↓ choose · Tab completes · Enter adds selection or saves",
   "Draft suggestions": "Draft suggestions",
-  "Use draft text": "Use draft text",
-  "Off": "Off"
+  "Off": "Off",
+  "Share with Omatags": "Share with Omatags",
+  "Omatags controls whether a server may receive draft excerpts.": "Omatags controls whether a server may receive draft excerpts.",
+  "G Tags": "G Tags",
+  "O Omatags": "O Omatags"
 }

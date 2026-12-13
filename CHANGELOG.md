@@ -18,6 +18,10 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Navigate Markdown table cells with Tab and Shift+Tab.
+- Press G for local tags or O for Omatags while processing the Inbox.
+- Clarify which app controls sharing excerpts with a suggestion provider.
+
 ## 0.8.2 — 2026-12-13
 
 - Ignore repeated Omatags requests while the picker opens and keep late failures from interrupting a different draft.

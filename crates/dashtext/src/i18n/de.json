@@ -351,6 +351,9 @@
   "Couldn’t send the scratchpad to Inbox. Your text is kept here.": "Der Notizblock konnte nicht in den Eingang verschoben werden. Dein Text bleibt hier.",
   "↑ ↓ choose · Tab completes · Enter adds selection or saves": "↑ ↓ wählen · Tab ergänzt · Enter übernimmt oder speichert",
   "Draft suggestions": "Tag-Vorschläge für Entwürfe",
-  "Use draft text": "Entwurfstext verwenden",
-  "Off": "Aus"
+  "Off": "Aus",
+  "Share with Omatags": "Mit Omatags teilen",
+  "Omatags controls whether a server may receive draft excerpts.": "In Omatags legst du fest, ob ein Server Textauszüge erhalten darf.",
+  "G Tags": "G Tags",
+  "O Omatags": "O Omatags"
 }

@@ -96,6 +96,8 @@ Press `Ctrl+Alt+N` to save the current search as a workspace. Dashtext combines 
 
 Press `Enter` at the end of a Markdown list item to continue it. Numbers advance and new tasks start unchecked. Press `Enter` on an empty item to leave the list, or `Shift+Enter` for a plain line break.
 
+In a Markdown table, press `Tab` or `Shift+Tab` to move between cells. Tab in the last cell adds a row.
+
 Use the Format menu while the editor has focus. Click the brackets in a Markdown task to check it off. The live preview is read-only. Search returns to the library.
 
 **Focus Mode** (`Ctrl+Shift+F`) hides navigation and centers the text. Choose a width of 60, 72 (default) or 90 columns in Settings, or use the full window. The measure follows your font size and shrinks to fit narrow tiles. Settings also lets you change the typeface and line spacing or select **Reduce motion** to skip the brief fades when switching drafts and workspaces.
@@ -221,7 +223,7 @@ Press `Ctrl+Enter` to preview steps before running them. Actions can write files
 
 ### Processing your Inbox
 
-Choose **Library → Process Inbox** or press `Ctrl+Alt+I`. Use `J` and `K` to move between drafts, `F` to toggle the flag, `A` to archive or `T` to move to Trash. Moving a draft advances to its neighbor. Press `Z` to undo the latest move. Press `Enter` to edit or `Esc` to exit. Single-letter commands only work while the processing bar has focus.
+Choose **Library → Process Inbox** or press `Ctrl+Alt+I`. Use `J` and `K` to move between drafts. Press `G` for Dashtext tags or `O` for the shared Omatags picker. Use `F` to toggle the flag, `A` to archive or `T` to move to Trash. Moving a draft advances to its neighbor. Press `Z` to undo the latest move. Press `Enter` to edit or `Esc` to exit. Single-letter commands only work while the processing bar has focus.
 
 ### Tagging without a mouse
 
@@ -233,7 +235,7 @@ Prefer combining existing tags before creating a new one. In the local Tags dial
 
 Press `Ctrl+Alt+Shift+T` to edit a saved draft’s system tags. Omatags handles the picker and confirmation. System tags stay separate from Dashtext tags.
 
-**Settings → Draft suggestions** is on by default. When you open system tagging, Dashtext can send up to 2,048 UTF-8 bytes of the saved draft to local Omatags through standard input. Choose **Off** to share no draft text. Typing and ordinary saves never request analysis. Suggestions require an Omatags version with draft review and an enabled local model.
+**Settings → Draft suggestions** is on by default. When you open system tagging, Dashtext can pass up to 2,048 UTF-8 bytes of the saved draft to Omatags through standard input. Omatags chooses the model. On versions with server support, sending excerpts to a server requires separate permission in Omatags. Choose **Off** in Dashtext to withhold draft text regardless of provider. Typing and ordinary saves never request analysis.
 
 If the shared picker is unavailable, Dashtext offers a manual editor. It uses the draft ID, tag changes and typed prefixes. Older versions without draft review receive no draft text.
 
@@ -347,7 +349,7 @@ Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
 - Flathub distribution
 - Signed browser extension distribution
-- **0.9 draft sync** — optionally sync drafts and their metadata between paired devices. Use Automerge to merge offline edits and encrypt transfers end to end. No central service required. Omatags stays separate. Run `just test-sync` for the [isolated two-device experiment](tools/sync-pilot/README.md). It uses synthetic drafts only.
+- **0.9 draft sync** — optionally sync drafts and their metadata between paired devices. Use Automerge to merge offline edits and encrypt transfers end to end. No central service required. Omatags stays separate. Run `just test-sync` for the [two-device library experiment](tools/sync-pilot/README.md) and [encrypted delivery tests](tools/peer-pilot/README.md). Both use synthetic data only.
 - Mobile apps later
 
 ## Contributing
@@ -386,7 +388,7 @@ OMATAGS_DB="$sandbox/library.db" OMATAGS_TEST_BIN="$(command -v omatags)" \
   cargo test -p dashtext -- --ignored disposable_library system_tag_editor_round_trip
 ```
 
-To test local suggestions, use an Omatags build with draft review and an enabled model. The test creates a temporary library and substitutes a recording shell for the live desktop.
+To test suggestions, use an Omatags build with draft review and select its local model. The test creates a temporary library and substitutes a recording shell for the live desktop.
 
 ```bash
 OMATAGS_TEST_BIN="$(command -v omatags)" cargo test -p dashtext -- --ignored shared_review_round_trip
@@ -398,7 +400,7 @@ OMATAGS_TEST_BIN="$(command -v omatags)" cargo test -p dashtext -- --ignored sha
 
 To refresh the two desktop screenshots from synthetic drafts, run `DASHTEXT_SCREENSHOTS="$PWD/assets" just test-wayland` with a built binary and Omarchy’s Tokyo Night theme installed. This mode writes the screenshots and skips the interaction tests.
 
-Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10,000 and 100,000 synthetic drafts. It times common commands and checks concurrent saves, interrupted writes and backup recovery. Add `--baseline PATH` to compare another binary.
+Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10,000 and 100,000 synthetic drafts. It times common commands and checks concurrent saves, interrupted writes and backup recovery. Add `--baseline PATH` to alternate runs with another binary and compare medians. By default the comparison warns when a slowdown exceeds both 30% and 5 ms. Pass `--tolerance-percent 30 --floor-ms 5` to fail the check on those thresholds. Repeat on an idle machine before drawing conclusions.
 
 ### Headless Wayland test
 

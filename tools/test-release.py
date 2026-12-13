@@ -46,6 +46,46 @@ def verify_downloads(directory, assets, download):
             raise ValueError(f"SHA-256 mismatch for {name}: expected {local[name]}, got {actual}")
 
 
+def compare_firefox_payload(upload, returned):
+    """Compare the reviewed payload. Firefox itself must check the signature."""
+    metadata = {"META-INF/manifest.mf", "META-INF/mozilla.sf", "META-INF/mozilla.rsa",
+                "META-INF/cose.manifest", "META-INF/cose.sig"}
+    with ZipFile(upload) as expected, ZipFile(returned) as candidate:
+        names = candidate.namelist()
+        if len(names) != len(set(names)) or set(names) - metadata != set(expected.namelist()):
+            raise ValueError("Unexpected Firefox package contents")
+        if not set(names).intersection(metadata):
+            raise ValueError("Missing Firefox signing metadata")
+        for entry in expected.infolist():
+            actual = candidate.getinfo(entry.filename)
+            if actual.file_size != entry.file_size or candidate.read(actual) != expected.read(entry):
+                raise ValueError(f"Changed Firefox payload: {entry.filename}")
+
+
+class FirefoxPayload(unittest.TestCase):
+    def test_compare_payload(self):
+        def package(files):
+            data = io.BytesIO()
+            with ZipFile(data, "w") as archive:
+                for name, content in files.items():
+                    archive.writestr(name, content)
+            return data
+
+        original = {"popup.js": b"example", "manifest.json": b"{}"}
+        signed = {**original, "META-INF/mozilla.rsa": b"fixture"}
+        compare_firefox_payload(package(original), package(signed))
+        for invalid in (original, {**signed, "popup.js": b"changed"},
+                        {**signed, "unexpected.js": b"extra"}, {**signed, "META-INF/extra.js": b"extra"}):
+            with self.assertRaises(ValueError):
+                compare_firefox_payload(package(original), package(invalid))
+
+    @unittest.skipUnless(os.getenv("DASHTEXT_FIREFOX_XPI"), "no returned Firefox package supplied")
+    def test_returned_xpi(self):
+        directory = Path(os.environ["DASHTEXT_BROWSER_DIR"])
+        compare_firefox_payload(directory / f"dashtext-capture-{VERSION}-firefox.zip",
+                                Path(os.environ["DASHTEXT_FIREFOX_XPI"]))
+
+
 class PublishedRelease(unittest.TestCase):
     def test_download_integrity(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))

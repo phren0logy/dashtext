@@ -351,6 +351,9 @@
   "Couldn’t send the scratchpad to Inbox. Your text is kept here.": "Échec de l’envoi du bloc-notes à la boîte de réception. Votre texte reste ici.",
   "↑ ↓ choose · Tab completes · Enter adds selection or saves": "↑ ↓ choisir · Tab complète · Entrée ajoute la sélection ou enregistre",
   "Draft suggestions": "Suggestions pour le brouillon",
-  "Use draft text": "Utiliser le texte du brouillon",
-  "Off": "Désactivées"
+  "Off": "Désactivées",
+  "Share with Omatags": "Partager avec Omatags",
+  "Omatags controls whether a server may receive draft excerpts.": "Omatags permet de choisir si un serveur peut recevoir des extraits du brouillon.",
+  "G Tags": "G Étiquettes",
+  "O Omatags": "O Omatags"
 }

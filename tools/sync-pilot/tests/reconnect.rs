@@ -1,4 +1,6 @@
-//! An executable model for one synthetic draft. Never opens a Dashtext library.
+//! An executable model for one synthetic draft. All databases are temporary.
+mod library;
+
 use std::collections::BTreeSet;
 
 use anyhow::Context;
@@ -162,12 +164,20 @@ impl Peer {
 }
 
 fn pair() -> Result<(Peer, Peer, Vec<ChangeHash>)> {
+    pair_with("Café", |_, _| Ok(()))
+}
+
+fn pair_with(
+    text: &str,
+    metadata: impl FnOnce(&mut AutoCommit, ObjId) -> Result<()>,
+) -> Result<(Peer, Peer, Vec<ChangeHash>)> {
     let a = Peer::new(1)?;
     let b = Peer::new(2)?;
     a.write(|doc| {
         let body = doc.put_object(ROOT, "body", ObjType::Text)?;
-        doc.splice_text(body, 0, 0, "Café")?;
-        doc.put_object(ROOT, "tags", ObjType::Map)?;
+        doc.splice_text(body, 0, 0, text)?;
+        let tags = doc.put_object(ROOT, "tags", ObjType::Map)?;
+        metadata(doc, tags)?;
         mark(doc, false)
     })?;
     b.receive(&a.read()?.get_changes(&[]))?;

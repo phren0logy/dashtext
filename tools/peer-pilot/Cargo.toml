@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "dashtext-peer-pilot"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+ring = "=0.17.14"

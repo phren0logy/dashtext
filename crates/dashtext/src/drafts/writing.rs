@@ -1,5 +1,8 @@
 //! Editor actions operate on UTF-8 byte ranges. Keep each change in the
 //! editor's native undo stack and let the normal change event autosave it.
+#[path = "table.rs"]
+mod table;
+
 use std::ops::Range;
 
 use gpui_kit::Context;
@@ -11,6 +14,8 @@ use gpui_kit::MouseButton;
 use gpui_kit::MouseUpEvent;
 use gpui_kit::Window;
 use gpui_kit::component::input::Enter;
+use gpui_kit::component::input::IndentInline;
+use gpui_kit::component::input::OutdentInline;
 use gpui_kit::component::input::RopeExt as _;
 use gpui_kit::component::v_flex;
 
@@ -40,6 +45,12 @@ impl DraftEditor {
             .key_context(commands::EDITOR_CONTEXT)
             .on_mouse_up(MouseButton::Left, cx.listener(Self::click_task))
             .capture_action(cx.listener(Self::continue_list))
+            .capture_action(cx.listener(|this, _: &IndentInline, w, c| {
+                this.table_cell(true, w, c);
+            }))
+            .capture_action(cx.listener(|this, _: &OutdentInline, w, c| {
+                this.table_cell(false, w, c);
+            }))
             .on_action(cx.listener(|this, _: &commands::MarkdownBold, w, c| {
                 this.format(Format::Inline("**"), w, c);
             }))
@@ -77,6 +88,35 @@ impl DraftEditor {
                 this.preview = false;
                 c.notify();
             }))
+    }
+
+    fn table_cell(&self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.input.focus_handle(cx).is_focused(window)
+            || self.draft().is_some_and(|d| d.folder() == Folder::Trash)
+        {
+            return;
+        }
+        self.input.update(cx, |input, c| {
+            let selection = input.selected_range();
+            let text = input.text();
+            let row = text.offset_to_point(selection.start).row;
+            let line = text.line_start_offset(row)..text.line_end_offset(row);
+            if selection.end > line.end
+                || !text.slice(line).bytes().any(|b| b == b'|')
+                || input.marked_text_range(window, c).is_some()
+            {
+                return;
+            }
+            let Some(step) = table::navigate(&input.value(), selection, forward) else {
+                return;
+            };
+            c.stop_propagation();
+            if let Some((end, row)) = step.insert {
+                input.set_selected_range(end..end, c);
+                input.replace(row, window, c);
+            }
+            input.set_selected_range(step.selection, c);
+        });
     }
 
     fn continue_list(&mut self, action: &Enter, window: &mut Window, cx: &mut Context<Self>) {
@@ -463,6 +503,53 @@ mod tests {
         }
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn tab_in_fenced_table_keeps_native_indent(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _editor) = open(cx);
+        let code = "```md\n| x | y |\n| - | - |\n| a | b |";
+        keys(cx, window, &[&format!("text:{code}"), "tab", "text:x"]);
+        let drafts = test_support::contents(cx, Scope::Inbox);
+        let indent = drafts[0]
+            .strip_prefix(code)
+            .and_then(|s| s.strip_suffix('x'))
+            .expect("indent");
+        assert!(!indent.is_empty() && indent.chars().all(|c| matches!(c, ' ' | '\t')));
+    }
+
+    #[gpui_kit::test]
+    fn table_keys_select_cells_append_and_undo(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let table = "| Item | Cost |\n| :-- | --: |\n| 茶 | 3 |";
+        keys(cx, window, &[&format!("text:{table}")]);
+        let selection =
+            |cx: &mut TestAppContext| cx.update(|c| editor.read(c).input.read(c).selected_range());
+        keys(cx, window, &["shift-tab"]);
+        assert_eq!(&table[selection(cx)], "茶");
+        keys(cx, window, &["shift-tab"]);
+        assert_eq!(&table[selection(cx)], "Cost");
+        keys(cx, window, &["tab", "tab"]);
+        assert_eq!(&table[selection(cx)], "3");
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [table]);
+        keys(cx, window, &["tab"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [format!("{table}\n|  |  |")]
+        );
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [table]);
+        keys(
+            cx,
+            window,
+            &["secondary-end", "tab", "text:咖啡", "tab", "text:5"],
+        );
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [format!("{table}\n| 咖啡 | 5 |")]
+        );
     }
 
     #[test]

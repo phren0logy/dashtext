@@ -14,7 +14,7 @@ For example, keep `Ctrl+Shift+P` for the action picker on Linux, matching the [D
 
 ## Tagging
 
-Favor reusing and composing existing tags over creating new ones. Let people combine several tags from the keyboard. Use the shared Omatags picker for system tags when available. Respect the draft suggestions setting and send an excerpt only when the user opens system tagging. Never apply a recommendation without confirmation.
+Favor reusing and composing existing tags over creating new ones. Let people combine several tags from the keyboard. Use the shared Omatags picker for system tags when available. Respect the draft suggestions setting and send an excerpt only when the user opens system tagging. Omatags controls its provider and any separate consent to send excerpts to a server. Never apply a recommendation without confirmation.
 
 ## Desktop acceptance
 

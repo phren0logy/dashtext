@@ -258,6 +258,22 @@ press -d 20 '1. [x] First' -k Return 'Second' -k Return -k Return 'Done'
 expect "SELECT count(*) FROM drafts WHERE content='1. [x] First
 2. [ ] Second
 Done'" 1
+
+# Move out of the last table cell and type into the new row.
+press -M ctrl -k n -m ctrl
+press -d 15 '| A | B |' -k Return '| --- | --- |' -k Return '| one | two |' -k Left -k Left -k Tab 'extra'
+expect "SELECT count(*) FROM drafts WHERE content LIKE '%| one | two |
+| extra%'" 1
+
+# The processing bar regains focus after editing local tags.
+press -M ctrl -M alt -k i -m alt -m ctrl
+press -k g
+press -d 20 'reviewed' -k Return
+expect "SELECT count(*) FROM draft_tags WHERE tag='reviewed'" 1
+rm -f "$sandbox/args"
+press -k o
+[[ $(<"$sandbox/args") == "summon draft "*' --review' && -s $sandbox/input ]]
+press -k Escape
 press -M ctrl -k q -m ctrl
 wait "$app"
 unset app

@@ -143,6 +143,10 @@ impl DraftsWindow {
             "a" if !event.is_held => self.move_current(Folder::Archive, window, cx),
             "t" if !event.is_held => self.move_current(Folder::Trash, window, cx),
             "f" if !event.is_held => self.toggle_flag(window, cx),
+            "g" if !event.is_held => window.dispatch_action(commands::EditTags.boxed_clone(), cx),
+            "o" if !event.is_held => {
+                window.dispatch_action(commands::EditSystemTags.boxed_clone(), cx);
+            }
             "z" if !event.is_held => self.undo_move(window, cx),
             _ => return,
         }
@@ -173,10 +177,124 @@ impl DraftsWindow {
                     tr("A Archive"),
                     tr("T Trash"),
                     tr("F Flag"),
+                    tr("G Tags"),
+                    tr("O Omatags"),
                     tr("Enter Edit"),
                 ])
             })
             .when(self.last_move.is_some(), |row| row.child(tr("Z Undo")))
             .child(tr("Esc Exit"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::InputEvent as _;
+    use gpui_kit::Keystroke;
+    use gpui_kit::TestAppContext;
+    use gpui_kit::WindowHandle;
+    use gpui_kit::base::Root;
+    use gpui_kit::test::TestWindowExt as _;
+
+    use super::*;
+    use crate::test_support;
+
+    fn press(cx: &mut TestAppContext, window: WindowHandle<Root>, keys: &[&str]) {
+        for key in keys {
+            cx.update_window(window.into(), |_, w, c| match key.strip_prefix("text:") {
+                Some(text) => w.input(text, c),
+                None => w.press(key, c),
+            })
+            .expect("drafts window");
+            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.run_until_parked();
+        }
+    }
+
+    #[gpui_kit::test]
+    fn process_inbox_tag_keys_ignore_repeats_and_leave_typing_alone(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &["First"]);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        press(cx, window, &["secondary-alt-i"]);
+        for key in ["g", "o"] {
+            cx.update_window(window.into(), |_, w, c| {
+                w.render_frame(c);
+                w.dispatch_event(
+                    KeyDownEvent {
+                        keystroke: Keystroke::parse(key).expect("tag key"),
+                        is_held: true,
+                        prefer_character_input: false,
+                    }
+                    .to_platform_input(),
+                    c,
+                );
+            })
+            .expect("drafts window");
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, w, c| {
+                assert!(!w.has_active_dialog(c));
+                assert!(drafts.read(c).processing.is_focused(w));
+            })
+            .expect("drafts window");
+        }
+        press(cx, window, &["escape", "g", "o"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["Firstgo"]);
+    }
+
+    #[gpui_kit::test]
+    fn process_inbox_local_tags_resume_after_cancel_and_save(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &["First", "Second"]);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        let current = |cx: &mut TestAppContext| {
+            cx.update(|c| drafts.read(c).current_draft(c).expect("draft"))
+        };
+        press(cx, window, &["secondary-alt-i", "g", "text:go", "escape"]);
+        assert!(current(cx).tags().is_empty());
+        press(cx, window, &["j"]);
+        assert_eq!(current(cx).content(), "First");
+        press(cx, window, &["g", "text:go, travel"]);
+        assert!(current(cx).tags().is_empty());
+        press(cx, window, &["enter"]);
+        assert_eq!(current(cx).tags(), ["go", "travel"]);
+        press(cx, window, &["f"]);
+        assert_eq!(test_support::contents(cx, Scope::Flagged), ["First"]);
+    }
+
+    #[gpui_kit::test]
+    #[ignore = "requires a new OMATAGS_DB path and omatags on PATH"]
+    fn process_inbox_system_tags_require_confirmation(cx: &mut TestAppContext) {
+        let path =
+            std::path::PathBuf::from(std::env::var_os("OMATAGS_DB").expect("temporary database"));
+        assert!(path.is_absolute() && !path.exists());
+        assert!(
+            std::process::Command::new("omatags")
+                .arg("init")
+                .output()
+                .expect("init")
+                .status
+                .success()
+        );
+        let _dir = test_support::init(cx, &["First"]);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        let id = cx.update(|c| drafts.read(c).current_draft(c).expect("draft").id());
+        press(cx, window, &["secondary-alt-i", "o", "text:Work", "escape"]);
+        assert!(crate::omatags::get(id).expect("system tags").is_empty());
+        press(cx, window, &["o", "text:Travel", "enter"]);
+        assert_eq!(crate::omatags::get(id).expect("system tags"), ["Travel"]);
+        cx.update(|c| {
+            assert!(
+                drafts
+                    .read(c)
+                    .current_draft(c)
+                    .expect("draft")
+                    .tags()
+                    .is_empty()
+            );
+        });
+        press(cx, window, &["f"]);
+        assert_eq!(test_support::contents(cx, Scope::Flagged), ["First"]);
     }
 }
