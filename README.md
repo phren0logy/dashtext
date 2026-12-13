@@ -378,7 +378,7 @@ OMATAGS_DB="$sandbox/library.db" OMATAGS_TEST_BIN="$(command -v omatags)" \
 
 ### Desktop verification
 
-`tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to Quick Capture focus, checks the first keystroke on each launch, and records windowless memory (RSS and PSS) and five seconds of idle CPU. The virtual keyboard waits 150 ms after focus before typing. Set `DASHTEXT_BENCH_KEY_DELAY_MS=15` to test earlier input on hardware. This delay is excluded from focus timings. Software rendering results can differ from a hardware session.
+`tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to Quick Capture focus, checks the first keystroke on each launch, and records windowless memory (RSS and PSS) and five seconds of idle CPU. The virtual keyboard connects before launch and types as soon as Sway reports focus. Set `DASHTEXT_BENCH_KEY_DELAY_MS=150` to test delayed input. The delay is excluded from focus timings. Software rendering results can differ from a hardware session.
 
 To refresh the two desktop screenshots from synthetic drafts, run `DASHTEXT_SCREENSHOTS="$PWD/assets" just test-wayland` with a built binary and Omarchy’s Tokyo Night theme installed. This mode writes the screenshots and skips the interaction tests.
 

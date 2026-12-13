@@ -57,21 +57,42 @@ def ticks(pid):
     return int(fields[11]) + int(fields[12])
 
 
-delay = int(os.environ.get("DASHTEXT_BENCH_KEY_DELAY_MS", "150"))
+delay = int(os.environ.get("DASHTEXT_BENCH_KEY_DELAY_MS", "0"))
 if not 0 <= delay <= 1000:
     raise SystemExit("Expected a keystroke delay of 0 to 1000 milliseconds")
 print(f"Virtual keyboard delay after focus: {delay} ms", flush=True)
+
+
+def keyboard(last=False):
+    # Register the keyboard before measuring. wtype blocks reading stdin
+    # until we close the pipe, then sends a named key from its existing map.
+    finish = ["-M", "ctrl", "-k", "q", "-m", "ctrl"] if last else ["-k", "Escape"]
+    proc = subprocess.Popen(["wtype", "-", "-k", "x", "-s", "100", *finish],
+                            stdin=subprocess.PIPE)
+    time.sleep(0.15)
+    if proc.poll() is not None:
+        raise RuntimeError("Could not prepare virtual keyboard")
+    return proc
+
+
+def type_first(proc):
+    if delay:
+        time.sleep(delay / 1000)
+    proc.communicate(input=b"", timeout=3)
+    if proc.returncode:
+        raise RuntimeError("Virtual keyboard failed")
+
+
 cold, warm = [], []
 for cycle in range(5):
+    keys = keyboard()
     start = time.perf_counter()
     app = subprocess.Popen([binary, "capture"])
     try:
         wait_for_window(app, True)
         cold.append(time.perf_counter() - start)
-        for _ in range(3):
-            # Let Sway register wtype's virtual keyboard before sending the first key.
-            # This delay is outside every launch measurement.
-            subprocess.run(["wtype", "-s", str(delay), "x", "-k", "Escape"], check=True, timeout=3)
+        for index in range(3):
+            type_first(keys)
             wait_for_window(app, False)
             check_keystrokes(len(cold) + len(warm))
             if cycle == 4 and len(warm) == 14:
@@ -86,16 +107,19 @@ for cycle in range(5):
                 cpu = 100 * (ticks(app.pid) - baseline) / os.sysconf("SC_CLK_TCK") / (time.perf_counter() - stamp)
                 print(f"Windowless resident RSS {int(rss.split()[1]) / 1024:.1f} MiB, "
                       f"PSS {int(pss.split()[1]) / 1024:.1f} MiB, idle CPU {cpu:.2f}% of one core (5 s)")
+            keys = keyboard(last=index == 2)
             start = time.perf_counter()
             subprocess.run([binary, "capture"], check=True, timeout=8)
             wait_for_window(app, True)
             warm.append(time.perf_counter() - start)
-        subprocess.run(["wtype", "-s", str(delay), "x", "-M", "ctrl", "-k", "q", "-m", "ctrl"],
-                       check=True, timeout=3)
+        type_first(keys)
         if app.wait(timeout=5):
             raise RuntimeError("Unexpected exit")
         check_keystrokes(len(cold) + len(warm))
     finally:
+        if keys.poll() is None:
+            keys.kill()
+            keys.wait()
         if app.poll() is None:
             app.kill()
             app.wait()
