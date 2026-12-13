@@ -18,6 +18,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.10.0 — 2026-12-13
+
 - Review clipboard text, piped text or files in Quick Capture. Copy a selection or the whole draft from Edit.
 - Send text from macOS Services, Windows Send To or Linux Open With. See [desktop sharing](resources/share/README.md).
 - Sort lines, remove duplicate lines or toggle Markdown tasks with `dashtext filter`, without opening a library.

@@ -5,7 +5,7 @@ exclude = ["tools/tailnet-sync"]
 default-members = ["crates/dashtext"]
 
 [workspace.package]
-version = "0.9.2"
+version = "0.10.0"
 authors = ["Josh Thomas <josh@joshthomas.dev>"]
 edition = "2024"
 license = "Apache-2.0"

@@ -1,6 +1,6 @@
 # Dashtext for Linux x86_64
 
-Download the [Flatpak](https://github.com/phren0logy/dashtext/releases/download/v0.9.2/io.github.phren0logy.Dashtext.flatpak) and [SHA256SUMS](https://github.com/phren0logy/dashtext/releases/download/v0.9.2/SHA256SUMS) from the same release. With Flatpak installed, run these commands in the download folder. Proceed only if the checksum passes.
+Download the [Flatpak](https://github.com/phren0logy/dashtext/releases/download/v0.10.0/io.github.phren0logy.Dashtext.flatpak) and [SHA256SUMS](https://github.com/phren0logy/dashtext/releases/download/v0.10.0/SHA256SUMS) from the same release. With Flatpak installed, run these commands in the download folder. Proceed only if the checksum passes.
 
 ```sh
 grep -F '  ./io.github.phren0logy.Dashtext.flatpak' SHA256SUMS | sha256sum -c -
@@ -41,10 +41,10 @@ After preparing the archive, run `DASHTEXT_FLATHUB_DIR=target/flatpak just test-
 
 ## Verify the published release
 
-From the matching checkout, point both checks at the complete local release directory. For v0.9.2 this downloads about 200 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
+From the matching checkout, point both checks at the complete local release directory. For v0.10.0 this downloads about 200 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
 
 ```sh
-release=target/release-arch/dashtext-omarchy-0.9.2
+release=target/release-arch/dashtext-omarchy-0.10.0
 DASHTEXT_RELEASE_DIR="$release" DASHTEXT_FLATHUB_DIR="$release" just test-release
 ```
 
