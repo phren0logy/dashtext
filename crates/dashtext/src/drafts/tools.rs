@@ -251,24 +251,31 @@ impl DraftsWindow {
             return;
         };
         let id = draft.id();
-        let tags = field(
-            &draft.tags().join(", "),
-            "work, projects/dashtext",
+        let mut value = draft.tags().join(", ");
+        if !value.is_empty() {
+            value.push_str(", ");
+        }
+        let tags = field(&value, "work, projects/dashtext", window, cx);
+        let end = value.len();
+        tags.update(cx, |input, cx| input.set_selected_range(end..end, cx));
+        let known = self.library.read(cx).tags().unwrap_or_default();
+        let picker = std::rc::Rc::new(crate::tag_completion::DialogSuggestions::new(
+            &tags,
+            Some(known),
+            None,
             window,
             cx,
-        );
-        let known = self.library.read(cx).tags().unwrap_or_default();
+        ));
         let focus = tags.focus_handle(cx);
         let library = self.library.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let library = library.clone();
             let input = tags.clone();
-            let suggestions = crate::tag_completion::buttons(&tags, &known, cx);
+            let picker = std::rc::Rc::clone(&picker);
             dialog
                 .title(tr("Tags"))
                 .child(tr("Separate tags with commas. Use / for nested tags."))
-                .child(Input::new(&tags))
-                .child(h_flex().flex_wrap().children(suggestions))
+                .child(picker.render(false, cx))
                 .child(
                     Button::new("system-tags")
                         .small()
@@ -276,8 +283,11 @@ impl DraftsWindow {
                         .label(tr("Edit in Omatags…"))
                         .on_click(move |_, w, c| super::system_tags::open(id, w, c)),
                 )
-                .footer(buttons(tr("Save")))
+                .footer(buttons(picker.label(cx)))
                 .on_ok(move |_, w, c| {
+                    if picker.accept(w, c) {
+                        return false;
+                    }
                     let value = input.read(c).value();
                     if let Err(e) = library.update(c, |l, c| l.set_tags(id, &value, c)) {
                         report(w, c, tr("Couldn’t save tags."), &e);

@@ -26,3 +26,17 @@ Run `tools/package-flatpak --prepare-flathub` with Python 3.11 or later and GNU 
 Run `just test-release` with Python 3.11 or later, AppStream (`appstreamcli`) and desktop-file-utils. It checks the sandbox permissions, frozen build, installed app IDs, desktop entry, release metadata and screenshot dimensions offline. It also checks the unsigned browser packages.
 
 After preparing the archive, run `DASHTEXT_FLATHUB_DIR=target/flatpak just test-release`. This compares the generated manifest, release URL and SHA-256 against the local archive and checks the packaged Cargo manifest, lockfile, vendor configuration and Flatpak metadata against the checkout. No runtime or SDK is needed for these checks. A full sandbox build still requires flatpak-builder.
+
+## Test an installed bundle
+
+Run as an unprivileged user with Flatpak, OSTree, Python 3, Sway (including swaymsg), wtype and the Freedesktop 26.08 runtime with Mesa installed. The test uses the user runtime if available, otherwise the system runtime. No running desktop or network connection is needed.
+
+```sh
+bundle=target/flatpak/io.github.phren0logy.Dashtext.flatpak
+tools/test-flatpak "$bundle"
+tools/test-flatpak --previous /path/to/previous.flatpak "$bundle"
+```
+
+Each run imports trusted local bundles into a temporary repository and uses a disposable home, Flatpak user installation and headless Wayland session. The test creates an Inbox draft, runs `flatpak update`, checks that the installed commit changed and verifies that the same draft ID and title survived. With one bundle it creates a second commit of the same build. Supply an older bundle from the same branch to exercise a version upgrade.
+
+The test checks permissions before and after the update, including a separate network namespace and an inaccessible home file. It opens the updated Inbox, invokes Quick Capture from a second process, saves with Ctrl+Enter, quits with Ctrl+Q and checks the saved draft on a fresh launch.

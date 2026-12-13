@@ -51,7 +51,9 @@ pub(super) fn preview(
                 .child(div().text_sm().child(row.detail.clone()))
         });
         let dialog = if retry {
-            dialog.child("Runs from step 1 on the current text. Earlier steps may repeat.")
+            dialog.child(tr(
+                "Runs from step 1 on the current text. Earlier steps may repeat.",
+            ))
         } else {
             dialog
         };
@@ -65,7 +67,7 @@ pub(super) fn preview(
                     .overflow_y_scroll()
                     .children(steps),
             )
-            .footer(buttons(if retry { "Run Again" } else { "Run" }))
+            .footer(buttons(if retry { tr("Run Again") } else { tr("Run") }))
             .on_ok(move |_, window, cx| {
                 let valid = owner
                     .update(cx, |this, cx| {
@@ -93,6 +95,50 @@ pub(super) fn preview(
     });
 }
 
+pub(super) fn when(run: &dashtext_core::ActionRun) -> String {
+    let date = chrono::DateTime::from_timestamp_millis(run.finished_at.as_millis())
+        .map(|t| {
+            t.with_timezone(&Local)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        })
+        .unwrap_or_default();
+    let status = if run.succeeded {
+        tr("Done")
+    } else {
+        tr("Failed")
+    };
+    format!("{status} · {date}")
+}
+
+// A filtered row number is not a stable reference to the original run.
+#[derive(Clone, PartialEq, Eq)]
+struct RunLabel {
+    finished_at: i64,
+    label: SharedString,
+    filename: String,
+}
+
+impl gpui_kit::component::select::SelectItem for RunLabel {
+    type Value = Self;
+
+    fn title(&self) -> SharedString {
+        self.label.clone()
+    }
+
+    fn value(&self) -> &Self {
+        self
+    }
+
+    fn matches(&self, query: &str) -> bool {
+        let text = format!("{} {}", self.label, self.filename).to_lowercase();
+        query
+            .to_lowercase()
+            .split_whitespace()
+            .all(|token| text.contains(token))
+    }
+}
+
 pub(in crate::drafts) fn log(
     this: &DraftsWindow,
     window: &mut Window,
@@ -113,18 +159,21 @@ pub(in crate::drafts) fn log(
             return;
         }
     };
-    let labels: Vec<String> = runs
+    let scripts = Paths::actions()
+        .and_then(|dir| all_scripts(&dir, |_| {}))
+        .unwrap_or_default();
+    let labels: Vec<RunLabel> = runs
         .iter()
         .map(|run| {
-            let date = chrono::DateTime::from_timestamp_millis(run.finished_at.as_millis())
-                .map(|t| {
-                    t.with_timezone(&Local)
-                        .format("%b %-d %H:%M:%S")
-                        .to_string()
-                })
-                .unwrap_or_default();
-            let status = if run.succeeded { "Done" } else { "Failed" };
-            format!("{date} · {status} · {}", run.filename)
+            let name = scripts
+                .iter()
+                .find(|s| favorites::key(s) == run.filename)
+                .map_or(run.filename.as_str(), |s| s.name.as_str());
+            RunLabel {
+                finished_at: run.finished_at.as_millis(),
+                label: format!("{} · {name}", when(run)).into(),
+                filename: run.filename.clone(),
+            }
         })
         .collect();
     let picker = cx.new(|cx| {
@@ -137,36 +186,29 @@ pub(in crate::drafts) fn log(
     });
     let owner = cx.weak_entity();
     let library = this.library.clone();
-    let runs = Rc::new(runs);
     let snapshot = Rc::new(snapshot);
     window.open_dialog(cx, move |dialog, _, _| {
-        let runs = Rc::clone(&runs);
         let snapshot = Rc::clone(&snapshot);
         let owner = owner.clone();
         let library = library.clone();
         let picker = picker.clone();
-        let clear =
-            Button::new("clear-action-log")
-                .label("Clear Log")
-                .on_click(move |_, window, cx| {
-                    if let Err(err) = library.read(cx).clear_action_runs(id) {
-                        super::super::report(window, cx, "Couldn’t clear the log.", &err);
-                    } else {
-                        window.close_dialog(cx);
-                    }
-                });
+        let clear = Button::new("clear-action-log")
+            .label(tr("Clear Log"))
+            .on_click(move |_, window, cx| {
+                if let Err(err) = library.read(cx).clear_action_runs(id) {
+                    super::super::report(window, cx, "Couldn’t clear the log.", &err);
+                } else {
+                    window.close_dialog(cx);
+                }
+            });
         dialog
-            .title("Action Log")
-            .child("Last 25 runs on this draft, newest first.")
+            .title(tr("Action Log"))
+            .child(tr("Last 25 runs on this draft, newest first."))
             .child(Select::new(&picker))
             .child(clear)
-            .footer(buttons("Review to Run Again"))
+            .footer(buttons(tr("Review to Run Again")))
             .on_ok(move |_, window, cx| {
-                let Some(run) = picker
-                    .read(cx)
-                    .selected_index(cx)
-                    .and_then(|ix| runs.get(ix.row))
-                else {
+                let Some(run) = picker.read(cx).selected_value().cloned() else {
                     return false;
                 };
                 let selected = Paths::actions()
@@ -175,7 +217,7 @@ pub(in crate::drafts) fn log(
                     .and_then(|scripts| {
                         scripts.into_iter().find(|script| {
                             script.path.file_name().and_then(|name| name.to_str())
-                                == Some(&run.filename)
+                                == Some(run.filename.as_str())
                         })
                     });
                 let Some(script) = selected else {
@@ -196,4 +238,24 @@ pub(in crate::drafts) fn log(
                 true
             })
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::component::select::SelectItem as _;
+
+    use super::*;
+
+    #[test]
+    fn log_rows_match_name_filename_status_and_date_in_any_order() {
+        let run = RunLabel {
+            finished_at: 0,
+            label: "Failed · 2026-10-04 15:01:10 · Writing / Format Project".into(),
+            filename: "make-tasks.action.json".into(),
+        };
+        assert!(run.matches("PROJECT failed 2026-10"));
+        assert!(run.matches("make-tasks writing"));
+        assert!(!run.matches("project done"));
+        assert_eq!(run.value().filename, "make-tasks.action.json");
+    }
 }

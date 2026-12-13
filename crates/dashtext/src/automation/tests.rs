@@ -404,3 +404,56 @@ fn toggle_tasks_only_flips_markdown_list_checkboxes() {
         Some(expected)
     );
 }
+
+#[test]
+fn template_chain_preserves_surrounding_text_and_preflights_invalid_ranges() {
+    let (_, action) = Action::builtins()
+        .find(|(id, _)| *id == "sort-unique")
+        .expect("chain");
+    let mut snap = fixture("🎯 β\na\nβ end");
+    snap.selection = "🎯 ".len().."🎯 β\na\nβ".len();
+    let preview = action.preview(&snap).expect("preview");
+    assert_eq!(preview[1].title, "Replace Selection");
+    assert_eq!(preview[1].detail, "a\nβ");
+    let run = |s: &Snapshot| action.run(Path::new("."), s);
+    assert_eq!(
+        run(&snap).expect("replace").replacement.as_deref(),
+        Some("🎯 a\nβ end")
+    );
+    snap.selection = 4..5;
+    assert!(run(&snap).is_err());
+    assert!(action.preview(&snap).is_err());
+    snap.selection = 1..4;
+    assert!(run(&snap).is_err());
+    assert!(action.preview(&snap).is_err());
+    assert_eq!(
+        run(&fixture("z\na\nz"))
+            .expect("whole draft")
+            .replacement
+            .as_deref(),
+        Some("a\nz")
+    );
+}
+
+#[test]
+fn reusable_templates_can_target_a_selection_without_erasing_it() {
+    let dir = tempfile::tempdir().expect("temp");
+    fs::write(dir.path().join("quote.action.json"), br#"{"name":"Quote","steps":[{"type":"template","text":"[[selected_or_draft|markdown_quote]]"}]}"#).expect("template");
+    let action = parse(br#"{"name":"Quote Selection","steps":[{"type":"include","action":"quote"},{"type":"replace_selection","text":"[[result]]"}]}"#)
+        .expect("action").resolve(dir.path()).expect("resolve");
+    let mut snap = fixture("A\nB\nC");
+    snap.selection = 2..3;
+    assert_eq!(
+        action
+            .run(dir.path(), &snap)
+            .expect("run")
+            .replacement
+            .as_deref(),
+        Some("A\n> B\nC")
+    );
+    let empty =
+        parse(br#"{"name":"Empty","steps":[{"type":"replace_selection","text":"[[result]]"}]}"#)
+            .expect("parse");
+    assert!(empty.run(dir.path(), &snap).is_err());
+    assert!(parse(br#"{"name":"Both","steps":[{"type":"replace_selection","text":"ok"},{"type":"append_draft"}]}"#).is_err());
+}

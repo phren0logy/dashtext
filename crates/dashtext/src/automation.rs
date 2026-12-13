@@ -27,6 +27,10 @@ pub use template::Snapshot;
 
 use crate::paths::Paths;
 
+pub fn has_tasks(text: &str) -> bool {
+    Transform::ToggleTasks.apply(text) != text
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Action {
@@ -91,6 +95,9 @@ enum Step {
     Transform {
         filter: Transform,
     },
+    ReplaceSelection {
+        text: String,
+    },
     Replace {
         text: String,
     },
@@ -151,6 +158,7 @@ pub fn parse(bytes: &[u8]) -> anyhow::Result<Action> {
             Step::Copy { text }
             | Step::Template { text }
             | Step::AppendDraft { text, .. }
+            | Step::ReplaceSelection { text }
             | Step::Replace { text } => check(text)?,
             Step::Include { action } => ensure!(valid_name(action), "expected an action filename"),
             Step::Script { script, text } => {
@@ -322,9 +330,45 @@ impl Action {
                 },
             )
         })
+        .chain([(
+            "sort-unique",
+            Self {
+                name: "Sort and Remove Duplicate Lines".into(),
+                group: "Text".into(),
+                shortcut: None,
+                prompts: vec![],
+                archive: false,
+                steps: vec![
+                    Step::Template {
+                        text: "[[selected_or_draft|unique_lines]]".into(),
+                    },
+                    Step::ReplaceSelection {
+                        text: "[[result|sort_lines]]".into(),
+                    },
+                ],
+            },
+        )])
+    }
+
+    fn check_selection(&self, snapshot: &Snapshot) -> anyhow::Result<()> {
+        if self
+            .steps
+            .iter()
+            .any(|s| matches!(s, Step::ReplaceSelection { .. }))
+            && !snapshot.selection.is_empty()
+        {
+            // selected_or_draft falls back to the whole draft for whitespace.
+            // Never substitute that text into a whitespace-only range.
+            ensure!(
+                !snapshot.selected_text()?.trim().is_empty(),
+                "select nonblank text or clear the selection"
+            );
+        }
+        Ok(())
     }
 
     pub fn run(&self, dir: &Path, snapshot: &Snapshot) -> anyhow::Result<Outcome> {
+        self.check_selection(snapshot)?;
         let mut outcome = Outcome {
             insertion: None,
             replacement: None,
@@ -387,6 +431,11 @@ impl Action {
                         let new = snapshot.transformed(*filter)?;
                         ensure!(!new.trim().is_empty(), "refusing to erase draft");
                         outcome.replacement = Some(new);
+                    }
+                    Step::ReplaceSelection { text } => {
+                        let part = render(text)?;
+                        ensure!(!part.trim().is_empty(), "refusing to erase selection");
+                        outcome.replacement = Some(snapshot.replace_part(part)?);
                     }
                     Step::Replace { text } => {
                         let new = render(text)?;

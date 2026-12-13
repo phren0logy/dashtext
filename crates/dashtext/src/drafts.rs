@@ -9,6 +9,7 @@ mod navigation;
 mod processing;
 mod recovery;
 mod related;
+pub(crate) mod scratchpad;
 pub(crate) mod system_tags;
 mod tools;
 mod transfer;
@@ -299,7 +300,8 @@ impl DraftsWindow {
         self.welcome = false;
         let sort = self.workspace.sort();
         let row = draft.clone();
-        self.editor.update(cx, |editor, cx| editor.adopt(draft, cx));
+        self.editor
+            .update(cx, |editor, cx| editor.sync_saved(draft, window, cx));
         self.update_list(window, cx, |list| list.apply(row, sort));
     }
 
@@ -1225,6 +1227,7 @@ impl DraftsWindow {
             .on_action(cx.listener(|this, _: &commands::ExportView, w, c| this.export_view(w, c)))
             .on_action(cx.listener(|_, _: &commands::BrowseSystemTags, w, c| related::browse(w, c)))
             .on_action(cx.listener(|this, _: &commands::EditTags, w, c| this.edit_tags(w, c)))
+            .on_action(cx.listener(system_tags::edit_current))
             .on_action(cx.listener(|this, _: &commands::Preview, w, c| this.preview(w, c)))
             .on_action(cx.listener(|this, _: &commands::History, w, c| this.history(w, c)))
             .on_action(cx.listener(|this, _: &commands::NewWorkspace, w, c| {
@@ -1495,6 +1498,7 @@ mod tests {
             .join(",");
         let request = crate::omatags::edit(choices.legacy, other, &[], &fillers).expect("seed");
         crate::omatags::apply(&request).expect("populate suggestions");
+        check_system_tag_shortcut(cx, window, id);
         if !choices.legacy {
             assert!(
                 !crate::omatags::suggest("")
@@ -1536,6 +1540,23 @@ mod tests {
                 .is_empty()
         );
         capture_then_assign_system_tags(cx);
+    }
+
+    fn check_system_tag_shortcut(
+        cx: &mut TestAppContext,
+        window: WindowHandle<Root>,
+        id: dashtext_core::DraftId,
+    ) {
+        for key in ["secondary-alt-shift-t", "text:A1", "down", "enter"] {
+            type_keys(cx, window, &[key]);
+            cx.executor().advance_clock(crate::omatags::DELAY);
+            cx.run_until_parked();
+        }
+        assert_eq!(crate::omatags::get(id).expect("still editing").len(), 2);
+        type_keys(cx, window, &["enter"]);
+        let mut tags = crate::omatags::get(id).expect("saved suggestion");
+        tags.sort();
+        assert_eq!(tags, ["A10", "Travel", "Work"]);
     }
 
     fn capture_then_assign_system_tags(cx: &mut TestAppContext) {

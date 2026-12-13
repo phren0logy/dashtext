@@ -8,6 +8,14 @@ pub struct Preview {
     pub detail: String,
 }
 
+fn part_title(snapshot: &Snapshot) -> &'static str {
+    if snapshot.selection.is_empty() {
+        "Replace Draft"
+    } else {
+        "Replace Selection"
+    }
+}
+
 fn depends_on_result(text: &str) -> bool {
     text.split("[[")
         .skip(1)
@@ -16,6 +24,7 @@ fn depends_on_result(text: &str) -> bool {
 
 impl Action {
     pub fn preview(&self, snapshot: &Snapshot) -> anyhow::Result<Vec<Preview>> {
+        self.check_selection(snapshot)?;
         let mut rows = Vec::new();
         let mut result = Some(String::new());
         for step in &self.steps {
@@ -61,14 +70,11 @@ impl Action {
                     }
                     (format!("HTTP {method}"), lines.join("\n"))
                 }
-                Step::Transform { filter } => {
-                    let title = if snapshot.selection.is_empty() {
-                        "Replace Draft"
-                    } else {
-                        "Replace Selection"
-                    };
-                    (title.into(), snapshot.transformed_part(*filter)?)
-                }
+                Step::Transform { filter } => (
+                    part_title(snapshot).into(),
+                    snapshot.transformed_part(*filter)?,
+                ),
+                Step::ReplaceSelection { text } => (part_title(snapshot).into(), render(text)?),
                 Step::Replace { text } => ("Replace Draft".into(), render(text)?),
             };
             if matches!(step, Step::Http { .. } | Step::Script { .. }) {

@@ -161,7 +161,7 @@ impl Store {
         Ok(saved)
     }
 
-    fn join_text(&self, id: DraftId, text: &str, prepend: bool) -> Result<Draft> {
+    pub(super) fn join_text(&self, id: DraftId, text: &str, prepend: bool) -> Result<Draft> {
         if text.trim().is_empty() {
             return Err(StoreError::InvalidOperation("Enter nonempty text."));
         }

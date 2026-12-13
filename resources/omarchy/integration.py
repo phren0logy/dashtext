@@ -148,6 +148,8 @@ def configure_keys(state, scratchpad, animation, edits):
     lua = lua.replace("local skipped = {}", "local skipped = {" + disabled + "}")
     if keys["scratchpad"]:
         lua = lua.replace("local use_scratchpad = false", "local use_scratchpad = true")
+    if state.get("floating_scratchpad"):
+        lua = lua.replace("local floating_scratchpad = false", "local floating_scratchpad = true")
     if state.get("scratchpad_animation"):
         lua = lua.replace("local animate_scratchpad = false", "local animate_scratchpad = true")
     return lua
@@ -304,7 +306,7 @@ def plan_icons(plan, state, remove):
     plan(ICON_LINK, stock.decode(), None)
 
 
-def setup(remove, dry_run, with_bar, scratchpad, animation=None, edits=None):
+def setup(remove, dry_run, with_bar, scratchpad, animation=None, edits=None, floating=None):
     old_state = read(STATE)
     state = json.loads(old_state or "{}")
     if remove and not old_state:
@@ -324,6 +326,8 @@ def setup(remove, dry_run, with_bar, scratchpad, animation=None, edits=None):
     if remove:
         plan(MAIN, main, main.replace(LOAD, ""))
     else:
+        if floating is not None:
+            state["floating_scratchpad"] = floating
         lua = configure_keys(state, scratchpad, animation, edits)
         if not old_state and re.search(r"""require\s*\(?\s*["']hypr\.dashtext["']""", main):
             raise ValueError("Dashtext is already loaded manually. Keep that setup or remove its require line first.")
@@ -593,6 +597,8 @@ def main():
     install.add_argument("--waybar", action="store_true")
     install.add_argument("--scratchpad", action=argparse.BooleanOptionalAction,
                          help="Use Super+Shift+W for the scratchpad in place of Omawrite")
+    install.add_argument("--floating-scratchpad", action=argparse.BooleanOptionalAction,
+                         help="Toggle the compact editor with the managed Scratchpad shortcut")
     install.add_argument("--scratchpad-animation", action=argparse.BooleanOptionalAction,
                          help="Give a newly launched scratchpad a subtle Hyprland pop-in")
     bindings_cli = commands.add_parser("shortcuts")
@@ -625,7 +631,8 @@ def main():
     if args.command == "search":
         return picker(args.walker)
     setup(args.command == "remove", args.dry_run, getattr(args, "waybar", False),
-          getattr(args, "scratchpad", None), getattr(args, "scratchpad_animation", None))
+          getattr(args, "scratchpad", None), getattr(args, "scratchpad_animation", None),
+          floating=getattr(args, "floating_scratchpad", None))
 
 
 if __name__ == "__main__":

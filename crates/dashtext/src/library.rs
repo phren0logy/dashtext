@@ -92,6 +92,13 @@ impl Library {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
+    pub fn release_caches(&self) {
+        if let Err(error) = self.store.release_caches() {
+            log::debug!("Could not release idle library caches: {error}");
+        }
+    }
+
     pub fn global(cx: &App) -> Entity<Self> {
         cx.global::<GlobalLibrary>().0.clone()
     }
@@ -347,6 +354,22 @@ impl Library {
     pub fn toggle_pin(&self, id: DraftId) -> anyhow::Result<bool> {
         Ok(self.store.toggle_pin(id)?)
     }
+    pub fn scratchpad(&mut self, cx: &mut Context<Self>) -> anyhow::Result<Draft> {
+        let pad = self.store.scratchpad()?;
+        self.changed(LibraryEvent::Reloaded, cx);
+        Ok(pad)
+    }
+
+    pub fn promote_scratchpad(
+        &mut self,
+        id: DraftId,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        self.store.promote_scratchpad(Some(id))?;
+        self.changed(LibraryEvent::Reloaded, cx);
+        Ok(())
+    }
+
     pub fn daily(&mut self, cx: &mut Context<Self>) -> anyhow::Result<Draft> {
         let draft = self
             .store

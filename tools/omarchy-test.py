@@ -144,6 +144,15 @@ esac
         self.call("setup", "--no-scratchpad-animation")
         self.assertIn("local animate_scratchpad = false", self.module.read_text())
 
+    @unittest.skipUnless(shutil.which("lua"), "requires Lua")
+    def test_floating_scratchpad_is_optional_and_survives_setup(self):
+        self.call("setup", "--scratchpad", "--floating-scratchpad")
+        self.assertIn("Already up to date", self.call("setup"))
+        subprocess.check_output([shutil.which("lua"), Path(__file__).with_name("test-bindings.lua"),
+                                 self.module, "floating"], env=self.env, timeout=10)
+        self.call("setup", "--no-floating-scratchpad")
+        self.assertIn("local floating_scratchpad = false", self.module.read_text())
+
     def test_menu_preserves_comments_and_unrelated_changes(self):
         menu = self.root / ".config/omarchy/extensions/omarchy-menu.jsonc"
         menu.parent.mkdir(parents=True)

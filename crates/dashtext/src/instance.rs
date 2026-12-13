@@ -20,6 +20,7 @@ pub enum Request {
     Inbox,
     /// Show the quick capture window.
     Capture,
+    Scratchpad,
     /// The library changed on disk; refresh what is shown.
     Reload,
 }
@@ -31,6 +32,7 @@ impl fmt::Display for Request {
             Self::Open => "open",
             Self::Inbox => "inbox",
             Self::Capture => "capture",
+            Self::Scratchpad => "scratchpad",
             Self::Reload => "reload",
         })
     }
@@ -44,6 +46,7 @@ impl FromStr for Request {
             "open" => Ok(Self::Open),
             "inbox" => Ok(Self::Inbox),
             "capture" => Ok(Self::Capture),
+            "scratchpad" => Ok(Self::Scratchpad),
             "reload" => Ok(Self::Reload),
             line if line.starts_with("draft ") => line
                 .trim_start_matches("draft ")
@@ -323,6 +326,7 @@ mod tests {
             Request::Inbox,
             Request::Capture,
             Request::Reload,
+            Request::Scratchpad,
             Request::Draft(dashtext_core::DraftId::default()),
         ] {
             assert_eq!(request.to_string().parse(), Ok(request));

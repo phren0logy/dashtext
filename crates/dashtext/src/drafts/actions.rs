@@ -3,6 +3,7 @@
 mod exchange;
 mod favorites;
 mod review;
+mod search;
 mod setup;
 use std::fs;
 use std::io::Write as _;
@@ -43,6 +44,7 @@ use super::DraftsWindow;
 use crate::automation;
 use crate::automation::Outcome;
 use crate::automation::Snapshot;
+use crate::i18n::tr;
 use crate::paths::Paths;
 
 #[derive(Clone)]
@@ -238,7 +240,15 @@ fn open_picker(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let runs = crate::library::Library::global(cx)
+        .read(cx)
+        .action_runs(snapshot.draft.id())
+        .unwrap_or_else(|error| {
+            log::warn!("Could not read action history: {error}");
+            Vec::new()
+        });
     let picker = Picker {
+        search: search::Search::new(&snapshot, runs),
         matches: preferences.matches(&scripts, ""),
         preferences,
         query: String::new(),
@@ -256,11 +266,11 @@ fn open_picker(
     window.open_dialog(cx, move |dialog, _, _| {
         let keys = list.clone();
         dialog
-            .title("Run Action")
+            .title(tr("Run Action"))
             .child(if cfg!(target_os = "macos") {
-                "Enter run · Cmd+Enter preview · F2 favorite"
+                tr("Enter run · Cmd+Enter preview · F2 favorite")
             } else {
-                "Enter run · Ctrl+Enter preview · F2 favorite"
+                tr("Enter run · Ctrl+Enter preview · F2 favorite")
             })
             .child(
                 gpui_kit::div()
@@ -269,7 +279,9 @@ fn open_picker(
                     })
                     .child(
                         List::new(&list)
-                            .search_placeholder("Find an action, @group or * favorites…")
+                            .search_placeholder(tr(
+                                "Name, @group, * favorites, ? suggestions, ! history…",
+                            ))
                             .h_64(),
                     ),
             )
@@ -277,9 +289,9 @@ fn open_picker(
                 gpui_kit::div()
                     .text_sm()
                     .child(if cfg!(target_os = "macos") {
-                        "Cmd+1–9 assign shortcut · Cmd+0 clear"
+                        tr("Cmd+1–9 assign shortcut · Cmd+0 clear")
                     } else {
-                        "Ctrl+1–9 assign shortcut · Ctrl+0 clear"
+                        tr("Ctrl+1–9 assign shortcut · Ctrl+0 clear")
                     }),
             )
     });
@@ -287,6 +299,7 @@ fn open_picker(
 }
 
 struct Picker {
+    search: search::Search,
     preferences: Preferences,
     query: String,
     scripts: Vec<Script>,
@@ -297,6 +310,12 @@ struct Picker {
 }
 
 impl Picker {
+    fn refresh_matches(&mut self) {
+        self.matches = self
+            .search
+            .matches(&self.preferences, &self.scripts, &self.query);
+    }
+
     fn script(&self, ix: IndexPath) -> Option<&Script> {
         self.scripts.get(*self.matches.get(ix.row)?)
     }
@@ -316,7 +335,7 @@ impl ListDelegate for Picker {
         cx: &mut Context<ListState<Self>>,
     ) -> Task<()> {
         self.query = query.to_lowercase();
-        self.matches = self.preferences.matches(&self.scripts, &self.query);
+        self.refresh_matches();
         // ListState chooses from its previous row count during search. Restore
         // the first match when the preceding query had no results.
         let list = cx.weak_entity();
@@ -337,7 +356,10 @@ impl ListDelegate for Picker {
         _: &mut Window,
         _: &mut Context<ListState<Self>>,
     ) -> impl gpui_kit::IntoElement {
-        gpui_kit::div().p_4().text_sm().child("No matching actions")
+        gpui_kit::div()
+            .p_4()
+            .text_sm()
+            .child(tr("No matching actions"))
     }
 
     fn render_item(
@@ -346,7 +368,11 @@ impl ListDelegate for Picker {
         _: &mut Window,
         _: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
-        let name = SharedString::from(self.preferences.label(self.script(ix)?));
+        let name = SharedString::from(self.search.label(
+            self.script(ix)?,
+            &self.query,
+            &self.preferences,
+        ));
         Some(
             ListItem::new(SharedString::from(
                 self.script(ix)?.path.to_string_lossy().into_owned(),
@@ -371,7 +397,9 @@ impl ListDelegate for Picker {
         };
         let script = script.clone();
         window.close_dialog(cx);
-        let mode = if secondary {
+        let mode = if self.query.starts_with('!') {
+            LaunchMode::Retry
+        } else if secondary {
             LaunchMode::Preview
         } else {
             LaunchMode::Run
@@ -541,7 +569,7 @@ mod tests {
         let query = |text: &str| scripts.iter().filter(|s| matches_query(s, text)).count();
         assert_eq!(query("@mark"), 4);
         assert_eq!(query("@markdown/check"), 2);
-        assert_eq!(query("@text"), 2);
+        assert_eq!(query("@text"), 3);
         assert_eq!(query("@drafts/prepend"), 1);
         assert_eq!(query("@append"), 0);
     }

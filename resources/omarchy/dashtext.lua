@@ -5,14 +5,19 @@ local drafts = [[^app\.dashtext\.Dashtext$]]
 local skipped = {}
 local use_scratchpad = false
 local animate_scratchpad = false
+local floating_scratchpad = false
+local pad = [[^app\.dashtext\.Dashtext\.scratchpad$]]
 
-o.window(capture, { float = true, center = true, focus_on_activate = true })
+for _, class in ipairs({ capture, pad }) do
+  o.window(class, { float = true, center = true, focus_on_activate = true })
+end
 
 -- Return to the most recently focused visible window on this workspace.
 -- Run only on close, including Esc and successful saves. A failed stash
 -- keeps the panel open and a background close must never steal focus.
 hl.on("window.close", function(window)
-  if not window or window.class ~= "app.dashtext.Dashtext.capture" then return end
+  if not window or (window.class ~= "app.dashtext.Dashtext.capture"
+    and window.class ~= "app.dashtext.Dashtext.scratchpad") then return end
   local active = hl.get_active_window()
   if active and active.address ~= window.address then return end
   local workspace = hl.get_active_workspace()
@@ -35,7 +40,7 @@ local function bind(keys, description, command, class, replace)
     -- Give existing windows compositor focus even without an activation token.
     local window = hl.get_window("class:" .. class)
     if window then
-      if class == capture then
+      if class == capture or class == pad then
         -- Only this keyboard shortcut toggles. Explicit capture requests
         -- from a launcher or widget continue to focus the editor.
         if window.active then
@@ -50,10 +55,10 @@ local function bind(keys, description, command, class, replace)
       end
       hl.dispatch(hl.dsp.focus({ window = window }))
     end
-    if animate_scratchpad and command == "dashtext scratchpad" and not window then
+    if animate_scratchpad and (class == pad or command == "dashtext scratchpad") and not window then
       -- Hyprland matches exec rules by process ID. Avoid an intermediate
       -- launcher for this one window and respect global animation settings.
-      hl.exec_cmd("exec dashtext scratchpad", { animation = "popin 96%" })
+      hl.exec_cmd("exec " .. command, { animation = "popin 96%" })
     else
       hl.exec_cmd(o.launch(command))
     end
@@ -71,7 +76,8 @@ end
 bind("SUPER + D", "Dashtext quick capture", "dashtext capture", capture)
 bind("SUPER + ALT + D", "Dashtext inbox", "dashtext inbox", drafts)
 if use_scratchpad then
-  bind("SUPER + SHIFT + W", "Dashtext scratchpad", "dashtext scratchpad", drafts, true)
+  local command = floating_scratchpad and "dashtext scratchpad --floating" or "dashtext scratchpad"
+  bind("SUPER + SHIFT + W", "Dashtext scratchpad", command, floating_scratchpad and pad or drafts, true)
 end
 
 local function shortcut(keys, description, command)

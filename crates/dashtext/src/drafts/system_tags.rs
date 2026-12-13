@@ -3,9 +3,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui_kit::App;
-use gpui_kit::Task;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::input::InputState;
 
 use super::tools::buttons;
@@ -16,13 +14,25 @@ use crate::omatags;
 
 struct Editor {
     legacy: bool,
-    lookup: Task<()>,
-    subscription: Option<Subscription>,
+    picker: Option<crate::tag_completion::DialogSuggestions>,
     original: Option<Vec<String>>,
-    choices: Vec<String>,
     input: Entity<InputState>,
     saving: bool,
     status: &'static str,
+}
+
+pub(super) fn edit_current(
+    owner: &mut DraftsWindow,
+    _: &commands::EditSystemTags,
+    window: &mut Window,
+    cx: &mut Context<DraftsWindow>,
+) {
+    if let Some(draft) = owner
+        .current_draft(cx)
+        .filter(|d| d.folder() != Folder::Trash)
+    {
+        open(draft.id(), window, cx);
+    }
 }
 
 pub(super) fn open(id: DraftId, window: &mut Window, cx: &mut App) {
@@ -41,10 +51,8 @@ fn show(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
     };
     let editor = Rc::new(RefCell::new(Editor {
         legacy: false,
-        lookup: Task::ready(()),
-        subscription: None,
+        picker: None,
         original: None,
-        choices: Vec::new(),
         input: field("", "Work, Travel", window, cx),
         saving: false,
         status: tr("Loading system tags…"),
@@ -59,18 +67,12 @@ fn show(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
             .overlay_closable(!state.saving)
             .close_button(!state.saving)
             .child(state.status)
-            .child(Input::new(&state.input).disabled(state.original.is_none() || state.saving))
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .children(crate::tag_completion::system_buttons(
-                        &state.input,
-                        &state.choices,
-                        state.legacy,
-                        cx,
-                    )),
-            )
-            .when(!state.saving, |dialog| dialog.footer(buttons(tr("Save"))))
+            .map(|dialog| match &state.picker {
+                Some(picker) => dialog
+                    .child(picker.render(state.saving, cx))
+                    .when(!state.saving, |d| d.footer(buttons(picker.label(cx)))),
+                None => dialog.child(Input::new(&state.input).disabled(true)),
+            })
             .on_ok(move |_, w, c| save(id, &editor, w, c))
     });
     window
@@ -82,10 +84,10 @@ fn show(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
                 if let Ok((tags, choices)) = result {
                     state.input.update(c, |input, c| {
                         let mut value = tags.join(", ");
+                        if !value.is_empty() {
+                            value.push_str(", ");
+                        }
                         if let Some(seed) = seed.as_ref().filter(|s| !s.trim().is_empty()) {
-                            if !value.is_empty() {
-                                value.push_str(", ");
-                            }
                             value.push_str(seed);
                         }
                         input.set_value(value, w, c);
@@ -93,12 +95,15 @@ fn show(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
                     });
                     state.original = Some(tags);
                     state.legacy = choices.legacy;
-                    state.choices = choices.names;
+                    state.picker = Some(crate::tag_completion::DialogSuggestions::new(
+                        &state.input,
+                        None,
+                        Some(choices),
+                        w,
+                        c,
+                    ));
                     state.status =
                         tr("Separate system tags with commas. Dashtext tags stay unchanged.");
-                    if !state.legacy {
-                        state.subscription = Some(observe(&editor, &state.input, w, c));
-                    }
                 } else {
                     state.status =
                         tr("Couldn’t load tags. Check that Omatags is installed and initialized.");
@@ -114,7 +119,12 @@ fn save(id: DraftId, editor: &Rc<RefCell<Editor>>, window: &mut Window, cx: &mut
     let Some(original) = &state.original else {
         return false;
     };
-    if state.saving {
+    if state.saving
+        || state
+            .picker
+            .as_ref()
+            .is_some_and(|picker| picker.accept(window, cx))
+    {
         return false;
     }
     let Some(request) = omatags::edit(state.legacy, id, original, &state.input.read(cx).value())
@@ -123,7 +133,6 @@ fn save(id: DraftId, editor: &Rc<RefCell<Editor>>, window: &mut Window, cx: &mut
     };
     state.saving = true;
     state.status = tr("Saving system tags…");
-    state.lookup = Task::ready(());
     window.refresh();
     let weak = Rc::downgrade(editor);
     window
@@ -145,46 +154,4 @@ fn save(id: DraftId, editor: &Rc<RefCell<Editor>>, window: &mut Window, cx: &mut
         })
         .detach();
     false
-}
-
-fn observe(
-    editor: &Rc<RefCell<Editor>>,
-    input: &Entity<InputState>,
-    window: &mut Window,
-    cx: &mut App,
-) -> Subscription {
-    let weak = Rc::downgrade(editor);
-    window.subscribe(input, cx, move |input, event: &InputEvent, w, c| {
-        if !matches!(event, InputEvent::Change) {
-            return;
-        }
-        let Some(editor) = weak.upgrade() else { return };
-        let mut state = editor.borrow_mut();
-        if state.saving {
-            return;
-        }
-        let query = crate::tag_completion::query(&input, c);
-        state.choices.clear();
-        w.refresh();
-        let weak = std::rc::Weak::clone(&weak);
-        state.lookup = w.spawn(c, async move |cx| {
-            cx.background_executor().timer(omatags::DELAY).await;
-            let Ok(result) = cx
-                .background_spawn(async move { omatags::suggest(&query) })
-                .await
-            else {
-                return;
-            };
-            _ = cx.update(|w, _| {
-                if let Some(editor) = weak.upgrade() {
-                    let mut state = editor.borrow_mut();
-                    if result.legacy {
-                        return;
-                    }
-                    state.choices = result.names;
-                    w.refresh();
-                }
-            });
-        });
-    })
 }

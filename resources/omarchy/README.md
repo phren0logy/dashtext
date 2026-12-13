@@ -30,6 +30,12 @@ To open it with Super+Shift+W, preview and apply this optional change. It replac
 
 Setup remembers your choice on upgrade. Use `dashtext omarchy setup --no-scratchpad` to restore the underlying binding. If you previously added a custom Super+Shift+W override in `~/.config/hypr/bindings.lua`, remove that line first to let setup manage the key.
 
+For a compact editor, run `dashtext omarchy setup --scratchpad --floating-scratchpad`. Press Super+Shift+W to show it on the current workspace. Press the shortcut again while focused, or press Esc, to save and close it. The normal drafts window stays open. Use `--no-floating-scratchpad` to restore the full editor shortcut. To open the compact window directly, run `dashtext scratchpad --floating`.
+
+Press Ctrl+Enter in the compact editor to send the note to Inbox and unpin it. Its links, tags and history stay intact. The next Scratchpad starts fresh. You can also run `dashtext scratchpad --promote` without opening a window.
+
+To append selected Wayland text without switching windows, run `dashtext scratchpad --append-selection`. This requires `wl-clipboard`. The existing Super+Alt+Shift+V shortcut still sends the selection to a separate Inbox draft.
+
 For a subtle pop-in when the scratchpad shortcut starts a new Dashtext process, use `dashtext omarchy setup --scratchpad --scratchpad-animation`. Hyprland applies the rule to that process. Reusing an existing window or forwarding to an already running process uses normal window behavior. Global animation settings still apply. Use `--no-scratchpad-animation` to turn the effect off.
 
 ## Customize global shortcuts

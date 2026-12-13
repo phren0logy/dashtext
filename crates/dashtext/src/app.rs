@@ -28,6 +28,7 @@ use gpui_kit::size;
 use crate::capture::CaptureWindow;
 use crate::commands;
 use crate::drafts::DraftsWindow;
+use crate::drafts::scratchpad::Scratchpad;
 use crate::instance::Request;
 use crate::library::Library;
 
@@ -42,6 +43,7 @@ pub const APP_ID: &str = match option_env!("DASHTEXT_APP_ID") {
 #[derive(Default)]
 struct Windows {
     drafts: Option<(WindowHandle<Root>, WeakEntity<DraftsWindow>)>,
+    scratchpad: Option<(WindowHandle<Root>, WeakEntity<Scratchpad>)>,
     capture: Option<(WindowHandle<Root>, WeakEntity<CaptureWindow>)>,
 }
 
@@ -55,6 +57,11 @@ pub fn init(cx: &mut App) {
             let windows = cx.global::<Windows>();
             let drafts = windows.drafts.clone();
             let capture = windows.capture.clone();
+            if let Some((_, view)) = windows.scratchpad.clone()
+                && !view.update(cx, |pad, cx| pad.save(cx)).unwrap_or(true)
+            {
+                return;
+            }
             if let Some((handle, view)) = capture
                 // Updating the typed handle borrows Root, which the error
                 // notification also needs when stashing fails.
@@ -85,8 +92,12 @@ pub fn init(cx: &mut App) {
     {
         cx.set_quit_mode(gpui_kit::QuitMode::Explicit);
         cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() && !crate::preferences::Preferences::current(cx).resident {
-                cx.quit();
+            if cx.windows().is_empty() {
+                if crate::preferences::Preferences::current(cx).resident {
+                    Library::global(cx).read(cx).release_caches();
+                } else {
+                    cx.quit();
+                }
             }
         })
         .detach();
@@ -126,6 +137,7 @@ pub fn handle(request: Request, cx: &mut App) {
         }
         Request::Inbox => open_drafts(Some(Scope::Inbox), cx),
         Request::Capture => open_capture(cx),
+        Request::Scratchpad => open_scratchpad(cx),
         Request::Reload => Library::global(cx).update(cx, Library::external_reload),
     }
 }
@@ -182,6 +194,49 @@ pub fn append_to_capture(text: &str, cx: &mut App) {
         _ = cx.update_window(handle.into(), |_, window, cx| {
             _ = view.update(cx, |capture, cx| capture.append(text, window, cx));
         });
+    }
+}
+
+fn open_scratchpad(cx: &mut App) {
+    if let Some((handle, view)) = cx.global::<Windows>().scratchpad.clone()
+        && view.upgrade().is_some()
+        && cx
+            .update_window(handle.into(), |_, w, _| w.activate_window())
+            .is_ok()
+    {
+        return;
+    }
+
+    let pad = match Library::global(cx).update(cx, Library::scratchpad) {
+        Ok(pad) => pad,
+        Err(error) => {
+            log::error!("could not open scratchpad: {error:#}");
+            open_drafts(None, cx);
+            return;
+        }
+    };
+    let bounds = Bounds::centered(None, fit_to_display(size(px(680.), px(420.)), cx), cx);
+    let options = WindowOptions {
+        #[cfg(target_os = "linux")]
+        app_id: Some(format!("{APP_ID}.scratchpad")),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(size(px(360.), px(200.))),
+        kind: capture_window_kind(),
+        is_minimizable: false,
+        titlebar: None,
+        app_owns_titlebar_drag: false,
+        ..window_options()
+    };
+    match gpui_kit::open_window(options, cx, |w, c| c.new(|cx| Scratchpad::new(pad, w, cx))) {
+        Ok((handle, view)) => {
+            cx.global_mut::<Windows>().scratchpad = handle
+                .downcast::<Root>()
+                .map(|handle| (handle, view.downgrade()));
+        }
+        Err(error) => {
+            log::error!("could not open scratchpad window: {error:#}");
+            open_drafts(None, cx);
+        }
     }
 }
 

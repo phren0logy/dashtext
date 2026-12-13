@@ -67,7 +67,7 @@ enum Command {
     /// Open today's local daily note, creating it once.
     Daily,
     /// Resume the persistent scratchpad, creating a pinned draft on first use.
-    Scratchpad,
+    Scratchpad(ScratchpadArgs),
     /// Add text before or after an existing draft.
     Append {
         id: dashtext_core::DraftId,
@@ -144,6 +144,50 @@ enum Command {
     },
 }
 
+#[derive(Debug, clap::Args)]
+#[group(multiple = false)]
+struct ScratchpadArgs {
+    /// Open the compact editor in its own window.
+    #[arg(long)]
+    floating: bool,
+    /// Append the Wayland primary selection without opening a window.
+    #[cfg(target_os = "linux")]
+    #[arg(long)]
+    append_selection: bool,
+    /// Unpin the note into Inbox, leaving the next pad fresh.
+    #[arg(long)]
+    promote: bool,
+}
+
+impl ScratchpadArgs {
+    fn run(self, paths: &Paths) -> anyhow::Result<Invocation> {
+        if self.floating {
+            return Ok(Invocation::Gui(Request::Scratchpad));
+        }
+        let store = Store::open(&paths.library())?;
+        let saved = if self.promote {
+            Some(store.promote_scratchpad(None)?)
+        } else {
+            None
+        };
+        #[cfg(target_os = "linux")]
+        let saved = if self.append_selection {
+            Some(store.append_scratchpad(&read_clipboard(true)?)?)
+        } else {
+            saved
+        };
+        if let Some(draft) = saved {
+            crate::widget::emit(Some("refresh"), None);
+            instance::notify(paths, Request::Reload);
+            println!("{}", draft.id());
+            return Ok(Invocation::Done);
+        }
+        let draft = store.scratchpad()?;
+        crate::widget::emit(Some("refresh"), None);
+        Ok(Invocation::Gui(Request::Draft(draft.id())))
+    }
+}
+
 pub enum Invocation {
     /// Start the GUI (or hand the request to a running instance).
     Gui(Request),
@@ -200,11 +244,7 @@ impl Cli {
                 crate::snapshots::run(paths, keep)?;
                 Ok(Invocation::Done)
             }
-            Command::Scratchpad => {
-                let draft = Store::open(&paths.library())?.scratchpad()?;
-                crate::widget::emit(Some("refresh"), None);
-                Ok(Invocation::Gui(Request::Draft(draft.id())))
-            }
+            Command::Scratchpad(options) => options.run(paths),
             Command::Daily => {
                 let draft = Store::open(&paths.library())?
                     .daily(&chrono::Local::now().format("%Y-%m-%d").to_string())?;
@@ -476,6 +516,31 @@ mod tests {
     use dashtext_core::Sort;
 
     use super::*;
+
+    #[test]
+    fn scratchpad_modes_do_not_overlap() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = Paths::in_dir(dir.path());
+        let run = |arg| {
+            Cli::try_parse_from(["dashtext", "scratchpad", arg])
+                .expect("parse")
+                .run(&paths)
+        };
+        assert!(matches!(
+            run("--floating"),
+            Ok(Invocation::Gui(Request::Scratchpad))
+        ));
+        assert!(
+            Cli::try_parse_from(["dashtext", "scratchpad", "--floating", "--promote"]).is_err()
+        );
+        assert!(run("--promote").is_err());
+        Store::open(&paths.library())
+            .expect("open")
+            .append_scratchpad("work")
+            .expect("append");
+        assert!(matches!(run("--promote"), Ok(Invocation::Done)));
+        assert!(run("--promote").is_err());
+    }
 
     #[test]
     fn scratchpad_reopens_the_same_editor_target() {

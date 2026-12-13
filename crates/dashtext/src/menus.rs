@@ -70,6 +70,9 @@ fn build(state: MenuState) -> Vec<Menu> {
         ]),
         Menu::new(tr("Draft")).items([
             MenuItem::action(tr("Tags…"), commands::EditTags).disabled(no_draft || in_trash),
+            MenuItem::action(tr("Edit in Omatags…"), commands::EditSystemTags)
+                .disabled(no_draft || in_trash),
+            MenuItem::action(tr("Browse Omatags"), commands::BrowseSystemTags),
             MenuItem::action(tr("Markdown Preview"), commands::Preview),
             MenuItem::action(tr("Version History…"), commands::History)
                 .disabled(no_draft || in_trash),

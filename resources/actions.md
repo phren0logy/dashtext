@@ -2,6 +2,14 @@
 
 Open a saved draft and press **Ctrl+Shift+P** on Linux or **Cmd+Shift+P** on macOS. Type an action name, or start with `@` to search groups. For example, `@markdown` lists Markdown actions and `@drafts/prepend` finds **Prepend to Draft…**. Matching ignores case and accepts group prefixes. Use the arrow keys to choose an action, Enter to run, Ctrl+Enter (Cmd+Enter on macOS) to preview, or Esc to cancel.
 
+## Suggestions and history
+
+Type `?` in the picker to see suggestions for the selection or draft. For example, a checklist suggests **Toggle Checklist** and an unsorted list with repeats suggests **Sort and Remove Duplicate Lines**. Suggestions use a short local sample. They leave the usual picker order unchanged and never run automatically.
+
+Type `!` for actions used on this draft, newest first. Use `!failed` or `!done` to filter by outcome. Add a name or group, such as `!failed @text`. The picker shows each installed action once, using its latest matching attempt among the last 25. Enter opens a preview before retrying. A retry starts from the first step with the current text, selection and action definition. Previous external effects may repeat.
+
+**Draft → Action Log…** (`Ctrl+Alt+L` on Linux) lists individual attempts, including removed actions. Search by name, filename, date or status in any order. **Clear Log** clears this draft’s history. The log stores the filename, time and outcome without saving draft text, prompts or responses.
+
 ## Favorites and shortcuts
 
 In the picker, highlight an action and press **F2** to star or unstar it. Favorites appear first. Type `*` to see only favorites, or combine it with a search such as `* @markdown`.
@@ -16,7 +24,7 @@ Numbers set in an action’s JSON file must be changed there. The picker won’t
 
 **Quote Draft**, **Make Checklist** and **Make Bullet List** operate on the entire draft. Preview the result first when working with complex Markdown. These transformations work line by line, including inside code blocks. They preserve indentation and line endings. List transformations keep completed checklist items checked. Use Version History to recover the earlier text.
 
-**Toggle Checklist**, **Sort Lines** and **Remove Duplicate Lines** work on the selected text or the whole draft if nothing is selected. Toggle Checklist flips Markdown checkboxes and skips fenced code within the selection. Sorting is case-sensitive. Removing duplicates keeps the first occurrence of each exact line. Blank lines separate independent lists for both operations.
+**Toggle Checklist**, **Sort Lines**, **Remove Duplicate Lines** and **Sort and Remove Duplicate Lines** work on the selected text or the whole draft if nothing is selected. Toggle Checklist flips Markdown checkboxes and skips fenced code within the selection. Sorting is case-sensitive. Removing duplicates keeps the first occurrence of each exact line. Blank lines separate independent lists for both operations.
 
 Use `{"type":"transform","filter":"sort_lines"}` as an action step. The filters `sort_lines`, `unique_lines` and `toggle_tasks` also work in templates such as `[[selected_or_draft|unique_lines]]`.
 
@@ -69,6 +77,22 @@ The **Sharing** action reuses that definition by its filename without the `.acti
 
 Dashtext asks for input and the destination before running any steps. A failure stops the chain. A replacement, archive or draft insertion applies only after the chain succeeds and the source draft is still open and unchanged. Earlier external effects such as network requests and clipboard changes may persist. Review the [action reference](#build-a-multi-step-action) before using scripts or HTTP requests.
 
+### Reuse a template on a selection
+
+The built-in **Sort and Remove Duplicate Lines** chains two steps. The first removes repeats. The second sorts the result and replaces just the selected text. With no selection it updates the whole draft.
+
+```json
+{
+  "name": "Clean up list",
+  "steps": [
+    { "type": "template", "text": "[[selected_or_draft|unique_lines]]" },
+    { "type": "replace_selection", "text": "[[result|sort_lines]]" }
+  ]
+}
+```
+
+You can move the first step into another action and reuse it with `include`. The preview shows the replacement text. Dashtext refuses a whitespace-only selection before starting the chain and rejects a blank replacement.
+
 ## Share a collection
 
 **Draft → Manage Actions… → Export All…** writes a timestamped `.actions.json` file to a folder you choose. **Import Collection…** validates the definitions and asks for confirmation. To share a single group from the terminal, run
@@ -109,6 +133,7 @@ Save this as `meeting.action.json` in the actions folder. It copies the title, a
 | `open_url` | Open the rendered HTTP or HTTPS `url` in the default browser. |
 | `script` | Send `text` to the executable named by `script` in the actions folder. Its UTF-8 output becomes `[[result]]`. |
 | `http` | GET the rendered `url`, or POST a plain-text `body` if supplied. Requires curl. Only 2xx responses succeed. The UTF-8 response becomes `[[result]]`. Requests time out after 30 seconds and have an 8 MiB response limit. |
+| `replace_selection` | Stage `text` in place of the selection, or the whole draft when nothing is selected. |
 | `replace` | Stage `text` as the new draft. Use `"text": "[[result]]"` after a script or HTTP step. Empty replacements are refused. |
 
 For an HTTP step, optional `headers` override the default plain-text content type and may include template values. For example, use `"headers": {"Content-Type": "application/json"}` with `"body": "{\"note\":\"[[draft|json_escape]]\"}"`. The URL, headers and body travel to curl through standard input. Exported definitions contain every configured value, so keep secrets out of shared files.

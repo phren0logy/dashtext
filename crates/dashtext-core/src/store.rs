@@ -261,6 +261,13 @@ pub struct Store {
 }
 
 impl Store {
+    /// Drop unused page and prepared statement caches without closing the library.
+    pub fn release_caches(&self) -> Result<()> {
+        self.conn.flush_prepared_statement_cache();
+        self.conn.release_memory()?;
+        Ok(())
+    }
+
     /// Opens the library at `path`, creating and migrating it as needed.
     pub fn open(path: &Path) -> Result<Self> {
         let conn = Connection::open(path)?;
@@ -839,6 +846,23 @@ mod tests {
         );
         store.delete_workspace(work.id()).expect("delete");
         assert_eq!(store.workspaces().expect("read"), [default]);
+    }
+
+    #[test]
+    fn releasing_idle_caches_preserves_history_and_allows_another_save() {
+        let store = store();
+        let draft = store
+            .create_draft("first", Folder::Inbox, false)
+            .expect("create");
+        let id = draft.id();
+        store.update_content(id, "second").expect("update");
+        store.release_caches().expect("windowless");
+        assert_eq!(
+            store.existing_draft(id).expect("reload").content(),
+            "second"
+        );
+        assert_eq!(store.history(id).expect("history")[0].2, "first");
+        store.update_content(id, "third").expect("save again");
     }
 
     #[test]

@@ -39,6 +39,12 @@ use crate::library::Library;
 /// How long typing must pause before the draft is written to the library.
 const SAVE_DELAY: Duration = Duration::from_millis(400);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EditorRole {
+    Main,
+    Scratchpad,
+}
+
 /// Edits one draft at a time and keeps it saved.
 ///
 /// The editor always holds a draft: either one from the library or a new,
@@ -55,6 +61,7 @@ pub struct DraftEditor {
     saved_text: SharedString,
     /// Ignores the change event produced by loading text programmatically.
     loading: bool,
+    role: EditorRole,
     focused_writing: bool,
     preview: bool,
     save_task: Task<()>,
@@ -107,6 +114,7 @@ impl DraftEditor {
             draft: None,
             saved_text: SharedString::default(),
             loading: false,
+            role: EditorRole::Main,
             focused_writing: false,
             preview: false,
             save_task: Task::ready(()),
@@ -156,6 +164,29 @@ impl DraftEditor {
 
     pub fn draft_id(&self) -> Option<DraftId> {
         self.draft.as_ref().map(Draft::id)
+    }
+
+    pub(super) fn open_pad(&mut self, draft: Draft, window: &mut Window, cx: &mut Context<Self>) {
+        self.role = EditorRole::Scratchpad;
+        self.load(Some(draft), window, cx);
+    }
+
+    /// Refresh a second view of the same draft only when its input is clean.
+    /// A simultaneous edit goes through the existing conflict-copy path.
+    pub(super) fn sync_saved(
+        &mut self,
+        draft: &Draft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.draft_id() == Some(draft.id())
+            && draft.content() != self.saved_text.as_ref()
+            && self.input.read(cx).value() == self.saved_text
+        {
+            self.load(Some(draft.clone()), window, cx);
+        } else {
+            self.adopt(draft, cx);
+        }
     }
 
     /// Opens `draft`, saving (or discarding) the one being edited.
@@ -280,7 +311,7 @@ impl DraftEditor {
             .as_ref()
             .is_some_and(|draft| draft.folder() == Folder::Trash);
         match self.draft_id() {
-            Some(id) if blank && !trashed => {
+            Some(id) if blank && !trashed && self.role == EditorRole::Main => {
                 self.checkpoint = None;
                 self.save_task = Task::ready(());
                 match self
@@ -310,6 +341,9 @@ impl DraftEditor {
     }
 
     fn remember(&self, id: Option<DraftId>, cx: &gpui_kit::App) {
+        if self.role == EditorRole::Scratchpad {
+            return;
+        }
         if let Err(error) = self.library.read(cx).remember_editor(id) {
             log::warn!("Cannot record editor session: {error}");
         }

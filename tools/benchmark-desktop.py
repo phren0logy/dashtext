@@ -57,6 +57,10 @@ def ticks(pid):
     return int(fields[11]) + int(fields[12])
 
 
+delay = int(os.environ.get("DASHTEXT_BENCH_KEY_DELAY_MS", "150"))
+if not 0 <= delay <= 1000:
+    raise SystemExit("Expected a keystroke delay of 0 to 1000 milliseconds")
+print(f"Virtual keyboard delay after focus: {delay} ms", flush=True)
 cold, warm = [], []
 for cycle in range(5):
     start = time.perf_counter()
@@ -67,7 +71,7 @@ for cycle in range(5):
         for _ in range(3):
             # Let Sway register wtype's virtual keyboard before sending the first key.
             # This delay is outside every launch measurement.
-            subprocess.run(["wtype", "-s", "150", "x", "-k", "Escape"], check=True, timeout=3)
+            subprocess.run(["wtype", "-s", str(delay), "x", "-k", "Escape"], check=True, timeout=3)
             wait_for_window(app, False)
             check_keystrokes(len(cold) + len(warm))
             if cycle == 4 and len(warm) == 14:
@@ -86,7 +90,7 @@ for cycle in range(5):
             subprocess.run([binary, "capture"], check=True, timeout=8)
             wait_for_window(app, True)
             warm.append(time.perf_counter() - start)
-        subprocess.run(["wtype", "-s", "150", "x", "-M", "ctrl", "-k", "q", "-m", "ctrl"],
+        subprocess.run(["wtype", "-s", str(delay), "x", "-M", "ctrl", "-k", "q", "-m", "ctrl"],
                        check=True, timeout=3)
         if app.wait(timeout=5):
             raise RuntimeError("Unexpected exit")

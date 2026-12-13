@@ -72,10 +72,12 @@ impl Action {
         if self.destination().is_some() {
             ensure!(
                 !self.archive
-                    && !self
-                        .steps
-                        .iter()
-                        .any(|s| matches!(s, Step::Replace { .. } | Step::Transform { .. })),
+                    && !self.steps.iter().any(|s| matches!(
+                        s,
+                        Step::Replace { .. }
+                            | Step::ReplaceSelection { .. }
+                            | Step::Transform { .. }
+                    )),
                 "an action writing to another draft cannot also replace or archive its source"
             );
             ensure!(

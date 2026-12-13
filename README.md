@@ -15,15 +15,16 @@ The native build shares the original Dashtext library location, application ID, 
 It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Component](https://github.com/longbridge/gpui-component). Linux is the first-class target; macOS and Windows should work but are not yet tested.
 
 > [!IMPORTANT]
-> This guide covers the 0.7.1 pilot. The [published Arch beta](https://github.com/phren0logy/dashtext/releases/tag/v0.6.0) is 0.6. **[Back up your library](#back-up-and-recover-a-library) before trying 0.7.1.** Upgrading from 0.7.0 keeps the same database schema. Opening a 0.6 library upgrades it to speed up Recent. To return to 0.6, restore your pre-upgrade backup. The old Tauri 0.3 database cannot be imported directly.
+> This guide covers Dashtext 0.8. **[Back up your library](#back-up-and-recover-a-library) before trying 0.8.** Upgrading from 0.7.x keeps the same database schema. Opening a 0.6 library upgrades it to speed up Recent. To return to 0.6, restore your pre-upgrade backup. The old Tauri 0.3 database cannot be imported directly.
 
-## 0.8 preview (source builds only)
+## What’s new in 0.8
 
+- Try `dashtext scratchpad --floating` for a compact autosaving editor. Press Esc to keep working later or Ctrl+Enter to send the note to Inbox. The next Scratchpad opens fresh.
+- In the action picker (`Ctrl+Shift+P`), type `?` for suggestions, `!` for recent actions, `!failed` for failures or `!done` for successful runs on this draft. Add a search term to narrow the results.
 - Dashtext follows Omarchy’s language, shell font size and Hyprland corner rounding. The main controls support German, Spanish and French. Other languages fall back to English. Some messages and tools remain in English.
 - The Quickshell widget refreshes on changes, unlock, return from idle and menu open. It no longer polls. If an outside tool changes the database silently, open the menu to refresh.
-
 - In Quick Capture, press `Ctrl+Alt+T` to save to Inbox and review system tags. Confirm to assign them in Omatags. Canceling leaves the local draft intact. Use `Ctrl+Enter` for a local save as usual.
-- In the drafts window, press `Ctrl+Alt+Y` to browse Omatags. Enter a tag and press Enter, or choose a suggestion. Use the arrows and Enter to open a draft or copy a file path or URL. Dashtext checks the first 50 matches and skips unavailable items and Trash. Enabling Omatags suggestions in Settings also adds a sidebar entry and a Quick Capture button.
+- In the drafts window, press `Ctrl+Alt+Shift+T` to edit the saved draft’s system tags. Use `Ctrl+Alt+Y` to browse Omatags. Enter a tag and press Enter, or choose a suggestion. Use the arrows and Enter to open a draft or copy a file path or URL. Dashtext shows 50 matches per page. Use Page Up and Page Down to browse. Dashtext skips unavailable items and Trash. Enabling Omatags suggestions in Settings also adds a sidebar entry and a Quick Capture button.
 - Open **Format → Draft Outline…** with `Ctrl+Shift+O`. Type part of a Markdown heading, select it with the arrow keys and press Enter to jump there. Numbered task lists now support checkbox toggling.
 - In the action picker, press `F2` to star an action. Type `*` to see favorites. Assign a shortcut with `Ctrl+1` through `Ctrl+9` and run it later with `Ctrl+Alt` and that number. [Action shortcuts](resources/actions.md#favorites-and-shortcuts) stay in your library.
 
@@ -55,6 +56,9 @@ dashtext open UUID            Open a specific draft in the running app
 dashtext append UUID "Milk"   Append a line or use --prepend
 dashtext daily                Open or create today’s note
 dashtext scratchpad           Resume a persistent scratchpad, pinned on creation
+dashtext scratchpad --floating          Open a compact editor
+dashtext scratchpad --append-selection  Append selected Wayland text without opening a window
+dashtext scratchpad --promote           Send the saved pad to Inbox and unpin it
 dashtext inbox                Switch to Inbox, even from another folder
 dashtext capture              Open the quick capture window
 dashtext clipboard            Save Wayland clipboard text to Inbox (Linux)
@@ -180,6 +184,8 @@ You can also bind `dashtext capture` or `dashtext inbox` directly. Choose an unu
 
 ### Omarchy integration
 
+To toggle the compact Scratchpad with `Super+Shift+W`, run `dashtext omarchy setup --scratchpad --floating-scratchpad`. This opts into replacing Omawrite’s shortcut. Use `--no-floating-scratchpad` instead of `--floating-scratchpad` to return to the full editor. Sending the pad to Inbox preserves its tags, history and links.
+
 After setup, choose **Settings → Shortcuts…** to change global bindings. Use `dashtext omarchy menu install` to add a Dashtext section to the Omarchy menu. See the [Omarchy guide](resources/omarchy/README.md) for optional Scratchpad animation, native plugin installation, clipboard history and removal.
 
 Run `dashtext omarchy widget install` to add an optional Quickshell Inbox counter. Click to open the Inbox, right-click for Quick Capture, or middle-click to search. The chevron opens a keyboard-navigable menu with Scratchpad, Today’s Note, pinned drafts and recent drafts. A dot marks unfinished capture text. See [widget settings](resources/omarchy/README.md#quickshell-widget) to hide titles or turn off save confirmations.
@@ -271,13 +277,13 @@ macOS uses `~/Library/Application Support/app.dashtext.Dashtext/` and Windows us
 
 ## Installation
 
-Download the [0.6.0 beta for x86-64 Arch Linux](https://github.com/phren0logy/dashtext/releases/tag/v0.6.0) and follow the checksum and installation instructions there. The optional [Omarchy bar widget](https://github.com/phren0logy/omarchy-dashtext) can be installed and updated independently. [Watch Quick Capture and Recent in 11 seconds](https://github.com/phren0logy/omarchy-dashtext/releases/download/v0.6.1/dashtext-demo.mp4).
+Download the [latest x86-64 Arch package](https://github.com/phren0logy/dashtext/releases/latest) and follow the checksum and installation instructions there. The optional [Omarchy bar widget](https://github.com/phren0logy/omarchy-dashtext) can be installed and updated independently. [Watch Quick Capture and Recent in 11 seconds](https://github.com/phren0logy/omarchy-dashtext/releases/download/v0.6.1/dashtext-demo.mp4).
 
 To build locally on Omarchy or x86-64 Arch Linux, run these commands from this checkout with Rust, Git, `base-devel`, `clang`, `cmake`, `just` and the [runtime dependencies](resources/arch/PKGBUILD) installed.
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-omarchy-0.7.1-1-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.8.0-1-x86_64.pkg.tar.zst
 ```
 
 If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.
@@ -331,7 +337,8 @@ Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
 
 - Flathub distribution
 - Signed browser extension distribution
-- Sync and eventually mobile apps
+- **0.9 draft sync** — optionally sync drafts and their metadata between paired devices. Use Automerge to merge offline edits and encrypt transfers end to end. No central service required. Omatags stays separate.
+- Mobile apps later
 
 ## Contributing
 
@@ -371,7 +378,9 @@ OMATAGS_DB="$sandbox/library.db" OMATAGS_TEST_BIN="$(command -v omatags)" \
 
 ### Desktop verification
 
-`tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to Quick Capture focus, checks the first keystroke on each launch, and records windowless memory (RSS and PSS) and five seconds of idle CPU. Software rendering results can differ from a hardware session.
+`tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to Quick Capture focus, checks the first keystroke on each launch, and records windowless memory (RSS and PSS) and five seconds of idle CPU. The virtual keyboard waits 150 ms after focus before typing. Set `DASHTEXT_BENCH_KEY_DELAY_MS=15` to test earlier input on hardware. This delay is excluded from focus timings. Software rendering results can differ from a hardware session.
+
+To refresh the two desktop screenshots from synthetic drafts, run `DASHTEXT_SCREENSHOTS="$PWD/assets" just test-wayland` with a built binary and Omarchy’s Tokyo Night theme installed. This mode writes the screenshots and skips the interaction tests.
 
 Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10,000 and 100,000 synthetic drafts. It times common commands and checks concurrent saves, interrupted writes and backup recovery. Add `--baseline PATH` to compare another binary.
 

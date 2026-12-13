@@ -51,8 +51,10 @@ mod omarchy {
     use anyhow::ensure;
     use directories::BaseDirs;
     use gpui_kit::App;
+    use gpui_kit::AppContext as _;
     use gpui_kit::Global;
     use gpui_kit::SharedString;
+    use gpui_kit::Task;
     use gpui_kit::component::Theme;
     use gpui_kit::component::ThemeConfig;
     use gpui_kit::component::highlighter::HighlightTheme;
@@ -70,6 +72,7 @@ mod omarchy {
         dark: Rc<ThemeConfig>,
         mono: SharedString,
         metrics: desktop::Metrics,
+        font_lookup: Task<()>,
     }
 
     impl Global for SystemThemes {}
@@ -201,12 +204,35 @@ mod omarchy {
 
     // Omarchy's font command resolves the first fontconfig monospace alias.
     // GPUI requires an installed family, even when fallbacks are configured.
-    fn monospace(cx: &App) -> Option<SharedString> {
+    fn font_names() -> Option<String> {
         let output = Command::new("fc-match")
             .args(["monospace", "-f", "%{family}"])
             .output()
             .ok()?;
-        let names = String::from_utf8(output.stdout).ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        String::from_utf8(output.stdout).ok()
+    }
+
+    // Retain only the current task. Replacing or removing the palette cancels
+    // any pending result, so an old lookup cannot undo a later desktop change.
+    fn follow_font(cx: &mut App) {
+        let names = cx.background_spawn(async { font_names() });
+        let task = cx.spawn(async move |cx| {
+            let Some(names) = names.await else { return };
+            cx.update(|cx| {
+                if let Some(font) = monospace(&names, cx)
+                    && Theme::global(cx).mono_font_family != font
+                {
+                    Theme::update(cx, |theme| theme.mono_font_family = font);
+                }
+            });
+        });
+        cx.global_mut::<SystemThemes>().font_lookup = task;
+    }
+
+    fn monospace(names: &str, cx: &App) -> Option<SharedString> {
         let installed = cx.text_system().all_font_names();
         names
             .split(',')
@@ -226,9 +252,11 @@ mod omarchy {
                             dark: Rc::clone(&theme.dark_theme),
                             mono: theme.mono_font_family.clone(),
                             metrics: desktop::Metrics::capture(theme),
+                            font_lookup: Task::ready(()),
                         });
                     }
-                    config.mono_font_family = monospace(cx);
+                    config.mono_font_family = Some(Theme::global(cx).mono_font_family.clone());
+                    follow_font(cx);
                     let scale = desktop::scale(shell, &path.with_file_name("shell.toml"));
                     let metrics = cx.global::<SystemThemes>().metrics;
                     let radius = desktop::Radius::current(cx);

@@ -78,7 +78,6 @@ pub fn find(name: &str) -> Result<Vec<Hit>> {
     ensure!(success, "Omatags search failed");
     std::str::from_utf8(&bytes)?
         .lines()
-        .take(51)
         .map(|line| Ok(serde_json::from_str(line)?))
         .collect()
 }
@@ -129,11 +128,14 @@ pub const DELAY: Duration = Duration::from_millis(90);
 const LIMIT: usize = 12;
 
 pub struct Choices {
+    /// API v2 can match aliases unrelated to the display name. Avoid using
+    /// stale completions when the caret moves to a different token.
+    pub prefix: String,
     pub legacy: bool,
     pub names: Vec<String>,
 }
 
-fn choices(reply: &Value) -> Result<Choices> {
+fn choices(reply: &Value, query: &str) -> Result<Choices> {
     let mut names: Vec<String> = serde_json::from_value(reply["suggestions"].clone())?;
     ensure!(names.len() <= LIMIT, "Too many suggestions");
     if let Some(exact) = reply["exact"].as_str() {
@@ -143,15 +145,17 @@ fn choices(reply: &Value) -> Result<Choices> {
     }
     Ok(Choices {
         legacy: false,
+        prefix: key(query),
         names,
     })
 }
 
 pub fn suggest(query: &str) -> Result<Choices> {
     match api(&json!({"version":2,"op":"suggest","query":query,"limit":LIMIT})) {
-        Ok(reply) => choices(&reply),
+        Ok(reply) => choices(&reply, query),
         Err(e) if e.is::<Legacy>() => Ok(Choices {
             legacy: true,
+            prefix: String::new(),
             names: vocabulary()?,
         }),
         Err(e) => Err(e),
@@ -164,7 +168,7 @@ pub fn load(id: DraftId) -> Result<(Vec<String>, Choices)> {
         json!({"version":2,"op":"get","kind":"draft","target":target,"query":"","limit":LIMIT});
     let (reply, options) = match api(&request) {
         Ok(reply) => {
-            let options = choices(&reply)?;
+            let options = choices(&reply, "")?;
             (reply, options)
         }
         Err(e) if e.is::<Legacy>() => {
@@ -173,6 +177,7 @@ pub fn load(id: DraftId) -> Result<(Vec<String>, Choices)> {
                 api(&request)?,
                 Choices {
                     legacy: true,
+                    prefix: String::new(),
                     names: vocabulary().unwrap_or_default(),
                 },
             )
@@ -259,12 +264,15 @@ mod tests {
 
     #[test]
     fn suggestions_prefer_canonical_names_and_obey_bounds() {
-        let result =
-            choices(&json!({"exact":"Projects","suggestions":["Planning","Projects"]})).unwrap();
+        let result = choices(
+            &json!({"exact":"Projects","suggestions":["Planning","Projects"]}),
+            "old",
+        )
+        .unwrap();
         assert_eq!(result.names, ["Projects", "Planning"]);
         assert!(!result.legacy);
-        assert!(choices(&json!({"suggestions":vec!["X";LIMIT+1]})).is_err());
-        assert!(choices(&json!({"suggestions":[{"name":"wrong shape"}]})).is_err());
+        assert!(choices(&json!({"suggestions":vec!["X";LIMIT+1]}), "").is_err());
+        assert!(choices(&json!({"suggestions":[{"name":"wrong shape"}]}), "").is_err());
     }
 
     #[test]

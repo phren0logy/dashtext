@@ -136,6 +136,7 @@ impl CaptureWindow {
                     InputEvent::Blur => {
                         this.lookup = Task::ready(());
                         this.recent_tags = None;
+                        this.system_tags = None;
                     }
                     InputEvent::PressEnter {
                         secondary: false,
@@ -204,18 +205,7 @@ impl CaptureWindow {
         self.lookup = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(crate::omatags::DELAY).await;
             let Ok(choices) = cx
-                .background_spawn(async move {
-                    crate::omatags::suggest(&query).map(|mut result| {
-                        let mut seen = std::collections::HashSet::new();
-                        result.names = result
-                            .names
-                            .into_iter()
-                            .flat_map(|s| dashtext_core::parse_tags(&s))
-                            .filter(|s| seen.insert(s.clone()))
-                            .collect();
-                        result
-                    })
-                })
+                .background_spawn(async move { crate::tag_completion::local_choices(&query) })
                 .await
             else {
                 return;
@@ -231,24 +221,8 @@ impl CaptureWindow {
         let Some(recent) = self.recent_tags.as_deref() else {
             return (vec![], 0);
         };
-        let mut suggestions = crate::tag_completion::suggestions(&self.tags, recent, cx);
-        if let Some(system) = &self.system_tags {
-            let active = dashtext_core::parse_tags(&self.tags.read(cx).value());
-            let prefix = crate::tag_completion::query(&self.tags, cx)
-                .trim_start_matches('#')
-                .to_lowercase();
-            for name in &system.names {
-                if suggestions.len() >= 5 {
-                    break;
-                }
-                if (!system.legacy || name.starts_with(&prefix))
-                    && !active.contains(name)
-                    && !suggestions.contains(&name)
-                {
-                    suggestions.push(name);
-                }
-            }
-        }
+        let suggestions =
+            crate::tag_completion::suggestions(&self.tags, recent, self.system_tags.as_ref(), cx);
         // Moving the caret to a different token can shorten the list without a change event.
         let selected = if self.selected_tag < suggestions.len() {
             self.selected_tag

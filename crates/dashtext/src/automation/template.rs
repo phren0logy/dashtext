@@ -19,7 +19,7 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    fn selected_text(&self) -> anyhow::Result<&str> {
+    pub(super) fn selected_text(&self) -> anyhow::Result<&str> {
         self.draft
             .content()
             .get(self.selection.clone())
@@ -39,11 +39,14 @@ impl Snapshot {
     }
 
     pub(super) fn transformed(&self, filter: Transform) -> anyhow::Result<String> {
-        let part = self.transformed_part(filter)?;
+        self.replace_part(self.transformed_part(filter)?)
+    }
+
+    pub(super) fn replace_part(&self, part: String) -> anyhow::Result<String> {
+        self.selected_text()?;
         if self.selection.is_empty() {
             return Ok(part);
         }
-        // The range is validated against this immutable snapshot by transformed_part.
         let mut content = self.draft.content().to_owned();
         content.replace_range(self.selection.clone(), &part);
         Ok(content)

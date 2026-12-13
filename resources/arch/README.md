@@ -21,7 +21,7 @@ This x86-64 build is a downstream pilot. A GitHub release, AUR listing or local 
 From the project root on Arch, inspect a package without installing it. The second command also uses a trusted [omarchy-pkgs](https://github.com/omacom/omarchy-pkgs#contribute-a-package) checkout, Python 3.14+, jq, makepkg and the matching source tarball beside the package.
 
 ```sh
-release=target/release-arch/dashtext-omarchy-0.7.1
+release=target/release-arch/dashtext-omarchy-0.8.0
 tools/test-omarchy-package "$release"/*.pkg.tar.zst
 OMARCHY_PKGS_DIR=../omarchy-pkgs tools/test-omarchy-package "$release"/*.pkg.tar.zst
 ```

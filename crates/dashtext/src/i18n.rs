@@ -19,7 +19,6 @@ macro_rules! catalog {
 
 fn catalog_for(language: &str) -> Option<&'static Catalog> {
     match language {
-        "en" => Some(catalog!("en")),
         "de" => Some(catalog!("de")),
         "es" => Some(catalog!("es")),
         "fr" => Some(catalog!("fr")),
@@ -40,7 +39,13 @@ pub fn tr(english: &'static str) -> &'static str {
     CURRENT.with(|lang| {
         catalog_for(lang.get())
             .and_then(|catalog| catalog.get(english))
-            .map_or(english, String::as_str)
+            .map_or_else(
+                || match english {
+                    "Archive folder" => "Archive",
+                    _ => english,
+                },
+                String::as_str,
+            )
     })
 }
 
@@ -129,6 +134,9 @@ mod tests {
     fn complete_labels_keep_placeholders_and_fallback() {
         let english = catalog!("en");
         assert!(english.contains_key("Save to Inbox"));
+        for (key, label) in english {
+            assert_eq!(tr(key), label);
+        }
         for language in ["de", "fr", "es"] {
             let messages = catalog_for(language).expect("embedded catalog");
             assert_eq!(messages.len(), english.len());

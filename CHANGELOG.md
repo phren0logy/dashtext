@@ -18,10 +18,16 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.8.0 — 2026-12-13
+
+- Toggle a floating Scratchpad, append the Wayland selection and send the pad to Inbox without losing its history.
+- Complete tags with the keyboard, edit system tags directly and page through related items.
+- Find suggested actions, search recent runs and apply a template to a selection.
+- Resolve the Omarchy font in the background and release unused SQLite caches when resident windows close.
+
 - Follow live Omarchy language and font size changes and Hyprland rounding. Add German, Spanish and French desktop labels.
 - Translate the Quickshell widget and replace periodic checks with event-driven updates.
 - Check Arch package contents, permissions and metadata before release.
-
 - Save a capture before confirming system tags. Browse related drafts, file paths and URLs through Omatags.
 - Keep the current field or picker focused when Quick Capture is requested again.
 - Star actions and assign numbered shortcuts in the picker.

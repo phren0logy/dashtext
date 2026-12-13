@@ -30,7 +30,7 @@ db=$XDG_DATA_HOME/dashtext/library.db
 
 cat >"$sandbox/sway.conf" <<'CONF'
 output * resolution 1100x720
-for_window [app_id="^app\.dashtext\.Dashtext\.capture$"] floating enable, move position center
+for_window [app_id="^app\.dashtext\.Dashtext\.(capture|scratchpad)$"] floating enable, move position center
 CONF
 WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c "$sandbox/sway.conf" >"$sandbox/sway.log" 2>&1 &
 compositor=$!
@@ -71,6 +71,35 @@ launch() {
     echo "Drafts window did not appear" >&2
     exit 1
 }
+
+if [[ -n ${DASHTEXT_SCREENSHOTS:-} ]]; then
+    out=$(realpath -e "$DASHTEXT_SCREENSHOTS")
+    swaymsg output '*' resolution 1280x800 >/dev/null
+    swaymsg default_border none >/dev/null
+    current="$HOME/.local/state/omarchy/current"
+    mkdir -p "$current/next-theme" "$HOME/.config/omarchy/themed"
+    cp resources/omarchy/dashtext.json.tpl "$HOME/.config/omarchy/themed/"
+    cp "${OMARCHY_PATH:-/usr/share/omarchy}/themes/tokyo-night/colors.toml" "$current/next-theme/"
+    omarchy-theme-set-templates
+    mv "$current/next-theme" "$current/theme"
+    "$bin" new --tags reading $'Reading list\nThe Creative Act, Rick Rubin'
+    "$bin" new --tags home $'Kitchen garden\nStart the basil and thyme indoors.'
+    "$bin" new --tags travel $'Weekend in Kyoto\nWalk the Philosopher’s Path before breakfast.'
+    "$bin" new --tags work $'Design review\nBring two print samples on Thursday.'
+    "$bin" new --tags ideas --flag $'Night photography\nTry a long exposure from the east bank.'
+    "$bin" new --tags travel,photo $'# A weekend on the coast\n\nLeave early on Friday and follow the river to Astoria.\nStop at the old pier for the last hour of light.\n\n## Pack for the shoot\n\n- [x] Charge both camera batteries\n- [ ] Bring a tripod and rain cover\n- [ ] Download the trail map\n\n## Saturday\n\nMeet at the lighthouse just before sunrise.\nTake the slow road home through the forest.'
+    launch
+    press -M ctrl -k Home -m ctrl
+    grim "$out/drafts-window.png"
+    timeout 8 "$bin" capture
+    sleep .8
+    press -d 15 'Check the tide tables before we leave.'
+    press -M ctrl -M shift -k t -m shift -m ctrl
+    press -d 20 'travel'
+    press -M ctrl -M shift -k t -m shift -m ctrl
+    grim "$out/quick-capture.png"
+    exit
+fi
 
 "$bin" new --tags garden "Saturday"
 "$bin" new --tags "trip,travel" "Sunday"
@@ -169,6 +198,36 @@ timeout 8 "$bin" scratchpad
 sleep .6
 press -d 35 '!'
 expect "SELECT count(*) FROM drafts WHERE content LIKE '%S!ession marker resumed'" 1
+# The compact editor can share the open draft with the main window. Its
+# cursor and text survive Escape. A failed promotion must keep it editable.
+pad=$(sql "SELECT value FROM settings WHERE key='scratchpad.id'")
+timeout 8 "$bin" scratchpad --floating
+sleep .6
+press -M ctrl -k End -m ctrl
+press -d 30 ' plus'
+press -k Escape
+expect "SELECT count(*) FROM drafts WHERE id='$pad' AND content LIKE '%resumed plus'" 1
+if swaymsg -t get_tree -r | grep -F '"app.dashtext.Dashtext.scratchpad"' >/dev/null; then
+    echo "Floating Scratchpad still open" >&2
+    exit 1
+fi
+mkdir -p "$sandbox/selection"
+printf '%s\n' '#!/bin/sh' 'test "$*" = "--primary --no-newline --type text" && printf "selected text"' > "$sandbox/selection/wl-paste"
+chmod +x "$sandbox/selection/wl-paste"
+PATH="$sandbox/selection:$PATH" timeout 8 "$bin" scratchpad --append-selection
+timeout 8 "$bin" scratchpad --floating
+sleep .6
+sql "CREATE TRIGGER fail BEFORE DELETE ON settings WHEN OLD.key='scratchpad.id' BEGIN SELECT RAISE(ABORT,'simulated failure'); END;"
+press -M ctrl -k Return -m ctrl
+expect "SELECT value FROM settings WHERE key='scratchpad.id'" "$pad"
+sql 'DROP TRIGGER fail'
+press -M ctrl -k End -m ctrl
+press -d 30 '!'
+press -M ctrl -k Return -m ctrl
+expect "SELECT count(*) FROM settings WHERE key IN ('scratchpad.id','pin.$pad')" 0
+expect "SELECT count(*) FROM drafts WHERE id='$pad' AND content LIKE '%selected text!' AND folder='inbox'" 1
+expect "SELECT value FROM settings WHERE key='capture.buffer'" 'Ready'
+
 press -M ctrl -k q -m ctrl
 wait "$app"
 unset app

@@ -20,7 +20,7 @@ pub(super) struct Preferences {
 }
 
 // Discovery only accepts UTF-8 file names. Built-ins reserve the hidden .builtin-* namespace.
-fn key(script: &Script) -> &str {
+pub(super) fn key(script: &Script) -> &str {
     script
         .path
         .file_name()
@@ -177,7 +177,7 @@ pub(super) fn on_key(
             return;
         }
         picker.preferences = updated;
-        picker.matches = picker.preferences.matches(&picker.scripts, &picker.query);
+        picker.refresh_matches();
         let row = picker
             .matches
             .iter()

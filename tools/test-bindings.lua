@@ -29,7 +29,18 @@ hl = {
 }
 dofile(arg[1])
 keys["SUPER + SHIFT + W"]()
-if arg[2] == "animate" then
+if arg[2] == "floating" then
+  assert(launched == "dashtext scratchpad --floating" and not animation)
+  panel = { class = "app.dashtext.Dashtext.scratchpad", address = "4", workspace = workspace }
+  keys["SUPER + SHIFT + W"]()
+  assert(dispatched == panel)
+  active, panel.active, launched = panel, true, nil
+  keys["SUPER + SHIFT + W"]()
+  assert(dispatched == "close" and not launched)
+  handlers["window.close"](panel)
+  assert(dispatched == previous)
+  panel, active = nil, nil
+elseif arg[2] == "animate" then
   assert(launched == "exec dashtext scratchpad" and animation == "popin 96%")
 else
   assert(launched == "dashtext scratchpad" and not animation)
