@@ -289,6 +289,12 @@ struct Scheduler {
     started: bool,
 }
 
+// Linux monotonic time pauses during suspend. Refresh the peer list on
+// wake, keeping the monotonic deadline if the wall clock moves backwards.
+fn discovery_due(until: Instant, wall_until: SystemTime, now: Instant, wall: SystemTime) -> bool {
+    now >= until || wall >= wall_until
+}
+
 impl Scheduler {
     fn cycle(&mut self, rt: &Runtime, store: &Store, sender: &Sender<Request>) -> Result<()> {
         let net = discover_peers(rt)?;
@@ -313,8 +319,12 @@ impl Scheduler {
         };
         self.started = true;
         let until = Instant::now() + period;
+        let wall_until = SystemTime::now() + period;
         let mut remaining = net.peers.len();
-        while !sender.is_closed() && Instant::now() < until && Policy::load(&rt.policy)?.enabled {
+        while !sender.is_closed()
+            && !discovery_due(until, wall_until, Instant::now(), SystemTime::now())
+            && Policy::load(&rt.policy)?.enabled
+        {
             match listener.accept() {
                 Ok((socket, _)) => {
                     if let Ok(session) = Session::accept(socket, &net, APP, &rt.policy)
@@ -379,6 +389,16 @@ mod tests {
     use dashtext_core::Folder;
 
     use super::*;
+
+    #[test]
+    fn wake_refreshes_discovery_even_when_monotonic_time_pauses() {
+        let start = Instant::now();
+        let wall = UNIX_EPOCH + INTERVAL;
+        let due = |now, time| discovery_due(start + INTERVAL, wall + INTERVAL, now, time);
+        assert!(!due(start, wall));
+        assert!(due(start, wall + Duration::from_hours(1)));
+        assert!(due(start + INTERVAL, UNIX_EPOCH));
+    }
 
     #[test]
     fn nil_import_does_not_block_other_drafts() -> Result<()> {

@@ -1,4 +1,5 @@
 """Exercise the real portal client with a private D-Bus service and disposable socket."""
+import fcntl
 import os
 from pathlib import Path
 import socket
@@ -75,6 +76,15 @@ def test(binary, home):
     bus = dbus.SessionBus()
     name = dbus.service.BusName("org.freedesktop.portal.Desktop", bus, do_not_queue=True)
     service = Portal(name, ROOT)
+    def registered():
+        with (home / "dashtext/dashtext.shortcuts").open() as marker:
+            try:
+                fcntl.flock(marker, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            return False
+
+    states = []
     events = []
     loop = GLib.MainLoop()
     with socket.socket(socket.AF_UNIX) as listener:
@@ -87,6 +97,7 @@ def test(binary, home):
                 client.settimeout(1)
                 events.append(client.recv(128).strip())
                 client.sendall(b"ok\n")
+            states.append(registered())
             if len(events) == 2:
                 GLib.timeout_add(100, service.session.Closed, {})
             return True
@@ -100,6 +111,7 @@ def test(binary, home):
         try:
             loop.run()
             assert process.poll() == 0 and sorted(events) == [b"capture", b"inbox"], events
+            assert states == [True, True] and not registered(), states
         finally:
             if process.poll() is None:
                 process.kill()

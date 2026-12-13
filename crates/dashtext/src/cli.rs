@@ -200,7 +200,7 @@ impl Cli {
         match self.command.unwrap_or(Command::Open { id: None }) {
             #[cfg(target_os = "linux")]
             Command::Shortcuts => {
-                crate::shortcuts::run()?;
+                crate::shortcuts::run(paths)?;
                 Ok(Invocation::Done)
             }
             Command::Backup { file } => {

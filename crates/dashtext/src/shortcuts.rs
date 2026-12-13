@@ -12,13 +12,38 @@ const SHORTCUTS: [(&str, &str); 2] = [
     ("inbox", "Open Dashtext Inbox"),
 ];
 
-pub fn run() -> anyhow::Result<()> {
-    future::block_on(listen()).context(
+// A lock tracks the lifetime of a granted portal session, even after a crash.
+// Merely opening Settings must never prompt for a desktop shortcut.
+fn registration(paths: &crate::paths::Paths) -> std::io::Result<std::fs::File> {
+    let file = std::fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(paths.socket().with_extension("shortcuts"))?;
+    file.try_lock_shared()?;
+    Ok(file)
+}
+
+pub fn active(paths: &crate::paths::Paths) -> std::io::Result<bool> {
+    let file = match std::fs::File::open(paths.socket().with_extension("shortcuts")) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    match file.try_lock() {
+        Ok(()) => Ok(false),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(true),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
+pub fn run(paths: &crate::paths::Paths) -> anyhow::Result<()> {
+    future::block_on(listen(paths)).context(
         "Could not use the GlobalShortcuts portal. You can bind 'dashtext capture' in desktop settings instead",
     )
 }
 
-async fn listen() -> anyhow::Result<()> {
+async fn listen(paths: &crate::paths::Paths) -> anyhow::Result<()> {
     let portal = GlobalShortcuts::new().await?;
     let session = portal
         .create_session(CreateSessionOptions::default())
@@ -40,6 +65,7 @@ async fn listen() -> anyhow::Result<()> {
         !bindings.shortcuts().is_empty(),
         "No shortcuts were granted"
     );
+    let _registration = registration(paths).ok();
     for binding in bindings.shortcuts() {
         println!("{} — {}", binding.id(), binding.trigger_description());
     }
@@ -86,4 +112,22 @@ async fn listen() -> anyhow::Result<()> {
         },
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::active;
+    use super::registration;
+
+    #[test]
+    fn stale_marker_is_not_a_live_portal_session() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let paths = crate::paths::Paths::in_dir(dir.path());
+        anyhow::ensure!(!active(&paths)?);
+        let listener = registration(&paths)?;
+        anyhow::ensure!(active(&paths)?);
+        drop(listener);
+        anyhow::ensure!(!active(&paths)?);
+        Ok(())
+    }
 }

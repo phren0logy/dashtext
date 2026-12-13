@@ -18,6 +18,12 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Quick Capture can open during another write when sync is already set up and no Trash needs purging.
+- Refresh overdue peer discovery after waking from sleep.
+- On Linux desktops without Omarchy, check the shortcut listener and find setup commands under **Settings → Shortcuts…**.
+- Skip plain copies of conflicting drafts when importing Markdown with **Skip conflicts**.
+- Reject backups with unreadable Quick Capture text. Keep the installation record accurate when upgrading older Omarchy icons.
+
 ## 0.9.0 — 2026-12-13
 
 - Sync regular drafts automatically over Tailscale on native Linux. Review Trash conflicts from the keyboard and recover offline edits after permanent deletion.

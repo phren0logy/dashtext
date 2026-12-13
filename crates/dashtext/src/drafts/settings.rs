@@ -173,18 +173,7 @@ impl DraftsWindow {
                 row.child(crate::drafts::sync::button(owner.clone()))
             });
             #[cfg(target_os = "linux")]
-            let buttons_row = buttons_row.when(
-                std::env::var_os("OMARCHY_PATH").is_some()
-                    || std::path::Path::new("/usr/share/omarchy").is_dir(),
-                |row| {
-                    row.child(
-                        Button::new("shortcuts")
-                            .small()
-                            .label(tr("Shortcuts…"))
-                            .on_click(|_, w, c| shortcuts::open(w, c)),
-                    )
-                },
-            );
+            let buttons_row = buttons_row.child(shortcuts::button());
             dialog
                 .title(tr("Settings"))
                 .child(

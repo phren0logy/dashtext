@@ -50,6 +50,18 @@ impl Store {
     /// Regular opens neither create this table nor change their durability setting.
     pub fn sync_init(&self) -> Result<()> {
         self.conn.pragma_update(None, "synchronous", "FULL")?;
+        // Quick Capture can open while a CLI import holds the WAL writer lock.
+        // Only take that lock to install or repair missing sync objects.
+        if self.conn.query_row(
+            "SELECT count(*) = 5 FROM sqlite_schema
+             WHERE (type='table' AND name IN ('draft_sync','draft_tombstones'))
+                OR (type='trigger' AND tbl_name='drafts' AND name IN
+                    ('protect_synced_draft','protect_sync_review','prevent_resurrection'))",
+            [],
+            |row| row.get::<_, bool>(0),
+        )? {
+            return Ok(());
+        }
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS draft_sync (
@@ -245,6 +257,54 @@ mod tests {
             bytes: vec![1, 0, 2],
             conflict: false,
         }
+    }
+
+    #[test]
+    fn capture_startup_on_an_initialized_library_needs_no_writer_lock() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("library.db");
+        let writer = Store::open(&path).expect("writer");
+        writer.sync_init().expect("first launch");
+        writer
+            .set_setting("capture.buffer", "pending")
+            .expect("stash");
+        let _lock =
+            rusqlite::Transaction::new_unchecked(&writer.conn, TransactionBehavior::Immediate)
+                .expect("other process writing");
+
+        let capture = Store::open(&path).expect("launch");
+        capture
+            .conn
+            .busy_timeout(std::time::Duration::ZERO)
+            .expect("no waiting");
+        capture.sync_init().expect("reuse sync schema");
+        assert_eq!(
+            capture.purge_trash(Timestamp::now()).expect("nothing due"),
+            0
+        );
+        assert_eq!(
+            capture.setting("capture.buffer").expect("read").as_deref(),
+            Some("pending")
+        );
+        assert_eq!(
+            capture
+                .conn
+                .pragma_query_value(None, "synchronous", |row| row.get::<_, i64>(0))
+                .expect("durability"),
+            2
+        );
+    }
+
+    #[test]
+    fn sync_init_repairs_a_missing_deletion_guard() -> Result<()> {
+        let store = Store::open_in_memory()?;
+        store.sync_init()?;
+        let remove_guard = "DROP TRIGGER prevent_resurrection";
+        store.conn.execute_batch(remove_guard)?;
+        store.sync_init()?;
+        // DROP without IF EXISTS fails unless the guard was installed again.
+        store.conn.execute_batch(remove_guard)?;
+        Ok(())
     }
 
     #[test]

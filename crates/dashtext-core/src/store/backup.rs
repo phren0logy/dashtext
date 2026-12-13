@@ -136,8 +136,17 @@ impl Store {
             row??;
             drafts += 1;
         }
-        // SQLite's integrity check accepts invalid UTF-8 in TEXT columns.
-        // Borrow each body so checking history needs no additional copy.
+        // SQLite accepts invalid UTF-8 in TEXT columns. Settings include unsaved
+        // Quick Capture text. Borrow the strings just as we do for history.
+        let mut settings = self.conn.prepare("SELECT key, value FROM settings")?;
+        let mut rows = settings.query([])?;
+        while let Some(row) = rows.next()? {
+            for index in [0, 1] {
+                row.get_ref(index)?
+                    .as_str()
+                    .map_err(|error| StoreError::Corrupt(format!("setting: {error}")))?;
+            }
+        }
         let mut revisions = 0;
         let mut history = self
             .conn
@@ -318,6 +327,28 @@ mod tests {
             store.existing_draft(draft.id()).expect("live").content(),
             "third"
         );
+    }
+
+    #[test]
+    fn unreadable_stashed_capture_prevents_backup_publication() {
+        let dir = tempfile::tempdir().expect("dir");
+        let src = dir.path().join("live.db");
+        let dst = dir.path().join("backup.db");
+        let store = Store::open(&src).expect("open");
+        store
+            .stash_capture("unfinished", "trip", true)
+            .expect("stash");
+        store
+            .conn
+            .execute(
+                "UPDATE settings SET value = CAST(x'ff' AS TEXT) WHERE key = 'capture.buffer'",
+                [],
+            )
+            .expect("damage stash");
+        assert!(store.setting("capture.buffer").is_err());
+        assert!(Store::verify_library(&src).is_err());
+        assert!(Store::backup_library(&src, &dst).is_err());
+        assert!(!dst.exists());
     }
 
     #[test]

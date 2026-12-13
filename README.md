@@ -186,7 +186,7 @@ Blank or invalid input returns 400, missing or revoked credentials 401, oversize
 
 ### Global shortcuts on Linux
 
-On Omarchy, use the [built-in setup](#omarchy-integration). On other desktops with the GlobalShortcuts portal, run `dashtext shortcuts`. Your desktop chooses or asks you to assign keys for Quick Capture and Inbox. Keep the command running. Press Ctrl+C to stop listening.
+On Omarchy, use the [built-in setup](#omarchy-integration). On other Linux desktops, open **Settings → Shortcuts…** to check whether the shortcut listener is running and see the commands for your installation. If your desktop supports the GlobalShortcuts portal, run `dashtext shortcuts` for a native installation or `flatpak run io.github.phren0logy.Dashtext shortcuts` for Flatpak. Your desktop chooses or asks you to assign keys for Quick Capture and Inbox. Keep the command running. Press Ctrl+C to stop listening.
 
 You can also bind `dashtext capture` or `dashtext inbox` directly. Choose an unused key.
 
@@ -428,7 +428,7 @@ OMATAGS_TEST_BIN="$(command -v omatags)" cargo test -p dashtext -- --ignored sha
 
 ### Desktop verification
 
-`tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to Quick Capture focus, checks the first keystroke on each launch, and records windowless memory (RSS and PSS) and five seconds of idle CPU. The virtual keyboard connects before launch and types as soon as Sway reports focus. Set `DASHTEXT_BENCH_KEY_DELAY_MS=150` to test delayed input. The delay is excluded from focus timings. On a connected Tailscale device, use `DASHTEXT_BENCH_SYNC=1 just benchmark-desktop` to include discovery. The benchmark hides all peers so it cannot exchange drafts. Software rendering results can differ from a hardware session.
+`tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to Quick Capture focus, checks the first keystroke on each launch, and records windowless memory (RSS and PSS) and five seconds of idle CPU. The virtual keyboard connects before launch and types as soon as Sway reports focus. Set `DASHTEXT_BENCH_KEY_DELAY_MS=150` to test delayed input. The delay is excluded from focus timings. On a connected Tailscale device, use `DASHTEXT_BENCH_SYNC=1 just benchmark-desktop` to include discovery. The benchmark hides all peers so it cannot exchange drafts. Add `DASHTEXT_BENCH_WRITER=1` to hold a database write lock until Quick Capture receives focus on subsequent launches. Software rendering results can differ from a hardware session.
 
 To refresh the two desktop screenshots from synthetic drafts, run `DASHTEXT_SCREENSHOTS="$PWD/assets" just test-wayland` with a built binary and Omarchy’s Tokyo Night theme installed. This mode writes the screenshots and skips the interaction tests.
 

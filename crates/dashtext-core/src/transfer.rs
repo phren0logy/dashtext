@@ -220,10 +220,12 @@ mod tests {
         fs::write(path.join(format!("{}.md", original.id())), "Edited").expect("edit");
         fs::write(path.join("new.md"), "New").expect("new");
         fs::write(path.join("same.md"), "New").expect("duplicate");
+        // A plain copy of the conflict must not sneak in when the user skips it.
+        fs::write(path.join("000.md"), "Edited").expect("plain copy");
         let files = read_markdown(&path).expect("read");
         let preview = store.preview_import(&files).expect("preview");
         assert_eq!(preview.conflicts, [original.id()]);
-        assert_eq!((preview.new, preview.duplicates), (1, 1));
+        assert_eq!((preview.new, preview.duplicates), (1, 2));
         assert_eq!(store.counts().expect("counts").get(Scope::All), 1);
         assert_eq!(
             store

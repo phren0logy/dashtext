@@ -32,6 +32,15 @@ export HOME=$sandbox XDG_RUNTIME_DIR=$sandbox/run XDG_DATA_HOME=$sandbox/data
 export XDG_CONFIG_HOME=$sandbox/.config XDG_STATE_HOME=$sandbox/state XDG_CACHE_HOME=$sandbox/cache
 export PATH="$sandbox/bin:$PATH"
 mkdir -p "$XDG_RUNTIME_DIR" "$HOME/bin" "$HOME/shell" "$XDG_CONFIG_HOME/omarchy/plugins"
+# Packaging can replace Cargo's binary mid-test with a build that requires
+# its installed helper. Freeze the checkout pair. For an installed package
+# always test its own layout, so a missing helper remains a test failure.
+if [[ ${DASHTEXT_BIN%/*/*} == "$(realpath -m target)" && ! -d target/share/dashtext/omarchy ]]; then
+    mkdir -p "$sandbox/usr/bin" "$sandbox/usr/share/dashtext"
+    cp "$DASHTEXT_BIN" "$sandbox/usr/bin/dashtext"
+    ln -s "$PWD/resources/omarchy" "$sandbox/usr/share/dashtext/omarchy"
+    DASHTEXT_BIN=$sandbox/usr/bin/dashtext
+fi
 cp -r resources/omarchy/phren0logy.dashtext "$XDG_CONFIG_HOME/omarchy/plugins/"
 echo 'output * resolution 1100x720' > "$sandbox/sway.conf"
 WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c "$sandbox/sway.conf" >"$sandbox/sway.log" 2>&1 &
@@ -61,6 +70,7 @@ END
 chmod +x "$HOME/bin/dashtext"
 mkdir -p "$HOME/.local/state/omarchy"
 echo '[{"type":"text","text":"Clipboard test"}]' > "$HOME/.local/state/omarchy/clipboard-history.json"
+"$DASHTEXT_BIN" omarchy history --json | grep -Fq 'Clipboard test'
 id=$("$DASHTEXT_BIN" new 'Pinned')
 sqlite3 "$XDG_DATA_HOME/dashtext/library.db" "insert into settings(key,value) values('pin.$id','1'),('capture.buffer','pending');"
 # Restoring a separate copy must not wake the widget for the active library.
@@ -162,11 +172,17 @@ ShellRoot {
             if (!widget.popupOpen) {
               if (widget.drafts.length || widget.clips.length) throw Error("Sensitive rows retained")
               console.log("popup closed")
-              widget.popupOpen = true
-              widget.setHistory(true)
+              // A second key arrives on the next event loop turn. Avoid
+              // reopening recursively inside the close notification.
+              Qt.callLater(() => {
+                widget.popupOpen = true
+                widget.setHistory(true)
+              })
             }
           })
           function checkRetry() {
+            console.log("retry rows", widget.drafts.length, widget.clips.length,
+                        "failed", widget.failed, widget.historyFailed)
             if (widget.drafts.length === 1 && widget.clips.length === 1) console.log("both readers retried")
           }
           widget.draftsChanged.connect(checkRetry)
@@ -184,6 +200,7 @@ ShellRoot {
         widget.countChanged.connect(check)
         widget.pendingChanged.connect(check)
         widget.destinationChanged.connect(check)
+        widget.selectedChanged.connect(() => console.log("selected row", widget.selected))
         widget.clipsChanged.connect(() => { if (widget.clips.length === 1) console.log("history ready") })
         widget.historyOpenChanged.connect(() => {
           if (!widget.historyOpen && widget.popupOpen) console.log("back to drafts")
@@ -229,6 +246,11 @@ if grep -Fq 'destination inbox' "$sandbox/refresh.log"; then exit 1; fi
 kill "$app"
 wait "$app" || true
 cp resources/omarchy/phren0logy.dashtext/BarWidget.qml "$plugin"
+# The reader can start before Sway maps the panel. Observe its real key
+# target in the disposable copy without forcing focus or changing bindings.
+sed -i '/content: PanelKeyCatcher {/a\
+      readonly property bool testFocused: activeFocus\
+      onTestFocusedChanged: if (testFocused) console.log("keyboard ready")' "$plugin"
 # Start with no Dashtext on Quickshell's PATH. Make it available and
 # retry from the keyboard without restarting the shell.
 mkdir "$HOME/empty"
@@ -236,6 +258,7 @@ TEST_MISSING_APP=1 PATH="$HOME/empty" QSG_RHI_BACKEND=opengl LIBGL_ALWAYS_SOFTWA
     "$(command -v quickshell)" -p "$HOME/shell" --no-color >"$sandbox/setup.log" 2>&1 &
 app=$!
 await_line "setup ready" setup
+await_line "keyboard ready" setup
 ln -s "$DASHTEXT_BIN" "$HOME/empty/dashtext"
 timeout 8 wtype -s 350 -k Return -s 150
 await_line "setup recovered" setup
@@ -250,6 +273,8 @@ for ((i=0; i<100; i++)); do
     sleep .05
 done
 pids=("$(cat "$HOME/--panel.pid")" "$(cat "$HOME/history.pid")")
+await_line "keyboard ready" cancel
+kill -0 "${pids[@]}"
 timeout 2 wtype -s 100 -k Escape
 for pid in "${pids[@]}"; do
     for ((i=0; i<15; i++)); do
@@ -269,13 +294,15 @@ await_line "initial snapshot"
 if grep -Fq 'list --panel' "$sandbox/commands.log"; then exit 1; fi
 await_line "new --verbatim" commands
 await_line "menu ready"
+await_line "keyboard ready"
 grep -Fxq 'new --verbatim' "$sandbox/commands.log"
 [[ $(sqlite3 "$XDG_DATA_HOME/dashtext/library.db" "select content from drafts where id != '$id'") == '<img src="no"> Plain text' ]]
 if grep -Fq 'omarchy history' "$sandbox/commands.log"; then exit 1; fi
-timeout 8 wtype -s 300 -k Down -k Down -k Down -k Down -k Return -s 150
+# Removing and recreating a virtual keyboard between actions can cost
+# Sway its focus. Keep one keyboard for the reader's two-second deadline.
+timeout 8 wtype -s 300 -k Down -k Down -k Down -k Down -k Return \
+    -s 2300 -k Return -s 300 -k Down -k Down -k Down -k Down -k Down -k Return -s 150
 await_line "history ready"
-timeout 8 wtype -s 300 -k Return -s 150
 await_line "back to drafts"
-timeout 8 wtype -s 300 -k Down -k Down -k Down -k Down -k Down -k Return -s 150
 await_line "open $id" commands
 echo "Quickshell restore, unlock, idle resume, missed saves, setup recovery, reader cancellation, Inbox, clipboard and keyboard selection passed."

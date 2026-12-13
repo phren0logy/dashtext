@@ -25,7 +25,7 @@ DASHTEXT_TEST_SYNC_SIDE=left DASHTEXT_TEST_SYNC_PEER=PEER_ID \
 
 Strix and the XPS exchanged 1,026 synthetic drafts and both test tags over Tailscale. Each device started with 513 drafts. After restarting, independent edits merged and a draft purged while the other device edited it returned as one tagged Inbox copy under a new ID. Both libraries passed SQLite integrity checks. Discovery was restricted to those two machines.
 
-Three additional tests use separate SQLite libraries with the production worker. They cover offline edits, a failed commit, restart, repeated delivery, deletion relayed by a third peer and interruption between saving a recovery copy and updating the original. These tests simulate delivery without network sockets.
+Additional tests use separate SQLite libraries with the production worker. They cover offline edits, a failed commit, restart, repeated delivery, deletion relayed by a third peer and interruption between saving a recovery copy and updating the original. A three-peer test exercises 4,096 changes across a checkpoint and restart. A separate test cuts a transfer at every frame boundary, retries it and checks that replay sends no documents. The wake test advances the wall clock while the monotonic clock stays fixed. These tests simulate delivery and suspend without network sockets or putting the host to sleep.
 
 A separate optimized, in-memory test seeded 100,000 synthetic Automerge drafts in 5.28 s. Transferring 42 additions took 43 ms and replay took 29 ms with no documents resent. Each peer sends an 8 KiB summary to identify changed buckets before sending manifests. These timings exclude SQLite, Tailscale and the UI. The three-peer test also used in-memory transport.
 

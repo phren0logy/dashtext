@@ -25,6 +25,21 @@ MOCK
 printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/omarchy-shell"
 chmod +x "$HOME"/.local/bin/{omarchy,omarchy-shell,hyprctl}
 dashtext new --flag --tags 'test/upgrade,release' 'preserve this draft 📝'
+dashtext new 'discarded but recoverable'
+library="$XDG_DATA_HOME/dashtext/library.db"
+python3 - "$library" <<'PYTHON'
+import sqlite3
+import sys
+
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("UPDATE drafts SET folder='trash', trashed_at=modified_at WHERE flagged=0")
+    db.execute("UPDATE drafts SET folder='archive', content=content || ? WHERE flagged=1",
+               ("\r\n\r\n- [ ] café  \r\n\t終\n",))
+    db.execute("INSERT INTO settings VALUES ('capture.buffer', 'unfinished capture  ')")
+PYTHON
+dashtext backup "$HOME/before.db"
+sha256sum "$HOME/before.db" >"$HOME/backup.sha256"
+dashtext export "$HOME/markdown"
 policy="$XDG_DATA_HOME/dashtext/sync.json"
 printf '%s\n' '{"enabled":false,"tailnet":"home","excluded":["skip"],"last_sync":{"peer":42}}' >"$HOME/policy.json"
 cp "$HOME/policy.json" "$policy"
@@ -51,20 +66,54 @@ PYTHON
 
 dashtext omarchy setup
 dashtext omarchy widget install
+# Recreate the pre-theme icon layout even for same-version upgrades.
+icon=app.dashtext.Dashtext.svg
+stock="$XDG_DATA_HOME/icons/hicolor/scalable/apps/$icon"
+if test -f "$XDG_DATA_HOME/icons/$icon"; then
+    mv "$XDG_DATA_HOME/icons/$icon" "$stock"
+fi
+sha256sum "$stock" >"$HOME/stock.sha256"
 state=$XDG_STATE_HOME/dashtext
 cp "$state/omarchy.json" "$HOME/before.json"
 echo 'prior helper' >"$HOME/.local/bin/dashtext-share"
 if FAIL=1 "$tools/upgrade-omarchy" "$pkg" --scratchpad >"$HOME/failure" 2>&1; then exit 1; fi
 grep -q 'widget.*install' "$HOME/failure"
 sha256sum -c "$HOME/previous.sha256"
+sha256sum -c "$HOME/stock.sha256"
 check_drafts
 test ! -e "$state/installed-files.json"
 cmp "$state/omarchy.json" "$HOME/before.json"
 grep -qx 'prior helper' "$HOME/.local/bin/dashtext-share"
 "$tools/upgrade-omarchy" "$pkg" --scratchpad
+test -f "$XDG_DATA_HOME/icons/$icon"
+test ! -e "$stock"
 sha256sum <"$HOME/.local/bin/dashtext" | cmp - "$HOME/candidate.sha256"
 check_drafts
 dashtext verify
+# Exercise the previous version's snapshot and Markdown export independently.
+dashtext restore "$HOME/before.db" --to "$HOME/restored.db"
+dashtext verify "$HOME/restored.db"
+sha256sum -c "$HOME/backup.sha256"
+python3 - "$HOME/before.db" "$library" "$HOME/restored.db" <<'PYTHON'
+import sqlite3
+import sys
+
+def records(path):
+    with sqlite3.connect(path) as db:
+        return [db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()
+                for table in ("drafts", "draft_tags", "revisions", "settings")]
+
+before, upgraded, restored = map(records, sys.argv[1:])
+if before != upgraded or before != restored:
+    raise SystemExit("Drafts, tags, history or settings changed during upgrade or restore")
+PYTHON
+(
+    export XDG_DATA_HOME="$HOME/round-trip"
+    dashtext import "$HOME/markdown"
+    dashtext import "$HOME/markdown"
+    dashtext export "$HOME/reexport"
+    diff -qr "$HOME/markdown" "$HOME/reexport"
+)
 cp "$state/installed-files.json" "$HOME/installed.json"
 "$tools/upgrade-omarchy" "$pkg"
 cmp "$state/installed-files.json" "$HOME/installed.json"

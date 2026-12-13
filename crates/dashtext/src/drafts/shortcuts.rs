@@ -28,7 +28,52 @@ fn run(settings: Option<&str>) -> anyhow::Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
-pub(super) fn open(window: &mut Window, cx: &mut App) {
+pub(super) fn button() -> Div {
+    // Confirm normally saves Settings. Enter on this button opens its subdialog.
+    div().on_action(|_: &Confirm, w, c| open(w, c)).child(
+        Button::new("shortcuts")
+            .small()
+            .label(tr("Shortcuts…"))
+            .on_click(|_, w, c| open(w, c)),
+    )
+}
+
+fn desktop(window: &mut Window, cx: &mut App) {
+    let status =
+        match crate::paths::Paths::resolve().and_then(|p| Ok(crate::shortcuts::active(&p)?)) {
+            Ok(true) => {
+                tr("The desktop shortcut listener is running. See its terminal for assigned keys.")
+            }
+            Ok(false) => tr("The desktop shortcut listener is off."),
+            Err(_) => tr("Couldn’t check the desktop shortcut listener."),
+        };
+    let command = if std::env::var_os("FLATPAK_ID").is_some() {
+        format!("flatpak run {}", crate::app::APP_ID)
+    } else {
+        "dashtext".to_owned()
+    };
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog.title(tr("Shortcuts…"))
+            .child(status)
+            .child(tr("To request Quick Capture and Inbox shortcuts from your desktop, keep this command running."))
+            .child(format!("{command} shortcuts"))
+            .child(tr("You can also bind these commands in your desktop’s keyboard settings."))
+            .child(format!("{command} capture"))
+            .child(format!("{command} inbox"))
+            .child(Button::new("done").label(tr("Done")).on_click(|_,w,c| w.close_dialog(c)))
+            .on_ok(|_,_,_| true)
+    });
+}
+
+fn open(window: &mut Window, cx: &mut App) {
+    if std::env::var_os("FLATPAK_ID").is_some()
+        || (std::env::var_os("OMARCHY_PATH").is_none()
+            && !std::path::Path::new("/usr/share/omarchy").is_dir())
+    {
+        desktop(window, cx);
+        return;
+    }
+
     window
         .spawn(cx, async move |cx| {
             let result = cx
@@ -123,4 +168,50 @@ fn edit(
                 true
             })
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
+
+    use super::*;
+    use crate::test_support;
+
+    #[gpui_kit::test]
+    fn desktop_help_dismisses_without_accepting_settings(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &["Original"]);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        for key in ["enter", "escape"] {
+            cx.update_window(window.into(), |_, w, c| {
+                drafts.update(c, |_, c| DraftsWindow::settings(w, c));
+            })
+            .expect("open settings");
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, w, c| {
+                w.render_frame(c);
+                desktop(w, c);
+            })
+            .expect("open desktop shortcut help");
+            cx.run_until_parked();
+            for dismissal in [key, "escape"] {
+                cx.update_window(window.into(), |_, w, c| {
+                    w.render_frame(c);
+                    assert!(w.has_active_dialog(c));
+                    w.press(dismissal, c);
+                })
+                .expect("dismiss one dialog");
+                // Confirm restores focus to Settings after the close animation.
+                cx.run_until_parked();
+                cx.executor()
+                    .advance_clock(std::time::Duration::from_secs(1));
+                cx.run_until_parked();
+            }
+            cx.update_window(window.into(), |_, w, c| {
+                assert!(!w.has_active_dialog(c), "help did not close via {key}");
+            })
+            .expect("closed");
+        }
+    }
 }

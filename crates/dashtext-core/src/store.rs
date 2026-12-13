@@ -578,7 +578,18 @@ impl Store {
 
     /// Permanently deletes drafts that entered the trash before `cutoff`.
     pub fn purge_trash(&self, cutoff: Timestamp) -> Result<usize> {
-        self.remove_matching("folder = 'trash' AND trashed_at < ?1", [cutoff.as_millis()])
+        // Startup is usually read-only. If anything is due, remove_matching
+        // checks the same predicate again under the writer lock.
+        const EXPIRED: &str = "folder = 'trash' AND trashed_at < ?1";
+        let args = [cutoff.as_millis()];
+        if !self
+            .conn
+            .prepare(&format!("SELECT 1 FROM drafts WHERE {EXPIRED}"))?
+            .exists(args)?
+        {
+            return Ok(0);
+        }
+        self.remove_matching(EXPIRED, args)
     }
 
     /// Returns the first workspace, creating the default one on first use.

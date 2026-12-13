@@ -211,3 +211,60 @@ fn reconnect_after_only_the_recovery_copy_committed() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn checkpoint_after_long_partition_preserves_two_offline_versions() -> Result<()> {
+    use automerge::AutoCommit;
+    use automerge::ROOT;
+    use automerge::ReadDoc;
+    use automerge::transaction::Transactable;
+
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("a.db");
+    let mut a = Peer::open(&path)?;
+    let mut b = Peer::open(&dir.path().join("b.db"))?;
+    let mut c = Peer::open(&dir.path().join("c.db"))?;
+    let id = a.writer.create_draft("base", Folder::Inbox, false)?.id();
+    let initial = a.snapshot()?;
+    b.deliver(&initial)?;
+    c.deliver(&initial)?;
+
+    // Advance A past automatic compaction without doing thousands of disk
+    // writes. B and C can no longer merge their edits into the new history.
+    a.writer.extend_draft(id, "first", false)?;
+    let mut doc = AutoCommit::load(&a.snapshot()?[&id])?;
+    for n in 0..4096 {
+        doc.put(ROOT, "flagged", n % 2 == 0)?;
+        doc.commit();
+    }
+    let history = doc.save();
+    a.deliver(&Docs::from([(id, history)]))?;
+    let checkpoint = a.snapshot()?;
+    ensure!(AutoCommit::load(&checkpoint[&id])?.stats().num_changes == 2);
+    b.writer.extend_draft(id, "second", false)?;
+    c.writer.extend_draft(id, "third", false)?;
+    let offline_b = b.snapshot()?;
+    let offline_c = c.snapshot()?;
+
+    // A recovers B, C receives the checkpoint first. Reconnect through B
+    // after restart and replay both stale versions on all three replicas.
+    a.deliver(&offline_b)?;
+    c.deliver(&checkpoint)?;
+    drop(a);
+    let mut a = Peer::open(&path)?;
+    b.deliver(&a.snapshot()?)?;
+    b.deliver(&c.snapshot()?)?;
+    let agreed = b.snapshot()?;
+    ensure!(agreed.len() == 3 && agreed[&id] == checkpoint[&id]);
+    for peer in [&mut a, &mut b, &mut c] {
+        peer.deliver(&agreed)?;
+        peer.deliver(&offline_b)?;
+        peer.deliver(&offline_c)?;
+        ensure!(peer.snapshot()? == agreed);
+        let drafts = peer.reader.sync_drafts()?;
+        let mut contents: Vec<_> = drafts.iter().map(|d| d.content.as_str()).collect();
+        contents.sort_unstable();
+        ensure!(contents == ["base\nfirst", "base\nsecond", "base\nthird"]);
+    }
+    Ok(())
+}

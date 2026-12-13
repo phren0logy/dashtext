@@ -504,8 +504,7 @@ mod tests {
         assert!(receive_manifest(&mut buffer).is_err());
     }
 
-    #[test]
-    fn frame_fragmentation_and_corruption() {
+    fn fragmented_document() -> Docs {
         let mut doc = Automerge::new();
         let id = DraftId::default();
         let mut payload = vec![0; MAX_FRAME + 20];
@@ -514,7 +513,40 @@ mod tests {
         tx.put(ROOT, "id", id.to_string()).expect("id");
         tx.put(ROOT, "bytes", payload).expect("bytes");
         tx.commit();
-        let docs = Docs::from([(id, doc.save())]);
+        Docs::from([(id, doc.save())])
+    }
+
+    #[test]
+    fn interrupted_round_discards_earlier_batches_then_retries_cleanly() -> Result<()> {
+        let mut docs = library(1)?;
+        docs.extend(fragmented_document());
+        let empty = Docs::new();
+        // Record the sender's real summary, manifest, small draft and two fragments.
+        let mut sender = Buffer::default();
+        sender.send(summary(&Manifest::new()).as_flattened())?;
+        send_manifest(&mut sender, &Manifest::new(), 0)?;
+        let (incoming, pending) = exchange_frames(&mut sender, true, &docs, 0)?;
+        ensure!(incoming.is_empty() && !pending && sender.0.len() == 5);
+        for cut in 0..sender.0.len() {
+            let (tx, rx) = channel();
+            let (reply, _replies) = channel();
+            for frame in sender.0.iter().take(cut) {
+                tx.send(frame.clone())?;
+            }
+            drop(tx);
+            ensure!(exchange_frames(&mut Pipe(reply, rx), false, &empty, 0).is_err());
+        }
+        let mut receiver = empty;
+        ensure!(round(&mut docs, &mut receiver)? == (0, 2, false));
+        ensure!(receiver == docs);
+        ensure!(round(&mut docs, &mut receiver)? == (0, 0, false));
+        Ok(())
+    }
+
+    #[test]
+    fn frame_fragmentation_and_corruption() {
+        let docs = fragmented_document();
+        let id = *docs.keys().next().expect("one document");
         let entries = manifest(&docs).expect("manifest");
         let (batches, more) = batches(&entries, &Manifest::new(), 0);
         assert!(!more);

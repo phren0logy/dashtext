@@ -83,14 +83,22 @@ def type_first(proc):
         raise RuntimeError("Virtual keyboard failed")
 
 
+# First launch installs the sync schema. On subsequent launches an independent
+# writer can hold the WAL lock until focus, then release it before the stash.
+contention = os.environ.get("DASHTEXT_BENCH_WRITER") == "1"
 cold, warm = [], []
 for cycle in range(5):
     keys = keyboard()
+    writer = sqlite3.connect(library) if contention and cycle else None
+    if writer:
+        writer.execute("BEGIN IMMEDIATE")
     start = time.perf_counter()
     app = subprocess.Popen([binary, "capture"])
     try:
         wait_for_window(app, True)
         cold.append(time.perf_counter() - start)
+        if writer:
+            writer.rollback()
         for index in range(3):
             type_first(keys)
             wait_for_window(app, False)
@@ -122,6 +130,8 @@ for cycle in range(5):
             raise RuntimeError("Unexpected exit")
         check_keystrokes(len(cold) + len(warm))
     finally:
+        if writer:
+            writer.close()
         if keys.poll() is None:
             keys.kill()
             keys.wait()
@@ -129,5 +139,8 @@ for cycle in range(5):
             app.kill()
             app.wait()
 print(f"First keystroke preserved on {len(cold) + len(warm)} launches")
+if contention:
+    print("Writer lock held through focus on every new process after the first")
+    cold = cold[1:]
 for name, values in (("New process", cold), ("Resident", warm)):
     print(f"{name} median to focused Quick Capture {1000 * statistics.median(values):.1f} ms ({len(values)} launches)")

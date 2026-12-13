@@ -115,6 +115,8 @@ impl Store {
                 preview.duplicates += 1;
                 continue;
             }
+            // A skipped conflict still accounts for its plain copies in the preview.
+            seen.insert(text);
             if conflict {
                 preview.conflicts.push(draft.id);
                 match policy {
@@ -128,7 +130,6 @@ impl Store {
                 preview.new += 1;
                 ids.insert(draft.id, text);
             }
-            seen.insert(text);
             if policy.is_some() {
                 let mut copy;
                 let saved = if conflict {
