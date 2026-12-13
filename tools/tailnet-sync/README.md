@@ -11,14 +11,14 @@ namespace, storage (Automerge, SQLite, ...), merge and conflict rules, UI and
 scheduling. There are no extra keys and no pairing step: membership of the
 same tailnet, as reported by the local Tailscale daemon, is the credential.
 
-Status: pilot release `v0.1.3`, used by Dashtext and Heddly. Tested on
+Status: pilot release `v0.1.4`, used by Dashtext and Heddly. Tested on
 Linux, macOS and Windows (see [Platform notes](#platform-notes)); macOS and
 Windows support arrived in `v0.1.3`. Desktop only (see
 [docs/decisions.md](docs/decisions.md)). Not on crates.io; depend on
 a git tag:
 
 ```toml
-tailnet-sync = { git = "https://github.com/phren0logy/tailnet-sync", tag = "v0.1.3" }
+tailnet-sync = { git = "https://github.com/phren0logy/tailnet-sync", tag = "v0.1.4" }
 ```
 
 ## Model
@@ -40,8 +40,8 @@ tailnet-sync = { git = "https://github.com/phren0logy/tailnet-sync", tag = "v0.1
   `Policy` file with `enabled`, the pinned stable tailnet ID, `excluded`
   device IDs and `last_sync` times. Only a missing file means "first run";
   a malformed or unexpected file is an error, never a silent reset.
-- **Sessions are short-lived.** Before every send and before and after every
-  receive, the session re-asks the daemon who owns the peer's address and
+- **Sessions are short-lived.** Before every send and after every receive,
+  the session re-asks the daemon who owns the peer's address and
   reloads the policy. Excluding a device, turning sync off, switching
   Tailscale accounts, or the address moving to another device ends the
   session at the next frame. A frame that arrives after an exclusion is
@@ -155,7 +155,11 @@ it, keep your own durable state, and retry later with a new session.
   limited to 4 seconds and a 16 MiB reply; the crate kills a command that
   takes longer, with no external `timeout` command.
 - Each `Session::check` runs three short `tailscale` commands (status, plus
-  `whois` for this device and the peer); `receive` checks twice.
+  `whois` for this device and the peer). `send` checks before writing and
+  `receive` after reading, so a round trip costs four checks, two per
+  device. Measured per check: about 17 ms on Linux, 105 ms on Windows and
+  130 ms on macOS, where the CLI is the Tailscale app itself. The cost is
+  per frame, not per byte, so batch records into large frames.
 - Discovery runs `tailscale status` and one `whois`. A listener should
   refresh its `Network` on a timer or after a failed connection, not for
   every incoming connection, so unknown addresses stay cheap to refuse.

@@ -4,7 +4,7 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 ## Shared dependency
 
-`../tailnet-sync` is a source snapshot (excluding upstream scripts) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `3791524f01cb0719f942c2a6fd530507b1f50aba` (v0.1.4). Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
+`../tailnet-sync` is a source snapshot (excluding upstream scripts) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `6ffa53ba7e31a9328dc0fe4706f50a510694d5eb` (v0.1.5). Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
 
 ## Who owns sync
 
@@ -15,7 +15,7 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 ## When an exchange counts
 
-Dashtext uses one session per round. The shared library checks identity and policy before sending and on both sides of each receive. The UI writer checks the current policy against the session’s tailnet and device IDs before each queued mutation. It never runs a daemon lookup per draft.
+Dashtext uses one session per round. The shared library checks identity and policy before each send and after each read, before returning the frame. The UI writer checks the current policy against the session’s tailnet and device IDs before each queued mutation. It never runs a daemon lookup per draft.
 
 After committing locally, exchange `committed` or `partial` frames. Only two complete results advance `last_sync`. Check `allows` again inside the locked policy update. An exclusion, a missing acknowledgement or a 12-second frame timeout can leave saved drafts without a new receipt. Keep those commits and retry with a fresh session. A later round skips matching documents.
 
