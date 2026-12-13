@@ -64,6 +64,8 @@ pub struct CaptureWindow {
     library: Entity<Library>,
     input: Entity<TextareaState>,
     tags: Entity<InputState>,
+    lookup: Task<()>,
+    system_tags: Option<crate::omatags::Choices>,
     recent_tags: Option<Vec<String>>,
     selected_tag: usize,
     flagged: bool,
@@ -106,16 +108,19 @@ impl CaptureWindow {
                         if this.recent_tags.is_none() {
                             this.recent_tags =
                                 Some(this.library.read(cx).tags().unwrap_or_default());
-                            if crate::preferences::Preferences::current(cx).tag_source == 1 {
-                                Self::load_omatags(cx);
-                            }
+                        }
+                        if crate::preferences::Preferences::current(cx).tag_source == 1 {
+                            this.load_omatags(cx);
                         }
                         if matches!(event, InputEvent::Change) {
                             this.selected_tag = 0;
                             this.schedule_stash(window, cx);
                         }
                     }
-                    InputEvent::Blur => this.recent_tags = None,
+                    InputEvent::Blur => {
+                        this.lookup = Task::ready(());
+                        this.recent_tags = None;
+                    }
                     InputEvent::PressEnter {
                         secondary: false,
                         shift: false,
@@ -157,6 +162,8 @@ impl CaptureWindow {
             library,
             input,
             tags,
+            lookup: Task::ready(()),
+            system_tags: None,
             recent_tags: None,
             selected_tag: 0,
             flagged,
@@ -171,36 +178,61 @@ impl CaptureWindow {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
-    fn load_omatags(cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let Ok(names) = cx
-                .background_spawn(async {
-                    crate::omatags::vocabulary()
-                        .map(|names| dashtext_core::parse_tags(&names.join(",")))
+    fn load_omatags(&mut self, cx: &mut Context<Self>) {
+        if self.system_tags.as_ref().is_some_and(|s| s.legacy) {
+            return;
+        }
+        let query = crate::tag_completion::query(&self.tags, cx);
+        let query = query.trim_start_matches('#').to_owned();
+        self.system_tags = None;
+        self.lookup = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(crate::omatags::DELAY).await;
+            let Ok(choices) = cx
+                .background_spawn(async move {
+                    crate::omatags::suggest(&query).map(|mut result| {
+                        let mut seen = std::collections::HashSet::new();
+                        result.names = result
+                            .names
+                            .into_iter()
+                            .flat_map(|s| dashtext_core::parse_tags(&s))
+                            .filter(|s| seen.insert(s.clone()))
+                            .collect();
+                        result
+                    })
                 })
                 .await
             else {
                 return;
             };
             _ = this.update(cx, |this, cx| {
-                if let Some(tags) = &mut this.recent_tags {
-                    let existing = tags
-                        .iter()
-                        .cloned()
-                        .collect::<std::collections::HashSet<_>>();
-                    tags.extend(names.into_iter().filter(|name| !existing.contains(name)));
-                    cx.notify();
-                }
+                this.system_tags = Some(choices);
+                cx.notify();
             });
-        })
-        .detach();
+        });
     }
+
     fn tag_suggestions(&self, cx: &gpui_kit::App) -> (Vec<&String>, usize) {
-        let suggestions = crate::tag_completion::suggestions(
-            &self.tags,
-            self.recent_tags.as_deref().unwrap_or_default(),
-            cx,
-        );
+        let Some(recent) = self.recent_tags.as_deref() else {
+            return (vec![], 0);
+        };
+        let mut suggestions = crate::tag_completion::suggestions(&self.tags, recent, cx);
+        if let Some(system) = &self.system_tags {
+            let active = dashtext_core::parse_tags(&self.tags.read(cx).value());
+            let prefix = crate::tag_completion::query(&self.tags, cx)
+                .trim_start_matches('#')
+                .to_lowercase();
+            for name in &system.names {
+                if suggestions.len() >= 5 {
+                    break;
+                }
+                if (!system.legacy || name.starts_with(&prefix))
+                    && !active.contains(name)
+                    && !suggestions.contains(&name)
+                {
+                    suggestions.push(name);
+                }
+            }
+        }
         // Moving the caret to a different token can shorten the list without a change event.
         let selected = if self.selected_tag < suggestions.len() {
             self.selected_tag

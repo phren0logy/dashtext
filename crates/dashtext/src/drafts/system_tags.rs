@@ -3,7 +3,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui_kit::App;
+use gpui_kit::Task;
 use gpui_kit::component::input::Input;
+use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::input::InputState;
 
 use super::tools::buttons;
@@ -12,6 +14,9 @@ use super::*;
 use crate::omatags;
 
 struct Editor {
+    legacy: bool,
+    lookup: Task<()>,
+    subscription: Option<Subscription>,
     original: Option<Vec<String>>,
     choices: Vec<String>,
     input: Entity<InputState>,
@@ -21,6 +26,9 @@ struct Editor {
 
 pub(super) fn open(id: DraftId, window: &mut Window, cx: &mut App) {
     let editor = Rc::new(RefCell::new(Editor {
+        legacy: false,
+        lookup: Task::ready(()),
+        subscription: None,
         original: None,
         choices: Vec::new(),
         input: field("", "Work, Travel", window, cx),
@@ -44,6 +52,7 @@ pub(super) fn open(id: DraftId, window: &mut Window, cx: &mut App) {
                     .children(crate::tag_completion::system_buttons(
                         &state.input,
                         &state.choices,
+                        state.legacy,
                         cx,
                     )),
             )
@@ -52,11 +61,7 @@ pub(super) fn open(id: DraftId, window: &mut Window, cx: &mut App) {
     });
     window
         .spawn(cx, async move |cx| {
-            let result = cx
-                .background_spawn(async move {
-                    omatags::get(id).map(|tags| (tags, omatags::vocabulary().unwrap_or_default()))
-                })
-                .await;
+            let result = cx.background_spawn(async move { omatags::load(id) }).await;
             _ = cx.update(|w, c| {
                 let Some(editor) = weak.upgrade() else { return };
                 let mut state = editor.borrow_mut();
@@ -66,9 +71,13 @@ pub(super) fn open(id: DraftId, window: &mut Window, cx: &mut App) {
                         input.focus(w, c);
                     });
                     state.original = Some(tags);
-                    state.choices = choices;
+                    state.legacy = choices.legacy;
+                    state.choices = choices.names;
                     state.status =
                         "Separate system tags with commas. Dashtext tags stay unchanged.";
+                    if !state.legacy {
+                        state.subscription = Some(observe(&editor, &state.input, w, c));
+                    }
                 } else {
                     state.status =
                         "Couldn’t load tags. Check that Omatags is installed and initialized.";
@@ -87,12 +96,13 @@ fn save(id: DraftId, editor: &Rc<RefCell<Editor>>, window: &mut Window, cx: &mut
     if state.saving {
         return false;
     }
-    let Some(request) = omatags::edit(id, original, &state.input.read(cx).value()) else {
+    let Some(request) = omatags::edit(state.legacy, id, original, &state.input.read(cx).value())
+    else {
         return true;
     };
     state.saving = true;
     state.status = "Saving system tags…";
-    state.choices.clear();
+    state.lookup = Task::ready(());
     window.refresh();
     let weak = Rc::downgrade(editor);
     window
@@ -114,4 +124,46 @@ fn save(id: DraftId, editor: &Rc<RefCell<Editor>>, window: &mut Window, cx: &mut
         })
         .detach();
     false
+}
+
+fn observe(
+    editor: &Rc<RefCell<Editor>>,
+    input: &Entity<InputState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Subscription {
+    let weak = Rc::downgrade(editor);
+    window.subscribe(input, cx, move |input, event: &InputEvent, w, c| {
+        if !matches!(event, InputEvent::Change) {
+            return;
+        }
+        let Some(editor) = weak.upgrade() else { return };
+        let mut state = editor.borrow_mut();
+        if state.saving {
+            return;
+        }
+        let query = crate::tag_completion::query(&input, c);
+        state.choices.clear();
+        w.refresh();
+        let weak = std::rc::Weak::clone(&weak);
+        state.lookup = w.spawn(c, async move |cx| {
+            cx.background_executor().timer(omatags::DELAY).await;
+            let Ok(result) = cx
+                .background_spawn(async move { omatags::suggest(&query) })
+                .await
+            else {
+                return;
+            };
+            _ = cx.update(|w, _| {
+                if let Some(editor) = weak.upgrade() {
+                    let mut state = editor.borrow_mut();
+                    if result.legacy {
+                        return;
+                    }
+                    state.choices = result.names;
+                    w.refresh();
+                }
+            });
+        });
+    })
 }

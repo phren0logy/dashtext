@@ -81,7 +81,22 @@ pub fn suggestion_buttons(
         .collect()
 }
 
-pub fn system_buttons(input: &Entity<InputState>, known: &[String], cx: &App) -> Vec<Button> {
+pub fn query(input: &Entity<InputState>, cx: &App) -> String {
+    let state = input.read(cx);
+    state
+        .value()
+        .get(token(&state.value(), state.cursor()))
+        .unwrap_or_default()
+        .trim()
+        .to_owned()
+}
+
+pub fn system_buttons(
+    input: &Entity<InputState>,
+    known: &[String],
+    legacy: bool,
+    cx: &App,
+) -> Vec<Button> {
     let state = input.read(cx);
     let value = state.value();
     let prefix = crate::omatags::key(value.get(token(&value, state.cursor())).unwrap_or_default());
@@ -93,7 +108,7 @@ pub fn system_buttons(input: &Entity<InputState>, known: &[String], cx: &App) ->
         .iter()
         .filter(|name| {
             let key = crate::omatags::key(name);
-            key.starts_with(&prefix) && !active.contains(&key)
+            (!legacy || key.starts_with(&prefix)) && !active.contains(&key)
         })
         .take(5)
         .collect();

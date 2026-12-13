@@ -209,7 +209,7 @@ In Quick Capture, press `Ctrl+Shift+T` to switch between text and Tags. Type a p
 
 **Optional Omatags integration** requires `omatags` on your desktop’s PATH and an initialized library (`omatags init`). Choose **Settings → Capture tags → Omatags suggestions** to include system names after recent Dashtext tags. Quick Capture saves these as local Dashtext tags.
 
-To change system tags on a saved draft, press `Ctrl+Shift+T` and choose **Edit in Omatags…**. Enter comma-separated names and save. This updates Omatags independently of the local Tags dialog. Dashtext sends the draft ID and tag changes only. Draft text stays in Dashtext.
+To change system tags on a saved draft, press `Ctrl+Shift+T` and choose **Edit in Omatags…**. Enter comma-separated names and save. This updates Omatags independently of the local Tags dialog. Omatags receives the draft ID and tag changes. With API v2, it also receives the tag prefix you type and returns up to 12 suggestions. Draft text stays in Dashtext. The v1 pilot still works by loading the full tag list.
 
 ### Keyboard shortcuts
 

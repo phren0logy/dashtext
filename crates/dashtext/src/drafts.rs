@@ -1412,7 +1412,15 @@ mod tests {
         cx.update_window(window.into(), |_, w, c| super::system_tags::open(id, w, c))
             .expect("open");
         cx.run_until_parked();
-        type_keys(cx, window, &["text:Work, Travel"]);
+        type_keys(cx, window, &["text:Work, Travel/"]);
+        type_keys(cx, window, &["enter"]);
+        assert!(
+            crate::omatags::get(id)
+                .expect("invalid edit rejected")
+                .is_empty()
+        );
+        // Correct the trailing slash in place. Both names must still be in the editor.
+        type_keys(cx, window, &["backspace"]);
         type_keys(cx, window, &["enter"]);
         let mut tags = crate::omatags::get(id).expect("system tags");
         tags.sort();
@@ -1429,6 +1437,24 @@ mod tests {
                 ..Default::default()
             });
         });
+        // Push Travel out of the initial popular tags so a v2 completion must query "tra".
+        let (_, choices) = crate::omatags::load(id).expect("load tags");
+        let other = dashtext_core::DraftId::default();
+        let fillers = (0..16)
+            .map(|n| format!("A{n}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let request = crate::omatags::edit(choices.legacy, other, &[], &fillers).expect("seed");
+        crate::omatags::apply(&request).expect("populate suggestions");
+        if !choices.legacy {
+            assert!(
+                !crate::omatags::suggest("")
+                    .expect("popular")
+                    .names
+                    .iter()
+                    .any(|s| s == "Travel")
+            );
+        }
         let (capture, _) = test_support::open(cx, |window, cx| {
             cx.new(|cx| crate::capture::CaptureWindow::new(window, cx))
         });
@@ -1440,6 +1466,8 @@ mod tests {
             "secondary-enter",
         ] {
             type_keys(cx, capture, &[key]);
+            cx.executor().advance_clock(crate::omatags::DELAY);
+            cx.run_until_parked();
         }
         let saved = cx.update(|cx| {
             drafts
