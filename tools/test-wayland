@@ -436,6 +436,40 @@ if command -v wl-paste >/dev/null && command -v wl-copy >/dev/null; then
     unset app
     echo 'Wayland clipboard actions passed.'
 fi
+# Verify a picker shortcut still targets the same action after reopening the app.
+"$bin" new --verbatim $'Zebra\nApple' >/dev/null
+launch
+press -M ctrl -M shift -k p -m shift -m ctrl
+press -d 30 '@text/sort lines'
+press -k F2
+press -M ctrl -k 4 -m ctrl
+press -k Escape
+expect "SELECT json_extract(value,'$.favorites[0]') FROM settings WHERE key='actions.preferences'" .builtin-sort-lines
+press -M ctrl -k q -m ctrl
+wait "$app"
+unset app
+launch
+press -M ctrl -M alt -k 4 -m alt -m ctrl
+expect "SELECT count(*) FROM drafts WHERE content='Apple'||char(10)||'Zebra'" 1
+expect "SELECT count(*) FROM action_runs WHERE filename='.builtin-sort-lines' AND succeeded=1" 1
+press -M ctrl -k q -m ctrl
+wait "$app"
+unset app
+if command -v wl-paste >/dev/null; then
+    # Copy a transformed result without changing the draft or its neighbors.
+    "$bin" new --verbatim $'Pear\nFig\nPlum' >/dev/null
+    launch
+    press -M ctrl -M shift -k p -m shift -m ctrl
+    press -d 30 '* @text/sort lines'
+    press -M ctrl -k Return -m ctrl
+    press -k 2 -k Return
+    [[ $(timeout 3 wl-paste --no-newline) == $'Fig\nPear\nPlum' ]]
+    expect "SELECT count(*) FROM drafts WHERE content='Pear'||char(10)||'Fig'||char(10)||'Plum'" 1
+    press -M ctrl -k q -m ctrl
+    wait "$app"
+    unset app
+fi
+echo 'Wayland action favorites and shortcuts passed.'
 shopt -s nullglob
 snapshots=("$XDG_DATA_HOME"/dashtext/backups/auto-*.db)
 [[ ${#snapshots[@]} == 1 ]]

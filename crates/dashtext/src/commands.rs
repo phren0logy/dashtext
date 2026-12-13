@@ -19,6 +19,8 @@ gpui_kit::actions!(
         /// Quit the application.
         Quit,
         KeyboardShortcuts,
+        RunAction,
+        ActionLog,
         BackupLibrary,
         RecoverLibrary,
         ImportFolder,
@@ -99,7 +101,7 @@ gpui_kit::actions!(
 );
 
 #[cfg(unix)]
-gpui_kit::actions!(dashtext, [RunAction, ManageActions, ActionLog]);
+gpui_kit::actions!(dashtext, [ManageActions]);
 
 pub fn bind_keys(cx: &mut App) {
     let drafts = Some(DRAFTS_CONTEXT);
@@ -147,9 +149,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-shift-n", QuickCapture, None),
         KeyBinding::new("secondary-n", NewDraft, drafts),
         KeyBinding::new("secondary-s", SaveDraft, drafts),
-        #[cfg(unix)]
         KeyBinding::new("secondary-shift-p", RunAction, drafts),
-        #[cfg(unix)]
         KeyBinding::new("secondary-alt-l", ActionLog, drafts),
         KeyBinding::new("secondary-alt-n", NewWorkspace, drafts),
         KeyBinding::new("secondary-shift-i", ImportFolder, drafts),

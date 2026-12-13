@@ -165,7 +165,6 @@ fn rows(w: &Window, cx: &App) -> Vec<Row> {
             key: key.to_owned(),
         });
     }
-    #[cfg(unix)]
     for (name, key) in crate::drafts::action_keys(cx) {
         result.push(Row {
             group: tr("Run Action"),

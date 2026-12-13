@@ -406,6 +406,12 @@
   "Focus list": "Zur Liste",
   "No matching shortcuts": "Keine passenden Tastenkürzel",
   "Prepend": "Voranstellen",
+  "Replace Selection": "Auswahl ersetzen",
+  "Replace Draft": "Entwurf ersetzen",
+  "Append to This Draft": "An diesen Entwurf anhängen",
+  "New Inbox Draft": "Neuer Entwurf im Eingang",
+  "Draft changed. Preview the action again.": "Der Entwurf wurde geändert. Öffne die Aktionsvorschau erneut.",
+  "Couldn’t apply the result.": "Das Ergebnis konnte nicht angewendet werden.",
   "Preview": "Vorschau",
   "Quick Open": "Schnell öffnen"
 }

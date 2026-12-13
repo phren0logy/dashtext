@@ -6,6 +6,9 @@ use super::Step;
 pub struct Preview {
     pub title: String,
     pub detail: String,
+    /// Only a pure, final transformation can be routed to another destination.
+    /// Preserve the actual replacement range and complete output beside the excerpt.
+    pub replacement: Option<(std::ops::Range<usize>, String)>,
 }
 
 fn part_title(snapshot: &Snapshot) -> &'static str {
@@ -23,11 +26,27 @@ fn depends_on_result(text: &str) -> bool {
 }
 
 impl Action {
+    fn replacement_range(&self, snapshot: &Snapshot) -> Option<std::ops::Range<usize>> {
+        let (last, before) = self.steps.split_last()?;
+        if self.archive || !before.iter().all(|s| matches!(s, Step::Template { .. })) {
+            return None;
+        }
+        let selection_aware =
+            matches!(last, Step::Transform { .. } | Step::ReplaceSelection { .. });
+        if selection_aware && !snapshot.selection.is_empty() {
+            Some(snapshot.selection.clone())
+        } else if selection_aware || matches!(last, Step::Replace { .. }) {
+            Some(0..snapshot.draft.content().len())
+        } else {
+            None
+        }
+    }
+
     pub fn preview(&self, snapshot: &Snapshot) -> anyhow::Result<Vec<Preview>> {
         self.check_selection(snapshot)?;
         let mut rows = Vec::new();
         let mut result = Some(String::new());
-        for step in &self.steps {
+        for (index, step) in self.steps.iter().enumerate() {
             let render = |text: &str| -> anyhow::Result<String> {
                 if result.is_none() && depends_on_result(text) {
                     return Ok(format!("Depends on the previous result\n{text}"));
@@ -84,15 +103,22 @@ impl Action {
             {
                 result = Some(detail.clone());
             }
+            let replacement = if index + 1 == self.steps.len() {
+                self.replacement_range(snapshot)
+            } else {
+                None
+            };
             rows.push(Preview {
                 title,
                 detail: excerpt(&detail),
+                replacement: replacement.map(|range| (range, detail)),
             });
         }
         if self.archive {
             rows.push(Preview {
                 title: "Archive Draft".into(),
                 detail: "Only after all steps succeed".into(),
+                replacement: None,
             });
         }
         Ok(rows)

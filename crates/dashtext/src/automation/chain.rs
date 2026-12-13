@@ -5,7 +5,7 @@ impl Action {
     pub fn resolve(self, dir: &Path) -> anyhow::Result<Self> {
         self.expand(&mut |name| {
             let path = dir.join(format!("{name}.action.json"));
-            let bytes = super::collection::read_file(&path)?;
+            let bytes = read_file(&path)?;
             parse(&bytes)
         })
     }

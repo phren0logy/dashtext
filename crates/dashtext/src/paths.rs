@@ -26,7 +26,6 @@ impl Paths {
             .context("could not determine the home directory")
     }
 
-    #[cfg(unix)]
     pub fn actions() -> anyhow::Result<PathBuf> {
         Ok(Self::project_dirs()?.config_dir().join("actions"))
     }

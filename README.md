@@ -159,7 +159,7 @@ For backups while the app is closed, the Arch package also includes an independe
 
 ### Capture from other apps
 
-Choose **File → Capture from Clipboard…** to review text before saving. It appends to any unfinished capture. **Edit → Copy Selection or Draft** copies the selected text or, with no selection, the entire current draft. Normal Copy still works as usual. On Linux and macOS, search for `@clipboard` in Run Action.
+Choose **File → Capture from Clipboard…** to review text before saving. It appends to any unfinished capture. **Edit → Copy Selection or Draft** copies the selected text or, with no selection, the entire current draft. Normal Copy still works as usual. Search for `@clipboard` in Run Action.
 
 To review text from another program or combine files, use Quick Capture. If you already have a capture in progress, choose **Append** or **Cancel**.
 
@@ -253,13 +253,15 @@ Install the package, then run `dashtext doctor` and `dashtext omarchy setup --dr
 
 `dashtext omarchy search` uses the native menu when available. `dashtext omarchy search --walker` runs Walker directly. Both show draft titles and tags in the local launcher. The native menu passes these labels as local command arguments.
 
-### Actions (Linux and macOS)
+### Actions
 
 Press `Ctrl+Shift+P` or open **Draft → Run Action…**. Type a name or try `@markdown` to see quote, checklist and bullet list actions. Choose with the arrow keys and press Enter. Esc cancels. Dashtext saves pending edits first. Blank drafts and drafts in Trash are excluded.
 
+Try **Sort Lines** on a selection. Press **Ctrl+Enter** to preview the result, then choose whether to replace the selection, copy the result, append it to the draft or create a new Inbox draft. On Mac, use Command instead of Ctrl.
+
 **Append to Draft…** and **Prepend to Draft…** copy the selection or the whole note to another draft. Search by title or tag to choose where it goes. The source stays open.
 
-Use **Draft → Manage Actions…** to import or export a collection. The [actions guide](resources/actions.md) shows how to ask for input, reuse steps and share a group.
+On Linux and macOS, use **Draft → Manage Actions…** to import or export a collection. The [actions guide](resources/actions.md) shows how to ask for input, reuse steps and share a group.
 
 Press `Ctrl+Enter` to preview steps before running them. Actions can write files, send requests and run scripts. Only install actions you trust.
 
@@ -318,7 +320,7 @@ Quick Capture shows save and append keys as you type. The action picker shows as
 | Settings | `Ctrl+,` |
 | Search drafts | `Ctrl+F` |
 | Back to the list from the editor | `Esc` |
-| Run action (Linux and macOS) | `Ctrl+Shift+P` |
+| Run action | `Ctrl+Shift+P` |
 | Flag / unflag | `Ctrl+Shift+L` |
 | Archive / move to inbox | `Ctrl+Shift+A` |
 | Move to trash / restore | `Ctrl+Shift+Backspace` |
@@ -435,7 +437,7 @@ $env:DASHTEXT_SYNC_OFF = '1'
 .\target\windows\DashtextDesktop.exe capture
 ```
 
-Press **Ctrl+Enter** to save or **Esc** to keep the capture for later. **Ctrl+Shift+N** opens Quick Capture in the app. **Ctrl+Q** exits. Unix shell actions are unavailable on Windows.
+Press **Ctrl+Enter** to save or **Esc** to keep the capture for later. **Ctrl+Shift+N** opens Quick Capture in the app. **Ctrl+Q** exits. Use **Ctrl+Shift+P** for built-in actions. Windows does not load custom action files or scripts.
 
 In **Settings → Global Quick Capture**, choose **Ctrl+Alt+D** or **Ctrl+Shift+F10** to capture from another app while Dashtext is running. The default is **Off**. If another app owns the shortcut, choose a different one.
 

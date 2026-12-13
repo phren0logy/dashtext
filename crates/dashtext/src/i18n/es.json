@@ -406,6 +406,12 @@
   "Focus list": "Ir a la lista",
   "No matching shortcuts": "No hay atajos coincidentes",
   "Prepend": "Añadir al inicio",
+  "Replace Selection": "Reemplazar selección",
+  "Replace Draft": "Reemplazar borrador",
+  "Append to This Draft": "Agregar al final de este borrador",
+  "New Inbox Draft": "Nuevo borrador en la bandeja de entrada",
+  "Draft changed. Preview the action again.": "El borrador cambió. Vuelve a abrir la vista previa de la acción.",
+  "Couldn’t apply the result.": "No se pudo aplicar el resultado.",
   "Preview": "Vista previa",
   "Quick Open": "Apertura rápida"
 }

@@ -3,9 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 id=io.github.phren0logy.Dashtext
-sources_only=false
-if [[ ${1:-} == --prepare-flathub ]]; then
-    sources_only=true
+mode=build
+if [[ ${1:-} == --prepare-flathub || ${1:-} == --release ]]; then
+    mode=$1
     shift
 fi
 out=$(realpath -m "${1:-target/flatpak}")
@@ -21,7 +21,7 @@ cp "resources/flatpak/$id.json" "$stage/"
     cd "$stage/source"
     cargo vendor --locked --versioned-dirs vendor >.cargo/config.toml
 )
-if "$sources_only"; then
+if [[ $mode != build ]]; then
     version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
     archive="dashtext-$version-vendored.tar.gz"
     tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$out/$archive" -C "$stage" source
@@ -42,7 +42,7 @@ spec["modules"][0]["sources"] = [{
 }]
 (Path(output) / Path(manifest).name).write_text(json.dumps(spec, indent=2) + "\n")
 PYTHON
-    exit 0
+    if [[ $mode == --prepare-flathub ]]; then exit 0; fi
 fi
 flatpak-builder --force-clean --sandbox --disable-download --jobs="${CARGO_BUILD_JOBS:-4}" \
     --state-dir="$out/state" --repo="$out/repo" "$out/app" "$stage/$id.json"

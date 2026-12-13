@@ -1,7 +1,8 @@
 //! File-based actions. Only trusted, explicitly installed files are run.
+#[cfg(unix)]
 mod collection;
+#[cfg(unix)]
 pub use collection::Collection;
-pub use collection::read_file;
 mod chain;
 mod preview;
 pub use preview::Preview;
@@ -11,7 +12,9 @@ mod template;
 
 use std::fs;
 use std::fs::OpenOptions;
+use std::io::Read as _;
 use std::io::Write as _;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 use std::path::PathBuf;
@@ -24,6 +27,7 @@ use serde::Deserialize;
 pub use template::Snapshot;
 
 use crate::lines::Transform;
+#[cfg(unix)]
 use crate::paths::Paths;
 
 pub fn has_tasks(text: &str) -> bool {
@@ -111,6 +115,21 @@ pub struct Outcome {
     pub insertion: Option<(dashtext_core::DraftId, String, bool)>,
     pub replacement: Option<String>,
     pub archive: bool,
+}
+
+const MAX_BYTES: usize = 4 * 1024 * 1024;
+
+pub fn read_file(path: &Path) -> anyhow::Result<Vec<u8>> {
+    ensure!(
+        fs::symlink_metadata(path)?.is_file(),
+        "expected a regular file"
+    );
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= MAX_BYTES, "action file exceeds 4 MiB");
+    Ok(bytes)
 }
 
 pub fn parse(bytes: &[u8]) -> anyhow::Result<Action> {
@@ -222,11 +241,10 @@ fn append(path: &Path, text: &str) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .mode(0o600)
-        .open(path)?;
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.create(true).append(true).open(path)?;
     file.write_all(text.as_bytes())?;
     Ok(())
 }
@@ -367,6 +385,20 @@ impl Action {
     }
 
     pub fn run(&self, dir: &Path, snapshot: &Snapshot) -> anyhow::Result<Outcome> {
+        // Windows only exposes our in-process built-ins. Check the entire
+        // action before running a step, even if a future caller bypasses discovery.
+        #[cfg(not(unix))]
+        ensure!(
+            self.steps.iter().all(|step| matches!(
+                step,
+                Step::Template { .. }
+                    | Step::Transform { .. }
+                    | Step::Replace { .. }
+                    | Step::ReplaceSelection { .. }
+                    | Step::AppendDraft { .. }
+            )),
+            "External actions are unavailable on this platform"
+        );
         self.check_selection(snapshot)?;
         let mut outcome = Outcome {
             insertion: None,
@@ -452,6 +484,7 @@ impl Action {
     }
 }
 
+#[cfg(unix)]
 pub fn definitions(dir: &Path) -> anyhow::Result<Vec<String>> {
     let mut names = Vec::new();
     if dir.exists() {
@@ -472,12 +505,14 @@ pub fn definitions(dir: &Path) -> anyhow::Result<Vec<String>> {
     Ok(names)
 }
 
+#[cfg(unix)]
 pub fn open_folder() -> anyhow::Result<()> {
     let path = Paths::actions()?;
     fs::create_dir_all(&path)?;
     launch(&path, false)
 }
 
+#[cfg(unix)]
 fn launch(path: &Path, edit: bool) -> anyhow::Result<()> {
     let mut cmd = if cfg!(target_os = "macos") {
         Command::new("open")
@@ -495,6 +530,7 @@ fn launch(path: &Path, edit: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 #[derive(clap::Subcommand, Debug)]
 pub enum Management {
     /// Create a starter definition and open it in the default editor.
@@ -519,6 +555,7 @@ pub enum Management {
     List,
 }
 
+#[cfg(unix)]
 fn write_new(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
@@ -530,6 +567,7 @@ fn write_new(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 impl Management {
     pub fn execute(self, dir: &Path) -> anyhow::Result<()> {
         let installed = |name: &str| -> anyhow::Result<PathBuf> {

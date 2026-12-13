@@ -359,3 +359,59 @@ fn interrupted_multi_round_relay_preserves_edits_and_one_recovery_copy() -> Resu
     }
     Ok(())
 }
+
+#[test]
+fn offline_edit_reopens_trash_review_after_restart_and_lost_ack() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("a.db");
+    let mut a = Peer::open(&path)?;
+    let mut b = Peer::open(&dir.path().join("b.db"))?;
+    let id = a.writer.create_draft("minutes", Folder::Inbox, false)?.id();
+    b.deliver(&a.snapshot()?)?;
+    a.writer.move_to(id, Folder::Trash)?;
+    b.writer.extend_draft(id, "first edit", false)?;
+    let trash = a.snapshot()?;
+    let edited = b.snapshot()?;
+    a.deliver(&edited)?;
+    b.deliver(&trash)?;
+    ensure!(a.reader.sync_conflicts()? == [id] && b.reader.sync_conflicts()? == [id]);
+
+    // A decides to discard the draft while B continues editing offline.
+    Edit::build(&a.reader, id, None, Some(Folder::Trash))?.apply(&mut a.writer)?;
+    let discarded = a.snapshot()?;
+    for n in 0..32 {
+        b.writer.extend_draft(id, &format!("line {n}"), false)?;
+        Edit::build(&b.reader, id, None, None)?.apply(&mut b.writer)?;
+    }
+    let later = b.snapshot()?;
+    let expected = b.reader.sync_draft(id)?.context("offline draft")?;
+    a.deliver(&later)?;
+    drop(a); // Commit succeeded but the acknowledgement never arrived.
+    let mut a = Peer::open(&path)?;
+    let history = a.reader.history(id)?;
+    a.deliver(&later)?;
+    ensure!(a.reader.history(id)? == history);
+    b.deliver(&discarded)?;
+    for peer in [&a, &b] {
+        ensure!(peer.reader.sync_conflicts()? == [id]);
+        ensure!(peer.reader.sync_draft(id)?.as_ref() == Some(&expected));
+        ensure!(peer.writer.delete(id).is_err());
+    }
+
+    // A decision that includes all edits must survive stale, out-of-order
+    // deliveries without recreating the conflict or adding revisions.
+    Edit::build(&a.reader, id, None, Some(Folder::Inbox))?.apply(&mut a.writer)?;
+    let resolved = a.snapshot()?;
+    b.deliver(&resolved)?;
+    for peer in [&mut a, &mut b] {
+        let before = peer.reader.history(id)?;
+        for replay in [&discarded, &later, &trash, &edited] {
+            peer.deliver(replay)?;
+        }
+        ensure!(peer.reader.sync_conflicts()?.is_empty());
+        ensure!(peer.reader.history(id)? == before);
+        ensure!(peer.snapshot()? == resolved);
+        ensure!(peer.reader.sync_drafts()? == std::slice::from_ref(&expected));
+    }
+    Ok(())
+}

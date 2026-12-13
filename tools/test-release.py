@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import tarfile
@@ -29,13 +30,18 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def verify_downloads(directory, assets, download):
+def verify_local(directory):
     # Derive names only from the trusted local build, never from remote paths.
     local = {path.name: digest(path) for path in directory.iterdir() if path.is_file()}
     checksums = directory / "SHA256SUMS"
     expected = sorted(f"{sha}  ./{name}" for name, sha in local.items() if name != checksums.name)
     if not expected or sorted(checksums.read_text().splitlines()) != expected:
         raise ValueError("Local SHA256SUMS does not match the release files")
+    return local
+
+
+def verify_downloads(directory, assets, download):
+    local = verify_local(directory)
     names = sorted(asset["name"] for asset in assets)
     if names != sorted(local):
         raise ValueError(f"Expected {sorted(local)}, found {names}")
@@ -114,6 +120,33 @@ class PublishedRelease(unittest.TestCase):
         package.write_bytes(b"stale")
         with self.assertRaisesRegex(ValueError, "Local SHA256SUMS"):
             verify_downloads(directory, assets, download)
+
+    @unittest.skipUnless(os.getenv("DASHTEXT_PREVIOUS_FLATPAK"), "no upgrade staging requested")
+    def test_stage_release(self):
+        release = Path(os.environ["DASHTEXT_FLATHUB_DIR"])
+        previous = Path(os.environ["DASHTEXT_PREVIOUS_FLATPAK"])
+        expected = verify_local(release)
+        del expected["SHA256SUMS"]  # The order of older release checksums can differ.
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        arch, output = root / "arch", root / "output"
+        arch.mkdir()
+        sums = []
+        for name, sha in expected.items():
+            if name.startswith(("dashtext-omarchy-", "phren0logy.dashtext.")):
+                shutil.copyfile(release / name, arch / name)
+                sums.append(f"{sha}  ./{name}\n")
+        (arch / "SHA256SUMS").write_text("".join(sums))
+        command = [ROOT / "tools/stage-release", arch, previous, output, release]
+        subprocess.run(command, check=True)
+        staged = verify_local(output)
+        original = staged.pop("SHA256SUMS")
+        self.assertEqual(staged, expected)
+        self.assertNotEqual(subprocess.run(command).returncode, 0)
+        self.assertEqual(verify_local(output)["SHA256SUMS"], original)
+        (arch / "phren0logy.dashtext.bundle").write_bytes(b"changed")
+        command[3] = root / "invalid"
+        self.assertNotEqual(subprocess.run(command).returncode, 0)
+        self.assertFalse(command[3].exists())
 
     @unittest.skipUnless(os.getenv("DASHTEXT_RELEASE_DIR"), "no public release check requested")
     def test_public_downloads(self):
@@ -199,7 +232,10 @@ class Release(unittest.TestCase):
                         self.assertEqual(data, (source / name).read_bytes(), name)
                     if unpacked.exists():
                         self.assertEqual(data, (unpacked / name).read_bytes(), unpacked / name)
-        self.assertCountEqual((directory / "SHA256SUMS").read_text().splitlines(), checksums)
+        if (directory / f"{APP_ID}.flatpak").is_file():
+            verify_local(directory)
+        else:
+            self.assertCountEqual((directory / "SHA256SUMS").read_text().splitlines(), checksums)
 
     def test_flatpak(self):
         spec = json.loads(MANIFEST.read_text())

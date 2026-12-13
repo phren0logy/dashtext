@@ -32,6 +32,22 @@ Declare authentication information, browsing activity and website content for th
 
 The upload contains the readable JavaScript, HTML and CSS shipped to users. There is no transpilation or minification. The packager removes Firefox-only settings from the Chrome manifest and includes only runtime files and the license. Do not upload the whole artifact, development checkout or test profiles.
 
+## Verify the 0.10.0 handoff
+
+Use the two unsigned ZIPs from the complete staged release. From the matching checkout, verify them against the source, store materials and combined release checksums before sending either file to a store.
+
+```sh
+release=target/release-arch/dashtext-omarchy-0.10.0
+DASHTEXT_BROWSER_DIR="$release" python3 tools/test-release.py Release.test_browser_uploads Release.test_store_materials
+```
+
+| Upload | SHA-256 |
+| --- | --- |
+| `dashtext-capture-0.10.0-firefox.zip` | `c46263e76556b543631f0f5133d70c331ca2f7e9b9fc9a2738d6db86031908f0` |
+| `dashtext-capture-0.10.0-chrome.zip` | `fe251c9cb0f52d83de089dd5bceb31a00f61fcb3baeef7131c7a73dd2dad5651` |
+
+Keep the unsigned files and checksums unchanged. For a returned XPI, use this same release directory as `DASHTEXT_BROWSER_DIR` in the comparison below. A signed package and store listing each require separate owner action.
+
 ## Firefox desktop signing
 
 Run `tools/package-browser target/browser` in a clean checkout with an empty output directory. Review the Firefox ZIP and check its digest. The ZIP is unsigned. Choose one distribution channel after owner approval.

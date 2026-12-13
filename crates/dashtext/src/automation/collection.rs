@@ -1,13 +1,11 @@
 //! Portable sets of JSON definitions. Never copy or run executable files.
 use std::collections::BTreeMap;
 use std::collections::HashSet;
-use std::io::Read as _;
 
 use serde::Serialize;
 
 use super::*;
 
-const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ACTIONS: usize = 128;
 
 #[derive(Deserialize, Serialize)]
@@ -22,19 +20,6 @@ pub struct Collection {
 struct Entry {
     name: String,
     definition: serde_json::Value,
-}
-
-pub fn read_file(path: &Path) -> anyhow::Result<Vec<u8>> {
-    ensure!(
-        fs::symlink_metadata(path)?.is_file(),
-        "expected a regular file"
-    );
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(MAX_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= MAX_BYTES, "action file exceeds 4 MiB");
-    Ok(bytes)
 }
 
 impl Collection {

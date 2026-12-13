@@ -29,15 +29,26 @@ Cargo downloads the locked dependencies first. The build then runs offline. To r
 
 ## Prepare a release
 
-From the tagged source, run `tools/package-flatpak` and test the resulting bundle as described below. Include `io.github.phren0logy.Dashtext.flatpak` alongside the other GitHub release assets before generating `SHA256SUMS`. Check that the public download installs and opens. Update the versioned links here and in the main README.
+The Arch tag workflow owns the GitHub draft. Wait for it to finish and download its `dashtext-arch` artifact. Use the directory containing the five Arch and plugin files and their original `SHA256SUMS`. Verify the previous standalone bundle against its own release checksums. Check out the new tag and install the build and test prerequisites below, including Python 3.11 or later and GNU tar.
 
-Run `tools/package-flatpak --prepare-flathub` with Python 3.11 or later and GNU tar. It writes a source archive with dependencies and a manifest with its SHA-256 checksum to `target/flatpak`. The manifest expects the archive on the matching GitHub release. The command uploads nothing. Test the manifest against the published archive before submitting it.
+```sh
+tools/stage-release /path/to/arch-artifact /path/to/previous.flatpak target/staged-release
+(cd target/staged-release && sha256sum -c SHA256SUMS)
+```
+
+The tool verifies the Arch checksums and compares the uncompressed source archive with the tag. It builds the standalone bundle and Flathub archive from one vendored tree, builds the unsigned browser ZIPs and checks both handoffs. The disposable upgrade must move from an older version to the tag version and pass the capture and persistence checks. Only then does the tool write a combined checksum file and move the ten assets and checksums into a new directory. It never creates a release, uploads files or changes the input directories.
+
+To reuse a trusted build, pass a fourth argument containing the bundle, generated JSON and vendored archive from `tools/package-flatpak --release /path/to/build`. The same validation and upgrade checks run. For a source-only handoff, `tools/package-flatpak --prepare-flathub` writes the archive and generated JSON to `target/flatpak`.
+
+Before publication, the release owner should compare the five draft assets with the staged copies, add the two ZIPs, bundle, generated JSON and vendored archive to that same draft, then replace the Arch-only checksums last. Stop if the draft is already public or its files differ. Check the complete asset list and checksums before publishing. Update the versioned links here and in the main README for the new release.
 
 ## Validate locally
 
 Run `just test-release` with Python 3.11 or later, AppStream (`appstreamcli`) and desktop-file-utils. It checks the sandbox permissions, frozen build, installed app IDs, desktop entry, release metadata and screenshot dimensions offline. It also checks the unsigned browser packages.
 
 After preparing the archive, run `DASHTEXT_FLATHUB_DIR=target/flatpak just test-release`. This checks the generated manifest, release URL, SHA-256 and vendor configuration. It compares the packaged Dashtext and tailnet-sync sources, licenses, Cargo manifests, lockfiles and Flatpak metadata with the checkout. No runtime or SDK is needed for these checks. A full sandbox build still requires flatpak-builder.
+
+To repeat the staging test against a complete trusted release directory from the matching tag, set `DASHTEXT_FLATHUB_DIR` to that directory and `DASHTEXT_PREVIOUS_FLATPAK` to the older bundle. Run `python3 tools/test-release.py PublishedRelease.test_stage_release`. It reconstructs disposable inputs, compares every staged asset and checks that tampered input and an existing destination are rejected.
 
 ## Verify the published release
 
@@ -50,8 +61,24 @@ DASHTEXT_RELEASE_DIR="$release" DASHTEXT_FLATHUB_DIR="$release" just test-releas
 
 The public check compares the GitHub asset list with every top-level file in the local directory. It verifies the local `SHA256SUMS` and hashes every download, including the checksum file. Use the original trusted build output. This checks consistency with that build and does not establish publisher identity.
 
-Before submitting to Flathub, build the downloaded JSON manifest with flatpak-builder against the published source URL, lint the manifest and resulting repository, and test a bundle from that build as described below.
-For the repository lint check, build with `--compose-url-policy=full --mirror-screenshots-url=https://dl.flathub.org/media`. This gives the generated AppStream metadata the absolute screenshot URLs expected by Flathub.
+## Flathub handoff
+
+Use the generated release JSON as the submission manifest. The checkout JSON uses a local source directory. Keep the vendored archive on the matching GitHub release. For 0.10.0 its SHA-256 is `e28d5bffef00ad78972e68090de36a728854bf4effad486d85e817499f224cb8`.
+
+With flatpak-builder-lint available, check the published archive and screenshot URLs in a fresh build directory before submitting. These commands do not submit anything.
+
+```sh
+id=io.github.phren0logy.Dashtext
+manifest="$release/$id.json"
+work=$(mktemp -d)
+flatpak-builder-lint manifest "$manifest"
+flatpak-builder --sandbox --state-dir="$work/state" --repo="$work/repo" \
+    --compose-url-policy=full --mirror-screenshots-url=https://dl.flathub.org/media \
+    "$work/app" "$manifest"
+flatpak-builder-lint repo "$work/repo"
+flatpak build-bundle "$work/repo" "$work/$id.flatpak" "$id"
+tools/test-flatpak --previous /path/to/previous.flatpak --expected-version 0.10.0 "$work/$id.flatpak"
+```
 
 ## Test an installed bundle
 

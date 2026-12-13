@@ -1,3 +1,5 @@
+mod route;
+
 use std::rc::Rc;
 
 use chrono::Local;
@@ -21,7 +23,7 @@ pub(super) fn preview(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let rows = if let Some(action) = &script.action {
+    let mut rows = if let Some(action) = &script.action {
         match action.preview(&snapshot) {
             Ok(rows) => rows,
             Err(err) => {
@@ -53,9 +55,16 @@ pub(super) fn preview(
         vec![automation::Preview {
             title: title.to_owned(),
             detail,
+            replacement: None,
         }]
     };
-    let title = format!("Preview · {}", script.name);
+    if favorites::key(&script).starts_with(".builtin-")
+        && let Some(output) = rows.last_mut().and_then(|row| row.replacement.take())
+    {
+        route::show(&script, owner, snapshot, output, window, cx);
+        return;
+    }
+    let title = format!("{} · {}", tr("Preview"), script.name);
     let snapshot = Rc::new(snapshot);
     window.open_dialog(cx, move |dialog, _, _| {
         let owner = owner.clone();
@@ -103,7 +112,7 @@ pub(super) fn preview(
                     );
                 } else {
                     window.push_notification(
-                        Notification::error("Draft changed. Preview the action again."),
+                        Notification::error(tr("Draft changed. Preview the action again.")),
                         cx,
                     );
                 }

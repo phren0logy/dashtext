@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Combine a trusted Arch workflow artifact and a tested Flatpak in a fresh directory.
+set -euo pipefail
+if [[ $# != 3 && $# != 4 ]]; then
+    echo "Usage: $0 ARCH_DIR PREVIOUS.flatpak OUTPUT [PREBUILT_FLATPAK_DIR]" >&2
+    exit 2
+fi
+arch=$(realpath -e "$1")
+previous=$(realpath -e "$2")
+out=$(realpath -m "$3")
+[[ ! -e $out ]] || { echo "Output already exists: $out" >&2; exit 1; }
+prepared=$(realpath -e "${4:-.}")
+cd "$(dirname "$0")/.."
+version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+[[ $(git rev-parse HEAD) == "$(git rev-parse "refs/tags/v$version^{commit}")" ]] || {
+    echo "Check out v$version before staging" >&2
+    exit 1
+}
+mkdir -p "$(dirname "$out")"
+work=$(mktemp -d "$(dirname "$out")/.stage.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+dist=$work/dist
+mkdir "$dist" "$work/source"
+prefix=dashtext-omarchy-$version
+git archive --prefix="$prefix/" HEAD >"$work/tag.tar"
+tar -xf "$work/tag.tar" --strip-components=1 -C "$work/source"
+id=io.github.phren0logy.Dashtext
+pkgrel=$(sed -n 's/^pkgrel=//p' "$work/source/resources/arch/PKGBUILD")
+cp "$arch/$prefix-$pkgrel-x86_64.pkg.tar.zst" "$arch/$prefix"{,-aur}.tar.gz \
+    "$arch/phren0logy.dashtext."{bundle,tar.gz} "$dist/"
+(
+    cd "$dist"
+    # Compare locally generated lines, never follow paths from an input checksum file.
+    sha256sum ./* | sort >"$work/arch-sums"
+    sort "$arch/SHA256SUMS" | diff -u "$work/arch-sums" -
+    gzip -dc "$prefix.tar.gz" | cmp "$work/tag.tar" -
+)
+if [[ $# == 3 ]]; then
+    prepared=$work/flatpak
+    cp tools/package-flatpak "$work/source/tools/"
+    "$work/source/tools/package-flatpak" --release "$prepared"
+fi
+cp "$prepared/$id."{flatpak,json} "$prepared/dashtext-$version-vendored.tar.gz" "$dist/"
+"$work/source/tools/package-browser" "$work/browser"
+DASHTEXT_BROWSER_DIR="$work/browser" DASHTEXT_FLATHUB_DIR="$dist" \
+    python3 "$work/source/tools/test-release.py" -v Release
+cp "$work/browser/"*.zip "$dist/"
+tools/test-flatpak --previous "$previous" --expected-version "$version" "$dist/$id.flatpak"
+(
+    cd "$dist"
+    sha256sum ./* > SHA256SUMS
+    sha256sum -c SHA256SUMS
+)
+mv -T "$dist" "$out"

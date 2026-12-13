@@ -406,6 +406,12 @@
   "Focus list": "Focus list",
   "No matching shortcuts": "No matching shortcuts",
   "Prepend": "Prepend",
+  "Replace Selection": "Replace Selection",
+  "Replace Draft": "Replace Draft",
+  "Append to This Draft": "Append to This Draft",
+  "New Inbox Draft": "New Inbox Draft",
+  "Draft changed. Preview the action again.": "Draft changed. Preview the action again.",
+  "Couldn’t apply the result.": "Couldn’t apply the result.",
   "Preview": "Preview",
   "Quick Open": "Quick Open"
 }

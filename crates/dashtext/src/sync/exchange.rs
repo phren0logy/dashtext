@@ -628,5 +628,27 @@ pub(super) mod tests {
             "100k drafts, seed {setup:?}, receive 42 {elapsed:?}, unchanged replay {:?}",
             start.elapsed()
         );
+
+        // Diverge in both directions across multiple manifest pages. Each side
+        // commits a different prefix before the connection disappears.
+        let shared = a.len();
+        let (offline_a, offline_b) = (ROUND_DOCS + 7, ROUND_DOCS + 9);
+        a.extend(library(offline_a).expect("offline A"));
+        b.extend(library(offline_b).expect("offline B"));
+        let (to_a, to_b, more) = paired(&a, &b).expect("interrupted");
+        assert!(more && to_a.len() == ROUND_DOCS && to_b.len() == ROUND_DOCS);
+        let (saved_a, saved_b) = (37, 101);
+        a.extend(to_a.into_iter().take(saved_a));
+        b.extend(to_b.into_iter().take(saved_b));
+        // Reversing the initiator changes both rotation seeds. New drafts
+        // created during the interruption must also arrive exactly once.
+        a.extend(library(2).expect("during outage"));
+        assert_eq!(
+            round(&mut b, &mut a).expect("resume"),
+            (offline_a + 2 - saved_b, offline_b - saved_a, false)
+        );
+        assert_eq!(a.len(), shared + offline_a + offline_b + 2);
+        assert!(a.iter().eq(&b));
+        assert_eq!(round(&mut a, &mut b).expect("lost ack"), (0, 0, false));
     }
 }

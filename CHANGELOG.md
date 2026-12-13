@@ -18,6 +18,9 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Preview a built-in transformation and choose where the result goes. Replace the source, copy it, append it or create an Inbox draft.
+- Run built-in actions on Windows with the same picker, favorites, shortcuts and action log as Linux and Mac.
+
 ## 0.10.0 — 2026-12-13
 
 - Review clipboard text, piped text or files in Quick Capture. Copy a selection or the whole draft from Edit.

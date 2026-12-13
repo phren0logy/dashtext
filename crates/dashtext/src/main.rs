@@ -11,7 +11,6 @@ extern crate gpui_kit as gpui;
 mod api;
 mod app;
 mod assets;
-#[cfg(unix)]
 mod automation;
 mod capture;
 mod cli;

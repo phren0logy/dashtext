@@ -1,6 +1,12 @@
 # Actions in Dashtext
 
-Open a saved draft and press **Ctrl+Shift+P** on Linux or **Cmd+Shift+P** on macOS. Type an action name, or start with `@` to search groups. For example, `@markdown` lists Markdown actions and `@drafts/prepend` finds **Prepend to Draft…**. Matching ignores case and accepts group prefixes. Use the arrow keys to choose an action, Enter to run, Ctrl+Enter (Cmd+Enter on macOS) to preview, or Esc to cancel.
+Open a saved draft and press **Ctrl+Shift+P** on Linux and Windows or **Cmd+Shift+P** on macOS. Type an action name, or start with `@` to search groups. For example, `@markdown` lists Markdown actions and `@drafts/prepend` finds **Prepend to Draft…**. Matching ignores case and accepts group prefixes. Use the arrow keys to choose an action, Enter to run, Ctrl+Enter (Cmd+Enter on macOS) to preview, or Esc to cancel.
+
+## Try a transformation without changing the original
+
+Select a few lines, open the picker and type `@text/sort lines`. Press **Ctrl+Enter** (**Cmd+Enter** on Mac) for a preview. Press **2** for **Copy**, then press **Enter**. Paste the sorted lines into another app. The draft stays as it was.
+
+Use **1** to replace the selection or draft, **2** to copy, **3** to append to the same draft or **4** to create an Inbox draft. **Enter** applies your choice. Long previews show an excerpt. The action uses the full result. **Esc** cancels. If the draft changes while the preview is open, preview it again before applying the result.
 
 ## Suggestions and history
 
@@ -8,7 +14,7 @@ Type `?` in the picker to see suggestions for the selection or draft. For exampl
 
 Type `!` for actions used on this draft, newest first. Use `!failed` or `!done` to filter by outcome. Add a name or group, such as `!failed @text`. The picker shows each installed action once, using its latest matching attempt among the last 25. Enter opens a preview before retrying. A retry starts from the first step with the current text, selection and action definition. Previous external effects may repeat.
 
-**Draft → Action Log…** (`Ctrl+Alt+L` on Linux) lists individual attempts, including removed actions. Search by name, filename, date or status in any order. **Clear Log** clears this draft’s history. The log stores the filename, time and outcome without saving draft text, prompts or responses.
+**Draft → Action Log…** (`Ctrl+Alt+L` on Linux and Windows, `Cmd+Option+L` on Mac) lists individual attempts, including removed actions. Search by name, filename, date or status in any order. **Clear Log** clears this draft’s history. The log stores the filename, time and outcome without saving draft text, prompts or responses.
 
 ## Favorites and shortcuts
 
@@ -29,6 +35,8 @@ Numbers set in an action’s JSON file must be changed there. The picker won’t
 Use `{"type":"transform","filter":"sort_lines"}` as an action step. The filters `sort_lines`, `unique_lines` and `toggle_tasks` also work in templates such as `[[selected_or_draft|unique_lines]]`.
 
 ## Install and edit actions
+
+Custom actions require Linux or macOS. Windows runs the built-in actions and keeps favorites and shortcuts in your library.
 
 **Draft → Manage Actions…** creates a starter action, opens an existing definition in the default editor or reveals the actions folder. Save the file and reopen the picker to see changes. The folder is `$XDG_CONFIG_HOME/dashtext/actions` (usually `~/.config/dashtext/actions`) on Linux and `~/Library/Application Support/app.dashtext.Dashtext/actions/` on macOS.
 

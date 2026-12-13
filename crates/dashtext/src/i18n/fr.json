@@ -406,6 +406,12 @@
   "Focus list": "Aller à la liste",
   "No matching shortcuts": "Aucun raccourci correspondant",
   "Prepend": "Ajouter au début",
+  "Replace Selection": "Remplacer la sélection",
+  "Replace Draft": "Remplacer le brouillon",
+  "Append to This Draft": "Ajouter à la fin de ce brouillon",
+  "New Inbox Draft": "Nouveau brouillon dans la boîte de réception",
+  "Draft changed. Preview the action again.": "Le brouillon a changé. Ouvrez à nouveau l’aperçu de l’action.",
+  "Couldn’t apply the result.": "Impossible d’appliquer le résultat.",
   "Preview": "Aperçu",
   "Quick Open": "Ouverture rapide"
 }

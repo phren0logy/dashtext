@@ -1,22 +1,30 @@
 //! Discover user actions and run them against a snapshot of the editor.
 
+#[cfg(unix)]
 mod exchange;
 mod favorites;
 mod review;
 mod search;
 mod setup;
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::io::Write as _;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::process::Command;
+#[cfg(unix)]
 use std::process::Stdio;
 
 use anyhow::Context as _;
 use anyhow::ensure;
 use dashtext_core::Folder;
+#[cfg(unix)]
 pub(super) use exchange::export;
+#[cfg(unix)]
 pub(super) use exchange::import;
 use favorites::Preferences;
 use gpui_kit::App;
@@ -54,6 +62,7 @@ struct Script {
     action: Option<automation::Action>,
 }
 
+#[cfg(unix)]
 fn discover(dir: &Path, mut warn: impl FnMut(String)) -> anyhow::Result<Vec<Script>> {
     let mut scripts = Vec::new();
     let entries = match fs::read_dir(dir) {
@@ -110,7 +119,15 @@ const CAPTURE_CLIPBOARD: &str = ".builtin-capture-clipboard";
 const COPY_SELECTION: &str = ".builtin-copy-selection";
 
 fn all_scripts(dir: &Path, warn: impl FnMut(String)) -> anyhow::Result<Vec<Script>> {
+    #[cfg(unix)]
     let mut scripts = discover(dir, warn)?;
+    // On Windows the action directory is only a namespace for stable built-in IDs.
+    // Do not enumerate user files, even if they were installed on another platform.
+    #[cfg(not(unix))]
+    let mut scripts = {
+        let _ = warn;
+        Vec::new()
+    };
     for (id, action) in automation::Action::builtins() {
         scripts.push(Script {
             name: format!("{} / {}", action.group, action.name),
@@ -148,6 +165,7 @@ fn matches_query(script: &Script, query: &str) -> bool {
     script.name.to_lowercase().contains(query)
 }
 
+#[cfg(unix)]
 fn run(path: &Path, text: &str) -> anyhow::Result<()> {
     let mut child = Command::new(path)
         .stdin(Stdio::piped())
@@ -518,7 +536,16 @@ fn start(
                 .context("no actions directory")
                 .and_then(|dir| action.run(dir, &snapshot))
         } else {
-            run(&script.path, snapshot.draft.content()).map(|()| Outcome::default())
+            #[cfg(unix)]
+            {
+                run(&script.path, snapshot.draft.content()).map(|()| Outcome::default())
+            }
+            #[cfg(not(unix))]
+            {
+                Err(anyhow::anyhow!(
+                    "Executable actions are unavailable on this platform"
+                ))
+            }
         };
         _ = sender.send_blocking(output);
     }) {
@@ -598,6 +625,7 @@ fn apply(
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
         let path = dir.join(name);
         fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("write script");
@@ -605,6 +633,7 @@ mod tests {
         path
     }
 
+    #[cfg(unix)]
     #[test]
     fn lists_only_visible_executable_files_in_name_order() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -622,6 +651,7 @@ mod tests {
         assert_eq!(names, ["First", "Second"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn passes_text_literally_and_reports_failure() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -639,6 +669,77 @@ mod tests {
                 .to_string()
                 .contains("17")
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_ignores_files_and_runs_only_portable_steps() {
+        let dir = tempfile::tempdir().expect("temp");
+        let output = dir.path().join("unexpected.txt");
+        let external = serde_json::to_vec(&serde_json::json!({
+            "name":"External","shortcut":1,"steps":[{"type":"append","path":output}]
+        }))
+        .expect("definition");
+        std::fs::write(dir.path().join("write.action.json"), &external).expect("json");
+        std::fs::write(dir.path().join("custom.exe"), b"").expect("executable");
+        let scripts = all_scripts(dir.path(), |message| panic!("{message}")).expect("discover");
+        assert!(
+            scripts
+                .iter()
+                .all(|s| favorites::key(s).starts_with(".builtin-"))
+        );
+        assert_eq!(scripts.len(), automation::Action::builtins().count() + 2);
+        let store = dashtext_core::Store::open(Path::new(":memory:")).expect("store");
+        let snap = Snapshot {
+            draft: store
+                .create_tagged("z\na", Folder::Inbox, false, "")
+                .expect("draft"),
+            selection: 0..0,
+            now: chrono::Local::now(),
+            answers: std::collections::HashMap::new(),
+            target: None,
+        };
+        let action = automation::parse(&external).expect("parse");
+        assert!(action.run(dir.path(), &snap).is_err());
+        assert!(!output.exists());
+    }
+
+    #[cfg(windows)]
+    #[gpui_kit::test]
+    fn windows_picker_assigns_and_runs_a_clipboard_shortcut(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+
+        use crate::test_support;
+        let _dir = test_support::init(cx, &["Windows β"]);
+        let (window, _) = test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        for key in [
+            "secondary-shift-p",
+            "@clipboard",
+            "down",
+            "f2",
+            "secondary-4",
+            "escape",
+            "secondary-alt-4",
+        ] {
+            cx.update_window(window.into(), |_, w, c| {
+                if key == "@clipboard" {
+                    w.input(key, c);
+                } else {
+                    w.press(key, c);
+                }
+            })
+            .expect("window");
+            cx.run_until_parked();
+        }
+        cx.update(|c| {
+            assert_eq!(
+                c.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("Windows β")
+            );
+            assert!(action_keys(c).iter().any(|(_, k)| k == "Ctrl+Alt+4"));
+        });
     }
 
     #[test]

@@ -97,6 +97,7 @@ class Process(c.Structure):
 
     def close(self, title):
         hwnd = self.find(title)
+        report_geometry(hwnd, title)
         post(hwnd, 0x10)
         self.until(lambda ws: hwnd not in ws)
         print("closed", title, flush=True)
@@ -105,6 +106,18 @@ class Process(c.Structure):
 def check(ok):
     if not ok:
         raise c.WinError(c.get_last_error())
+
+
+def report_geometry(hwnd, title):
+    # Record the DPI actually observed on the private desktop. The process
+    # may see virtualized coordinates, so only require a nonempty client.
+    handle = w.HWND(hwnd)
+    rect = w.RECT()
+    check(u.GetClientRect(handle, c.byref(rect)))
+    dpi = u.GetDpiForWindow(handle)
+    if not dpi or rect.right <= 0 or rect.bottom <= 0:
+        raise RuntimeError(f"{title} has no usable client area or DPI")
+    print(f"{title} client={rect.right}x{rect.bottom} dpi={dpi}", flush=True)
 
 
 def post(hwnd, msg, wp=0, lp=0):
@@ -196,6 +209,7 @@ def menu(app, shell, index):
     # Version 4 tray callback, icon ID 1, WM_CONTEXTMENU at (100,100).
     post(shell, TRAY, 0x640064, 0x1007b)
     popup = app.find(cls="#32768")
+    report_geometry(popup, f"tray menu item {index}")
     # Only the isolated app's TrackPopupMenu loop gets Down and Return.
     for key in [0x28] * (index + 1) + [13]:
         post(shell, 0x100, key, 1)

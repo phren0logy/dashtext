@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import time
 from pathlib import Path
@@ -135,9 +136,61 @@ def check_typography():
     print("Live shell font size and reset passed", flush=True)
 
 
+def wait_focus(capturing):
+    # A dismissal must remove the panel and return focus to the editor.
+    def windows(node):
+        if node.get("app_id"):
+            yield node
+        for child in node.get("nodes", []) + node.get("floating_nodes", []):
+            yield from windows(child)
+
+    expected = "app.dashtext.Dashtext"
+    panel = expected + ".capture"
+    for _ in range(80):
+        tree = json.loads(subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"], timeout=3))
+        apps = list(windows(tree))
+        focused = [w["app_id"] for w in apps if w["focused"]]
+        count = sum(w["app_id"] == panel for w in apps)
+        if count == int(capturing) and focused == [panel if capturing else expected]:
+            return
+        time.sleep(.05)
+    raise RuntimeError(f"Expected capture={capturing}, got {count} panels, focus={focused}")
+
+
+def keys(*args):
+    subprocess.run(["wtype", "-s", "100", *args], check=True, timeout=5)
+
+
+def reopen():
+    subprocess.run([root / "dashtext", "capture"], check=True, timeout=8)
+    wait_focus(True)
+
+
+def check_capture(scale):
+    marker = f"scale {scale}"
+    keys("-d", "30", str(scale), "-k", "Escape")
+    wait_focus(False)
+    reopen()
+    keys("-M", "ctrl", "-k", "Return", "-m", "ctrl")
+    wait_focus(False)
+    db = sqlite3.connect(f"file:{root}/data/dashtext/library.db?mode=ro", uri=True)
+    try:
+        saved = db.execute("SELECT count(*) FROM drafts WHERE folder='inbox' AND content=?",
+                           (marker,)).fetchone()
+        if saved != (1,):
+            raise RuntimeError(f"Selection, dismissal or save failed at {scale}x")
+    finally:
+        db.close()
+    print(f"Capture selection, reopen, save and focus return @ {scale}x OK", flush=True)
+
+
 check_language()
 for scale in (1, 1.25, 1.5, 2):
+    wait_focus(True)
+    keys("scale x", "-M", "shift", "-k", "Left", "-m", "shift")
     set_scale(scale)
+    check_capture(scale)
+    reopen()
     for source in sorted(stock.glob("*/colors.toml")):
         check_theme(source, scale)
         total += 1
@@ -147,3 +200,6 @@ for scale in (1, 1.25, 1.5, 2):
 
 assert total, f"No themes at {stock}"
 print(f"{total} live Omarchy theme and scale checks passed")
+log = (root / "app.log").read_text(errors="replace")
+print("GPUI missing windows:", log.count("gpui::window] window not found"),
+      "Vulkan surface losses:", log.count("ERROR_SURFACE_LOST_KHR"))

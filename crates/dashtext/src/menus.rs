@@ -88,9 +88,7 @@ pub(crate) fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action(tr("Markdown Preview"), commands::Preview),
             MenuItem::action(tr("Version History…"), commands::History)
                 .disabled(no_draft || in_trash),
-            #[cfg(unix)]
             MenuItem::action(tr("Run Action…"), commands::RunAction).disabled(in_trash),
-            #[cfg(unix)]
             MenuItem::action(tr("Action Log…"), commands::ActionLog).disabled(no_draft || in_trash),
             #[cfg(unix)]
             MenuItem::action(tr("Manage Actions…"), commands::ManageActions),

@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 use dashtext_core::Folder;
@@ -53,6 +54,7 @@ fn template_values_are_literal_and_filters_compose() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn filters_stream_large_drafts_and_stage_changes_until_success() {
     let dir = tempfile::tempdir().expect("temp");
@@ -78,6 +80,7 @@ fn filters_stream_large_drafts_and_stage_changes_until_success() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn import_export_preserves_definition_and_refuses_overwrite() {
     let dir = tempfile::tempdir().expect("temp");
@@ -118,6 +121,7 @@ fn rejects_unsafe_paths_and_invalid_definitions() {
     assert!(web_url("https://example.org/").is_ok());
 }
 
+#[cfg(unix)]
 #[test]
 fn appends_literal_text_and_stops_before_later_steps_on_error() {
     let dir = tempfile::tempdir().expect("temp");
@@ -214,14 +218,18 @@ fn invalid_prompts_and_dangerous_include_graphs_are_rejected() {
     let action = parse(json).expect("valid reference");
     assert!(action.clone().resolve(dir.path()).is_err());
     let path = dir.path().join("loop.action.json");
-    std::os::unix::fs::symlink(dir.path().join("outside"), &path).expect("link");
-    fs::write(dir.path().join("outside"), CHECKLIST).expect("write");
-    assert!(action.clone().resolve(dir.path()).is_err());
-    fs::remove_file(&path).expect("unlink");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(dir.path().join("outside"), &path).expect("link");
+        fs::write(dir.path().join("outside"), CHECKLIST).expect("write");
+        assert!(action.clone().resolve(dir.path()).is_err());
+        fs::remove_file(&path).expect("unlink");
+    }
     fs::write(path, json).expect("write");
     assert!(action.resolve(dir.path()).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn group_collection_includes_dependencies_and_never_overwrites() {
     let dir = tempfile::tempdir().expect("temp");
@@ -263,6 +271,7 @@ fn group_collection_includes_dependencies_and_never_overwrites() {
         .expect("dependency");
 }
 
+#[cfg(unix)]
 #[test]
 fn collection_rejects_escaping_names_and_unbundled_references() {
     let dir = tempfile::tempdir().expect("temp");
@@ -456,4 +465,47 @@ fn reusable_templates_can_target_a_selection_without_erasing_it() {
             .expect("parse");
     assert!(empty.run(dir.path(), &snap).is_err());
     assert!(parse(br#"{"name":"Both","steps":[{"type":"replace_selection","text":"ok"},{"type":"append_draft"}]}"#).is_err());
+}
+
+#[test]
+fn preview_preserves_exact_output_and_range_only_for_pure_transforms() {
+    let prefix = "Keep 📌 ";
+    let selected = format!("β\na\na\n{}", "z".repeat(1400));
+    let mut snap = fixture(&format!("{prefix}{selected} suffix"));
+    snap.selection = prefix.len()..prefix.len() + selected.len();
+    for (id, action) in Action::builtins() {
+        if action.destination().is_some() {
+            continue;
+        }
+        let mut rows = action.preview(&snap).expect("preview");
+        let last = rows.pop().expect("result");
+        let (range, text) = last.replacement.expect("routable");
+        assert_eq!(last.detail, excerpt(&text));
+        assert!(text.len() > last.detail.len());
+        assert!(rows.iter().all(|row| row.replacement.is_none()));
+        if id == "sort-unique" {
+            assert_eq!(range, snap.selection);
+            assert_eq!(text, format!("a\n{}\nβ", "z".repeat(1400)));
+        }
+        let mut expected = snap.draft.content().to_owned();
+        expected.replace_range(range, &text);
+        assert_eq!(
+            action.run(Path::new("."), &snap).expect("run").replacement,
+            Some(expected),
+            "{id}"
+        );
+    }
+    for definition in [
+        r#"{"name":"Archive","archive":true,"steps":[{"type":"replace","text":"x"}]}"#,
+        r#"{"name":"Copy first","steps":[{"type":"copy","text":"x"},{"type":"replace","text":"x"}]}"#,
+    ] {
+        let action = parse(definition.as_bytes()).expect("definition");
+        assert!(
+            action
+                .preview(&snap)
+                .expect("preview")
+                .iter()
+                .all(|row| row.replacement.is_none())
+        );
+    }
 }

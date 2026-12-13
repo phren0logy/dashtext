@@ -167,7 +167,6 @@ impl Library {
     pub fn history(&self, id: DraftId) -> anyhow::Result<Vec<(i64, Timestamp, String)>> {
         Ok(self.store.history(id)?)
     }
-    #[cfg(unix)]
     pub fn record_action(
         &self,
         id: DraftId,
@@ -177,12 +176,10 @@ impl Library {
         Ok(self.store.record_action(id, filename, succeeded)?)
     }
 
-    #[cfg(unix)]
     pub fn action_runs(&self, id: DraftId) -> anyhow::Result<Vec<dashtext_core::ActionRun>> {
         Ok(self.store.action_runs(id)?)
     }
 
-    #[cfg(unix)]
     pub fn clear_action_runs(&self, id: DraftId) -> anyhow::Result<()> {
         Ok(self.store.clear_action_runs(id)?)
     }
@@ -414,7 +411,6 @@ impl Library {
         Ok(id)
     }
 
-    #[cfg(unix)]
     pub fn extend_draft(
         &mut self,
         id: DraftId,

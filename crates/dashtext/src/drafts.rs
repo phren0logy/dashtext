@@ -1,8 +1,6 @@
 //! The drafts window: the library's scopes, the draft list and the editor.
 
-#[cfg(unix)]
 mod actions;
-#[cfg(unix)]
 pub(crate) use actions::action_keys;
 mod clients;
 mod editor;
@@ -1233,16 +1231,12 @@ impl DraftsWindow {
                 .on_action(crate::guide::open),
             cx,
         );
-        #[cfg(unix)]
         let root = root
             .on_action(cx.listener(|this, _: &commands::RunAction, window, cx| {
                 actions::show(this, None, window, cx);
             }))
             .on_action(cx.listener(|this, _: &commands::ActionLog, window, cx| {
                 actions::log(this, window, cx);
-            }))
-            .on_action(cx.listener(|_, _: &commands::ManageActions, window, cx| {
-                Self::manage_actions(window, cx);
             }))
             .on_key_down(
                 cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
@@ -1261,6 +1255,11 @@ impl DraftsWindow {
                     }
                 }),
             );
+
+        #[cfg(unix)]
+        let root = root.on_action(cx.listener(|_, _: &commands::ManageActions, window, cx| {
+            Self::manage_actions(window, cx);
+        }));
 
         root.track_focus(&self.focus_handle)
             .on_drop(crate::capture::drop_files::receive)
