@@ -20,3 +20,9 @@ The app has no network or general home folder access. Use the native package for
 ## Prepare a release
 
 Run `tools/package-flatpak --prepare-flathub` with Python 3.11 or later and GNU tar. It writes a source archive with dependencies and a manifest with its SHA-256 checksum to `target/flatpak`. The manifest expects the archive on the matching GitHub release. The command uploads nothing. Test the manifest against the published archive before submitting it.
+
+## Validate locally
+
+Run `just test-release` with Python 3.11 or later, AppStream (`appstreamcli`) and desktop-file-utils. It checks the sandbox permissions, frozen build, installed app IDs, desktop entry, release metadata and screenshot dimensions offline. It also checks the unsigned browser packages.
+
+After preparing the archive, run `DASHTEXT_FLATHUB_DIR=target/flatpak just test-release`. This compares the generated manifest, release URL and SHA-256 against the local archive and checks the packaged Cargo manifest, lockfile, vendor configuration and Flatpak metadata against the checkout. No runtime or SDK is needed for these checks. A full sandbox build still requires flatpak-builder.

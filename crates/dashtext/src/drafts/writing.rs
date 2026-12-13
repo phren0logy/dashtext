@@ -50,6 +50,9 @@ impl DraftEditor {
             .on_action(cx.listener(|this, _: &commands::ToggleChecklist, w, c| {
                 this.format(Format::Task, w, c);
             }))
+            .on_action(cx.listener(|this, _: &commands::DraftOutline, w, c| {
+                this.outline(w, c);
+            }))
             .on_action(cx.listener(|this, _: &commands::FindReplace, _, c| {
                 this.input.update(c, |input, c| {
                     // Enable GPUI's own panel for this invocation only. Ctrl+F
@@ -161,9 +164,24 @@ fn line_range(source: &str, selection: Range<usize>) -> Range<usize> {
     start..end
 }
 
+// A Markdown ordered list marker accepts up to nine digits and either delimiter.
+fn list_text(body: &str) -> Option<&str> {
+    let rest = if let Some(rest) = body.strip_prefix(['-', '*', '+']) {
+        rest
+    } else {
+        let after = body.trim_start_matches(|ch: char| ch.is_ascii_digit());
+        if !(1..=9).contains(&(body.len() - after.len())) {
+            return None;
+        }
+        after.strip_prefix(['.', ')'])?
+    };
+    rest.strip_prefix([' ', '\t'])
+        .map(|s| s.trim_start_matches([' ', '\t']))
+}
+
 fn task_offset(line: &str) -> Option<usize> {
     let body = line.trim_start_matches([' ', '\t']);
-    let task = body.strip_prefix(['-', '*', '+'])?.strip_prefix(' ')?;
+    let task = list_text(body)?;
     let rest = task
         .strip_prefix("[ ]")
         .or_else(|| task.strip_prefix("[x]"))
@@ -195,11 +213,8 @@ fn format_line(line: &str, format: Format) -> String {
         );
         return changed;
     }
-    if let Some(text) = body
-        .strip_prefix(['-', '*', '+'])
-        .and_then(|s| s.strip_prefix(' '))
-    {
-        return format!("{indent}{} [ ] {text}", &body[..1]);
+    if let Some(text) = list_text(body) {
+        return format!("{}[ ] {text}", &line[..line.len() - text.len()]);
     }
     format!("{indent}- [ ] {body}")
 }
@@ -319,6 +334,98 @@ mod tests {
         }
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
+    }
+
+    #[test]
+    fn ordered_tasks_preserve_markers_and_whitespace() {
+        for (source, changed) in [
+            ("  16.  [ ] label", "  16.  [x] label"),
+            ("2)\t[X] 日", "2)\t[ ] 日"),
+            ("  03. text", "  03. [ ] text"),
+        ] {
+            assert_eq!(format_line(source, Format::Task), changed);
+        }
+        assert!(task_offset("1234567890. [ ] no").is_none());
+        assert!(task_offset("3.[ ] no").is_none());
+    }
+
+    #[gpui_kit::test]
+    fn outline_jumps_to_duplicate_heading_in_live_text(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let text = "# First\n\n## Résumé\n\n### Résumé\n\n# Last";
+        cx.update_window(window.into(), |_, w, c| {
+            w.input(text, c);
+            w.press("secondary-shift-o", c);
+        })
+        .expect("outline");
+        cx.run_until_parked();
+        keys(cx, window, &["text:RÉSUMÉ", "down", "enter"]);
+        let offset = text.find("###").expect("heading");
+        assert_eq!(
+            cx.update(|c| editor.read(c).input.read(c).selected_range()),
+            offset..offset
+        );
+        keys(cx, window, &["text:here "]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [text.replace("###", "here ###")]
+        );
+    }
+
+    #[gpui_kit::test]
+    fn outline_scrolls_to_distant_section(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let body = "body\n".repeat(120);
+        let source = format!("# Start\n{body}## Middle\n{body}# End");
+        let offset = source.find("## Middle").expect("section");
+        cx.update_window(window.into(), |_, w, c| {
+            editor
+                .read(c)
+                .input
+                .clone()
+                .update(c, |state, c| state.replace(source, w, c));
+            w.render_frame(c);
+        })
+        .expect("long draft");
+        keys(cx, window, &["secondary-shift-o", "text:Middle", "enter"]);
+        cx.update_window(window.into(), |_, w, c| {
+            w.render_frame(c);
+            let input = editor.read(c).input.read(c);
+            assert_eq!(input.selected_range(), offset..offset);
+            let bounds = input
+                .range_to_bounds(&(offset..offset + 1))
+                .expect("visible heading");
+            assert!(bounds.center().y >= gpui_kit::Pixels::default());
+            assert!(bounds.center().y < w.viewport_size().height);
+        })
+        .expect("scroll to heading");
+    }
+
+    #[gpui_kit::test]
+    fn outline_rejects_obsolete_offsets(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        keys(
+            cx,
+            window,
+            &["text:# One", "enter", "text:# Two", "secondary-shift-o"],
+        );
+        cx.update_window(window.into(), |_, w, c| {
+            editor.read(c).input.clone().update(c, |state, c| {
+                state.set_selected_range(0..state.value().len(), c);
+                state.replace("replaced", w, c);
+                state.set_selected_range(2..2, c);
+            });
+        })
+        .expect("replace");
+        keys(cx, window, &["enter"]);
+        assert_eq!(
+            cx.update(|c| editor.read(c).input.read(c).selected_range()),
+            2..2
+        );
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["replaced"]);
     }
 
     #[gpui_kit::test]

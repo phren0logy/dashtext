@@ -25,6 +25,19 @@ struct Editor {
 }
 
 pub(super) fn open(id: DraftId, window: &mut Window, cx: &mut App) {
+    show(id, None, window, cx);
+}
+
+pub(crate) fn after_capture(id: DraftId, names: String, window: &mut Window, cx: &mut App) {
+    show(id, Some(names), window, cx);
+}
+
+fn show(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
+    let title = if seed.is_some() {
+        "Saved to Inbox · Omatags"
+    } else {
+        "Omatags"
+    };
     let editor = Rc::new(RefCell::new(Editor {
         legacy: false,
         lookup: Task::ready(()),
@@ -40,7 +53,7 @@ pub(super) fn open(id: DraftId, window: &mut Window, cx: &mut App) {
         let state = editor.borrow();
         let editor = Rc::clone(&editor);
         dialog
-            .title("Omatags")
+            .title(title)
             .keyboard(!state.saving)
             .overlay_closable(!state.saving)
             .close_button(!state.saving)
@@ -67,7 +80,14 @@ pub(super) fn open(id: DraftId, window: &mut Window, cx: &mut App) {
                 let mut state = editor.borrow_mut();
                 if let Ok((tags, choices)) = result {
                     state.input.update(c, |input, c| {
-                        input.set_value(tags.join(", "), w, c);
+                        let mut value = tags.join(", ");
+                        if let Some(seed) = seed.as_ref().filter(|s| !s.trim().is_empty()) {
+                            if !value.is_empty() {
+                                value.push_str(", ");
+                            }
+                            value.push_str(seed);
+                        }
+                        input.set_value(value, w, c);
                         input.focus(w, c);
                     });
                     state.original = Some(tags);

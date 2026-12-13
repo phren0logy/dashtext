@@ -2,6 +2,14 @@
 
 Open a saved draft and press **Ctrl+Shift+P** on Linux or **Cmd+Shift+P** on macOS. Type an action name, or start with `@` to search groups. For example, `@markdown` lists Markdown actions and `@drafts/prepend` finds **Prepend to Draft…**. Matching ignores case and accepts group prefixes. Use the arrow keys to choose an action, Enter to run, Ctrl+Enter (Cmd+Enter on macOS) to preview, or Esc to cancel.
 
+## Favorites and shortcuts
+
+In the picker, highlight an action and press **F2** to star or unstar it. Favorites appear first. Type `*` to see only favorites, or combine it with a search such as `* @markdown`.
+
+Press **Ctrl+1** through **Ctrl+9** in the picker to assign a number. Close the picker and press **Ctrl+Alt+the number** to run that action on the current draft. For example, assign **Ctrl+3** to Sort Lines and run it with **Ctrl+Alt+3**. On macOS, use Cmd and Option. To release a number, highlight the action in the picker and press **Ctrl+0**.
+
+Numbers set in an action’s JSON file must be changed there. The picker won’t replace an occupied shortcut. Favorites and picker assignments stay in your library and follow the action’s filename. They aren’t included in exported action collections.
+
 ## Built-in actions
 
 **Append to Draft…** and **Prepend to Draft…** copy the selection, or the entire draft when there is no nonblank selection. Search for a destination by title or tag. Pinned drafts come first. The current draft and Trash are excluded. A newline separates the two texts when needed. The source stays open and the destination keeps its version history.

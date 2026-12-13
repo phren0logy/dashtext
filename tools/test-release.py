@@ -1,0 +1,177 @@
+"""Offline checks for unsigned browser submissions and Flatpak packaging."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tarfile
+import tempfile
+import tomllib
+import unittest
+import xml.etree.ElementTree as ET
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]
+VERSION = PACKAGE["version"]
+BROWSER = ROOT / "resources/browser"
+FLATPAK = ROOT / "resources/flatpak"
+APP_ID = "io.github.phren0logy.Dashtext"
+MANIFEST = FLATPAK / f"{APP_ID}.json"
+METAINFO = FLATPAK / f"{APP_ID}.metainfo.xml"
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+class Release(unittest.TestCase):
+    def check_png(self, path, width, height, color=2):
+        with path.open("rb") as stream:
+            self.assertEqual(stream.read(16), b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", path)
+            self.assertEqual(struct.unpack(">IIBB", stream.read(10)), (width, height, 8, color), path)
+
+    def test_store_materials(self):
+        listing = (BROWSER / "store/README.md").read_text()
+        manifest = json.loads((BROWSER / "manifest.json").read_text())
+        self.assertIn(manifest["description"], listing)
+        self.assertIn("resources/browser/PRIVACY.md", listing)
+        self.assertTrue((BROWSER / "PRIVACY.md").read_text().strip())
+        self.check_png(BROWSER / "store/capture.png", 1280, 800)
+        self.check_png(BROWSER / "store/promo.png", 440, 280)
+        for size in (16, 32, 48, 128):
+            self.check_png(BROWSER / f"icon-{size}.png", size, size, color=6)
+
+    def test_browser_uploads(self):
+        output = os.getenv("DASHTEXT_BROWSER_DIR")
+        if output:
+            directory = Path(output)
+        else:
+            directory = Path(self.enterContext(tempfile.TemporaryDirectory())) / "browser"
+            subprocess.run([ROOT / "tools/package-browser", directory], check=True)
+
+        manifest = json.loads((BROWSER / "manifest.json").read_text())
+        self.assertEqual(manifest["version"], VERSION)
+        self.assertEqual(manifest["manifest_version"], 3)
+        self.assertCountEqual(manifest["permissions"], ["activeTab", "scripting", "storage"])
+        self.assertEqual(manifest["host_permissions"], ["http://127.0.0.1/*"])
+        self.assertEqual(manifest["content_security_policy"], {
+            "extension_pages": "default-src 'self'; object-src 'none'; connect-src http://127.0.0.1:38471"
+        })
+        self.assertFalse({"background", "content_scripts", "optional_permissions",
+                          "optional_host_permissions"}.intersection(manifest))
+        self.assertEqual(manifest["action"]["default_popup"], "popup.html")
+        self.assertEqual(manifest["icons"], {str(n): f"icon-{n}.png" for n in (16, 32, 48, 128)})
+        gecko = manifest["browser_specific_settings"]["gecko"]
+        self.assertEqual(gecko["id"], "capture@dashtext.app")
+        self.assertEqual(gecko["strict_min_version"], "140.0")
+        self.assertCountEqual(gecko["data_collection_permissions"]["required"],
+                              ["authenticationInfo", "browsingActivity", "websiteContent"])
+
+        names = {"LICENSE", "manifest.json", "capture.js", "popup.html", "popup.js",
+                 "popup.css", *manifest["icons"].values()}
+        checksums = []
+        for browser in ("firefox", "chrome"):
+            package = directory / f"dashtext-capture-{VERSION}-{browser}.zip"
+            checksums.append(f"{digest(package)}  {package.name}")
+            expected = manifest.copy()
+            if browser == "chrome":
+                del expected["browser_specific_settings"]
+                expected["minimum_chrome_version"] = "116"
+            with ZipFile(package) as archive:
+                self.assertCountEqual(archive.namelist(), names)
+                self.assertEqual(json.loads(archive.read("manifest.json")), expected, browser)
+                unpacked = directory / browser
+                if unpacked.exists():
+                    self.assertCountEqual([p.name for p in unpacked.iterdir()], names)
+                for name in names:
+                    data = archive.read(name)
+                    if name != "manifest.json":
+                        source = ROOT if name == "LICENSE" else BROWSER
+                        self.assertEqual(data, (source / name).read_bytes(), name)
+                    if unpacked.exists():
+                        self.assertEqual(data, (unpacked / name).read_bytes(), unpacked / name)
+        self.assertCountEqual((directory / "SHA256SUMS").read_text().splitlines(), checksums)
+
+    def test_flatpak(self):
+        spec = json.loads(MANIFEST.read_text())
+        self.assertEqual(spec["id"], APP_ID)
+        self.assertEqual(spec["build-options"]["env"]["DASHTEXT_APP_ID"], APP_ID)
+        self.assertEqual(spec["command"], "dashtext")
+        self.assertCountEqual(spec["finish-args"], [
+            "--socket=wayland", "--socket=fallback-x11", "--share=ipc", "--device=dri"
+        ])
+        module, = spec["modules"]
+        self.assertEqual(module["sources"], [{"type": "dir", "path": "source"}])
+        build, = [c for c in module["build-commands"] if c.startswith("cargo build ")]
+        self.assertIn("--frozen", build.split())
+
+        subprocess.run(["appstreamcli", "validate", "--no-net", METAINFO], check=True)
+        metadata = ET.parse(METAINFO)
+        self.assertEqual(metadata.findtext("id"), APP_ID)
+        self.assertEqual(metadata.findtext("provides/binary"), spec["command"])
+        self.assertEqual(metadata.findtext("launchable[@type='desktop-id']"), APP_ID + ".desktop")
+        self.assertEqual(metadata.findtext("project_license"), PACKAGE["license"])
+        self.assertEqual(metadata.find("releases/release").get("version"), VERSION)
+        for image in metadata.findall("screenshots/screenshot/image"):
+            path = ROOT / "assets" / Path(image.text).name
+            self.check_png(path, int(image.get("width")), int(image.get("height")))
+
+        native = "app.dashtext.Dashtext"
+        commands = module["build-commands"]
+        desktop = ROOT / "resources/linux" / f"{native}.desktop"
+        destination = "/app/share/applications/$FLATPAK_ID.desktop"
+        self.assertIn(f"install -Dm644 {desktop.relative_to(ROOT)} {destination}", commands)
+        self.assertIn(f"sed -i s/{native}/$FLATPAK_ID/g {destination}", commands)
+        self.assertIn("install -Dm644 resources/flatpak/$FLATPAK_ID.metainfo.xml "
+                      "/app/share/metainfo/$FLATPAK_ID.metainfo.xml", commands)
+        self.assertTrue(desktop.with_suffix(".svg").is_file())
+        self.assertIn(f"install -Dm644 resources/linux/{native}.svg "
+                      "/app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg", commands)
+        with tempfile.TemporaryDirectory() as tmp:
+            staged = Path(tmp) / f"{APP_ID}.desktop"
+            contents = desktop.read_text().replace(native, APP_ID)
+            staged.write_text(contents)
+            subprocess.run(["desktop-file-validate", staged], check=True)
+            self.assertIn(f"Icon={APP_ID}", contents.splitlines())
+            self.assertIn(f"Exec={spec['command']} open %u", contents.splitlines())
+
+    @unittest.skipUnless(os.getenv("DASHTEXT_FLATHUB_DIR"), "no prepared Flathub archive supplied")
+    def test_prepared_flathub(self):
+        directory = Path(os.environ["DASHTEXT_FLATHUB_DIR"])
+        archive = directory / f"dashtext-{VERSION}-vendored.tar.gz"
+        spec = json.loads(MANIFEST.read_text())
+        spec["modules"][0]["sources"] = [{
+            "type": "archive",
+            "url": f"{PACKAGE['repository']}/releases/download/v{VERSION}/{archive.name}",
+            "sha256": digest(archive),
+        }]
+        self.assertEqual(json.loads((directory / MANIFEST.name).read_text()), spec)
+
+        # Read in archive order without extracting the dependency tree.
+        required = {ROOT / "Cargo.toml", ROOT / "Cargo.lock", METAINFO, MANIFEST}
+        files = {"source/" + str(path.relative_to(ROOT)): path for path in required}
+        config = "source/.cargo/config.toml"
+        found_config = found_vendor = False
+        with tarfile.open(archive, "r|gz") as sources:
+            for member in sources:
+                if member.name in files:
+                    path = files.pop(member.name)
+                    self.assertEqual(sources.extractfile(member).read(), path.read_bytes(), path)
+                elif member.name == config:
+                    settings = tomllib.loads(sources.extractfile(member).read().decode())["source"]
+                    vendor = settings["crates-io"]["replace-with"]
+                    self.assertEqual(settings[vendor]["directory"], "vendor")
+                    found_config = True
+                elif member.name.startswith("source/vendor/") and member.isfile():
+                    found_vendor = True
+                if found_config and found_vendor and not files:
+                    break
+        self.assertFalse(files)
+        self.assertTrue(found_config and found_vendor, "Missing Cargo vendor configuration or files")
+
+
+if __name__ == "__main__":
+    unittest.main()

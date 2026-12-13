@@ -8,7 +8,8 @@ mod list;
 mod navigation;
 mod processing;
 mod recovery;
-mod system_tags;
+mod related;
+pub(crate) mod system_tags;
 mod tools;
 mod transfer;
 mod welcome;
@@ -662,6 +663,25 @@ impl DraftsWindow {
             .when(cfg!(target_os = "macos"), |this| this.header(div().h_9()))
             .child(SidebarGroup::new("Library").child(SidebarMenu::new().children(items)))
             .child(self.workspace_menu(cx))
+            .when(
+                crate::preferences::Preferences::current(cx).tag_source == 1,
+                |sidebar| {
+                    sidebar.child(
+                        SidebarGroup::new("System").child(
+                            SidebarMenu::new().child(
+                                SidebarMenuItem::new("Omatags…")
+                                    .icon(IconName::Tags)
+                                    .on_click(|_, w, c| {
+                                        w.dispatch_action(
+                                            commands::BrowseSystemTags.boxed_clone(),
+                                            c,
+                                        );
+                                    }),
+                            ),
+                        ),
+                    )
+                },
+            )
             .footer(
                 SidebarFooter::new().child(
                     v_flex()
@@ -1171,6 +1191,7 @@ impl DraftsWindow {
             }))
             .on_action(cx.listener(|this, _: &commands::BackupLibrary, w, c| this.backup(w, c)))
             .on_action(cx.listener(|this, _: &commands::ExportView, w, c| this.export_view(w, c)))
+            .on_action(cx.listener(|_, _: &commands::BrowseSystemTags, w, c| related::browse(w, c)))
             .on_action(cx.listener(|this, _: &commands::EditTags, w, c| this.edit_tags(w, c)))
             .on_action(cx.listener(|this, _: &commands::Preview, w, c| this.preview(w, c)))
             .on_action(cx.listener(|this, _: &commands::History, w, c| this.history(w, c)))
@@ -1486,6 +1507,62 @@ mod tests {
                 .expect("system tags")
                 .is_empty()
         );
+        capture_then_assign_system_tags(cx);
+    }
+
+    fn capture_then_assign_system_tags(cx: &mut TestAppContext) {
+        let (capture, _) = test_support::open(cx, |w, c| {
+            c.new(|c| crate::capture::CaptureWindow::new(w, c))
+        });
+        for key in [
+            "text:From capture",
+            "secondary-shift-t",
+            "text:Garden",
+            "secondary-alt-t",
+        ] {
+            type_keys(cx, capture, &[key]);
+        }
+        let draft = cx.update(|c| {
+            crate::library::Library::global(c)
+                .read(c)
+                .drafts(Scope::Inbox, dashtext_core::Sort::default())
+                .expect("inbox")
+                .into_iter()
+                .find(|draft| draft.content() == "From capture")
+                .expect("saved before system confirmation")
+        });
+        assert_eq!(draft.tags(), ["garden"]);
+        assert!(
+            crate::omatags::get(draft.id())
+                .expect("no implicit assignments")
+                .is_empty()
+        );
+        type_keys(cx, capture, &["enter"]);
+        assert_eq!(
+            crate::omatags::get(draft.id()).expect("assigned"),
+            ["Garden"]
+        );
+        let hits = crate::omatags::find("Garden").expect("search");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(
+            hits.first().and_then(|h| h.target.clone()),
+            Some(format!("default:{}", draft.id()))
+        );
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox)
+                .iter()
+                .filter(|s| s.as_str() == "From capture")
+                .count(),
+            1
+        );
+        type_keys(cx, capture, &["escape"]);
+        let (window, drafts) = open_drafts(cx);
+        type_keys(cx, window, &["secondary-n"]);
+        assert_ne!(open_content(cx, &drafts).as_deref(), Some("From capture"));
+        for key in ["secondary-alt-y", "text:Garden", "enter", "down", "enter"] {
+            type_keys(cx, window, &[key]);
+        }
+        assert_eq!(open_content(cx, &drafts).as_deref(), Some("From capture"));
     }
 
     #[gpui_kit::test]

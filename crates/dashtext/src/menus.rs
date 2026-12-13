@@ -65,6 +65,7 @@ fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action("Heading", commands::MarkdownHeading),
             MenuItem::action("Toggle Checklist", commands::ToggleChecklist),
             MenuItem::action("Find and Replace", commands::FindReplace),
+            MenuItem::action("Draft Outline…", commands::DraftOutline),
             MenuItem::action("Split Preview", commands::ToggleSplitPreview),
             MenuItem::action("Focus Mode", commands::ToggleFocusMode),
         ]),

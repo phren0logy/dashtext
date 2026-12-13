@@ -17,6 +17,13 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 > [!IMPORTANT]
 > This guide covers the 0.7.1 pilot. The [published Arch beta](https://github.com/phren0logy/dashtext/releases/tag/v0.6.0) is 0.6. **[Back up your library](#back-up-and-recover-a-library) before trying 0.7.1.** Upgrading from 0.7.0 keeps the same database schema. Opening a 0.6 library upgrades it to speed up Recent. To return to 0.6, restore your pre-upgrade backup. The old Tauri 0.3 database cannot be imported directly.
 
+## 0.8 preview (source builds only)
+
+- In Quick Capture, press `Ctrl+Alt+T` to save to Inbox and review system tags. Confirm to assign them in Omatags. Canceling leaves the local draft intact. Use `Ctrl+Enter` for a local save as usual.
+- In the drafts window, press `Ctrl+Alt+Y` to browse Omatags. Enter a tag and press Enter, or choose a suggestion. Use the arrows and Enter to open a draft or copy a file path or URL. Dashtext checks the first 50 matches and skips unavailable items and Trash. Enabling Omatags suggestions in Settings also adds a sidebar entry and a Quick Capture button.
+- Open **Format → Draft Outline…** with `Ctrl+Shift+O`. Type part of a Markdown heading, select it with the arrow keys and press Enter to jump there. Numbered task lists now support checkbox toggling.
+- In the action picker, press `F2` to star an action. Type `*` to see favorites. Assign a shortcut with `Ctrl+1` through `Ctrl+9` and run it later with `Ctrl+Alt` and that number. [Action shortcuts](resources/actions.md#favorites-and-shortcuts) stay in your library.
+
 ## Features
 
 ![The drafts window: sidebar with Inbox, Flagged, Archive, All and Trash, the draft list and the editor](assets/drafts-window.png)
@@ -348,7 +355,7 @@ OMATAGS_DB="$sandbox/library.db" OMATAGS_TEST_BIN="$(command -v omatags)" \
 
 ### Desktop verification
 
-`tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to a mapped Quick Capture window, windowless resident memory and five seconds of idle CPU. Software rendering results can differ from a hardware session.
+`tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to Quick Capture focus, checks the first keystroke on each launch, and records windowless memory (RSS and PSS) and five seconds of idle CPU. Software rendering results can differ from a hardware session.
 
 Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10,000 and 100,000 synthetic drafts. It times common commands and checks concurrent saves, interrupted writes and backup recovery. Add `--baseline PATH` to compare another binary.
 

@@ -26,10 +26,14 @@ fn request_with(mut command: Command, request: &Value) -> Result<Value> {
     let mut input = tempfile::tempfile()?;
     input.write_all(&bytes)?;
     input.rewind()?;
+    let (success, bytes) = execute(command.arg("api").stdin(input))?;
+    let reply: Value = serde_json::from_slice(&bytes)?;
+    validate(request, reply, success)
+}
+
+fn execute(command: &mut Command) -> Result<(bool, Vec<u8>)> {
     let mut output = tempfile::tempfile()?;
     let mut child = command
-        .arg("api")
-        .stdin(input)
         .stdout(output.try_clone()?)
         .stderr(Stdio::null())
         .spawn()?;
@@ -53,8 +57,30 @@ fn request_with(mut command: Command, request: &Value) -> Result<Value> {
     output.rewind()?;
     let mut bytes = Vec::new();
     output.read_to_end(&mut bytes)?;
-    let reply: Value = serde_json::from_slice(&bytes)?;
-    validate(request, reply, status.success())
+    Ok((status.success(), bytes))
+}
+
+#[derive(serde::Deserialize)]
+pub struct Hit {
+    pub id: String,
+    pub kind: String,
+    pub target: Option<String>,
+    pub status: String,
+}
+
+pub fn find(name: &str) -> Result<Vec<Hit>> {
+    ensure!(!name.trim().is_empty(), "Choose a tag");
+    let (success, bytes) = execute(
+        Command::new("omatags")
+            .args(["find", "--", name.trim()])
+            .stdin(Stdio::null()),
+    )?;
+    ensure!(success, "Omatags search failed");
+    std::str::from_utf8(&bytes)?
+        .lines()
+        .take(51)
+        .map(|line| Ok(serde_json::from_str(line)?))
+        .collect()
 }
 
 #[derive(Debug)]

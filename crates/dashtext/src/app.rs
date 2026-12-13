@@ -188,10 +188,14 @@ pub fn append_to_capture(text: &str, cx: &mut App) {
 pub fn open_capture(cx: &mut App) {
     if let Some((handle, view)) = cx.global::<Windows>().capture.clone()
         && let Some(view) = view.upgrade()
-        && handle
-            .update(cx, |_, window, cx| {
+        && cx
+            .update_window(handle.into(), |_, window, cx| {
                 window.activate_window();
-                view.update(cx, |view, cx| view.focus_input(window, cx));
+                // A second launch may interrupt tag entry or a destination picker.
+                // Keep its selection. Restore body focus only when focus was lost.
+                if window.focused(cx).is_none() && !window.has_active_dialog(cx) {
+                    view.update(cx, |view, cx| view.focus_input(window, cx));
+                }
             })
             .is_ok()
     {
@@ -396,6 +400,71 @@ mod tests {
             test_support::contents(cx, Scope::Inbox),
             ["First\n\n# café  "]
         );
+    }
+
+    // Reopen via the same request path used by an external desktop shortcut.
+    fn capture_keys(cx: &mut TestAppContext, keys: &[&str]) {
+        let window = cx.update(|cx| {
+            cx.set_global(Windows::default());
+            open_capture(cx);
+            cx.global::<Windows>().capture.as_ref().expect("capture").0
+        });
+        cx.run_until_parked();
+        for &key in keys {
+            if key == "reopen" {
+                cx.update(|cx| super::handle(Request::Capture, cx));
+            } else {
+                cx.update_window(window.into(), |_, window, cx| {
+                    if let Some(text) = key.strip_prefix("text:") {
+                        window.input(text, cx);
+                    } else {
+                        window.press(key, cx);
+                    }
+                })
+                .expect("capture");
+            }
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            cx.run_until_parked();
+        }
+    }
+
+    #[gpui_kit::test]
+    fn repeated_capture_preserves_tag_input_and_selection(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &[]);
+        capture_keys(
+            cx,
+            &[
+                "text:note",
+                "secondary-shift-t",
+                "text:travel",
+                "secondary-a",
+                "reopen",
+                "text:work",
+                "secondary-enter",
+            ],
+        );
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["note"]);
+        assert_eq!(
+            cx.update(|cx| Library::global(cx).read(cx).tags().expect("tags")),
+            ["work"]
+        );
+    }
+
+    #[gpui_kit::test]
+    fn repeated_capture_keeps_the_destination_picker_focused(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &["Original", "Other"]);
+        capture_keys(
+            cx,
+            &[
+                "text:Intro",
+                "secondary-shift-p",
+                "reopen",
+                "text:Orig",
+                "enter",
+            ],
+        );
+        assert!(test_support::contents(cx, Scope::Inbox).contains(&"Intro\nOriginal".to_string()));
     }
 
     #[gpui_kit::test]

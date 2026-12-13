@@ -18,6 +18,12 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Save a capture before confirming system tags. Browse related drafts, file paths and URLs through Omatags.
+- Keep the current field or picker focused when Quick Capture is requested again.
+- Star actions and assign numbered shortcuts in the picker.
+- Search headings in the live draft outline and toggle numbered Markdown tasks.
+- Check browser packages, Flatpak metadata and upgrades from a previous Arch package.
+
 ## 0.7.1 pilot — 2026-12-13
 
 - Switch between Quick Capture text and tags with `Ctrl+Shift+T`. Use the arrows and Enter to complete a tag.

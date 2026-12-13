@@ -1434,6 +1434,7 @@ dependencies = [
  "gpui-kit",
  "http",
  "log",
+ "markdown",
  "notify",
  "rusqlite",
  "serde",

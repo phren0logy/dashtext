@@ -1,6 +1,7 @@
 //! Discover user actions and run them against a snapshot of the editor.
 
 mod exchange;
+mod favorites;
 mod review;
 mod setup;
 use std::fs;
@@ -16,10 +17,12 @@ use anyhow::ensure;
 use dashtext_core::Folder;
 pub(super) use exchange::export;
 pub(super) use exchange::import;
+use favorites::Preferences;
 use gpui_kit::App;
 use gpui_kit::AppContext as _;
 use gpui_kit::Context;
 use gpui_kit::Focusable as _;
+use gpui_kit::InteractiveElement as _;
 use gpui_kit::ParentElement as _;
 use gpui_kit::SharedString;
 use gpui_kit::Styled as _;
@@ -81,16 +84,6 @@ fn discover(dir: &Path, mut warn: impl FnMut(String)) -> anyhow::Result<Vec<Scri
             let mut label = action.name.clone();
             if !action.group.is_empty() {
                 label = format!("{} / {label}", action.group);
-            }
-            if let Some(n) = action.shortcut {
-                label = format!(
-                    "{label}  ·  {}+Alt+{n}",
-                    if cfg!(target_os = "macos") {
-                        "Cmd"
-                    } else {
-                        "Ctrl"
-                    }
-                );
             }
             scripts.push(Script {
                 name: label,
@@ -211,10 +204,15 @@ pub(super) fn show(
             return;
         }
     };
+    let preferences = match Preferences::load(cx) {
+        Ok(value) => value,
+        Err(error) => {
+            super::report(window, cx, "Couldn’t read action preferences.", &error);
+            return;
+        }
+    };
     if let Some(slot) = slot {
-        let mut found = scripts
-            .iter()
-            .filter(|s| s.action.as_ref().and_then(|a| a.shortcut) == Some(slot));
+        let mut found = scripts.iter().filter(|s| preferences.slot(s) == Some(slot));
         match (found.next(), found.next()) {
             (Some(script), None) => {
                 setup::prepare(script.clone(), snapshot, owner, LaunchMode::Run, window, cx);
@@ -229,8 +227,21 @@ pub(super) fn show(
         }
         return;
     }
+    open_picker(scripts, preferences, snapshot, owner, window, cx);
+}
+
+fn open_picker(
+    scripts: Vec<Script>,
+    preferences: Preferences,
+    snapshot: Snapshot,
+    owner: WeakEntity<DraftsWindow>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let picker = Picker {
-        matches: (0..scripts.len()).collect(),
+        matches: preferences.matches(&scripts, ""),
+        preferences,
+        query: String::new(),
         scripts,
         selected: None,
         snapshot,
@@ -243,23 +254,41 @@ pub(super) fn show(
     });
     let focus = list.focus_handle(cx);
     window.open_dialog(cx, move |dialog, _, _| {
+        let keys = list.clone();
         dialog
             .title("Run Action")
             .child(if cfg!(target_os = "macos") {
-                "Enter to run · Cmd+Enter to preview"
+                "Enter run · Cmd+Enter preview · F2 favorite"
             } else {
-                "Enter to run · Ctrl+Enter to preview"
+                "Enter run · Ctrl+Enter preview · F2 favorite"
             })
             .child(
-                List::new(&list)
-                    .search_placeholder("Find an action or @group…")
-                    .h_64(),
+                gpui_kit::div()
+                    .capture_key_down(move |event, window, cx| {
+                        favorites::on_key(&keys, event, window, cx);
+                    })
+                    .child(
+                        List::new(&list)
+                            .search_placeholder("Find an action, @group or * favorites…")
+                            .h_64(),
+                    ),
+            )
+            .child(
+                gpui_kit::div()
+                    .text_sm()
+                    .child(if cfg!(target_os = "macos") {
+                        "Cmd+1–9 assign shortcut · Cmd+0 clear"
+                    } else {
+                        "Ctrl+1–9 assign shortcut · Ctrl+0 clear"
+                    }),
             )
     });
     focus.focus(window, cx);
 }
 
 struct Picker {
+    preferences: Preferences,
+    query: String,
     scripts: Vec<Script>,
     matches: Vec<usize>,
     selected: Option<IndexPath>,
@@ -286,13 +315,8 @@ impl ListDelegate for Picker {
         window: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Task<()> {
-        let query = query.to_lowercase();
-        self.matches = self
-            .scripts
-            .iter()
-            .enumerate()
-            .filter_map(|(i, script)| matches_query(script, &query).then_some(i))
-            .collect();
+        self.query = query.to_lowercase();
+        self.matches = self.preferences.matches(&self.scripts, &self.query);
         // ListState chooses from its previous row count during search. Restore
         // the first match when the preceding query had no results.
         let list = cx.weak_entity();
@@ -322,7 +346,7 @@ impl ListDelegate for Picker {
         _: &mut Window,
         _: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
-        let name = SharedString::from(self.script(ix)?.name.clone());
+        let name = SharedString::from(self.preferences.label(self.script(ix)?));
         Some(
             ListItem::new(SharedString::from(
                 self.script(ix)?.path.to_string_lossy().into_owned(),

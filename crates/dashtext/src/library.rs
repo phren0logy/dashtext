@@ -384,10 +384,11 @@ impl Library {
         tags: &str,
         flagged: bool,
         cx: &mut Context<Self>,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<DraftId> {
         let draft = self.store.commit_capture(text, tags, flagged)?;
+        let id = draft.id();
         self.changed(LibraryEvent::Saved(draft), cx);
-        Ok(())
+        Ok(id)
     }
 
     #[cfg(unix)]

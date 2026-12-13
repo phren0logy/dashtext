@@ -86,3 +86,12 @@ test-widget binary="target/release-fast/dashtext":
 [positional-arguments]
 benchmark-desktop binary="target/release-fast/dashtext":
     DASHTEXT_BENCHMARK=1 timeout -k 5s 100s tools/test-wayland "$1"
+
+# Check unsigned browser uploads and Flatpak metadata offline.
+test-release:
+    python3 tools/test-release.py -v
+
+# Exercise rollback and upgrade from an optional earlier trusted Arch package.
+[positional-arguments]
+test-upgrade candidate previous="":
+    tools/test-upgrade "$1" "$2"

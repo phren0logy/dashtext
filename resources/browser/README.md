@@ -37,6 +37,8 @@ See the [privacy notice](PRIVACY.md) for storage and deletion details.
 
 From the checkout root, run `tools/package-browser target/browser` with an empty output directory. The two reproducible ZIPs are unsigned. Use the extracted `chrome` or `firefox` folder for local tests and verify with `(cd target/browser && sha256sum -c SHA256SUMS)`. The [store submission guide](https://github.com/phren0logy/dashtext/tree/omarchy/resources/browser/store) includes the signing procedure, screenshots and reviewer instructions. The GitHub workflow prepares artifacts without signing or submitting them.
 
+Before signing, run `DASHTEXT_BROWSER_DIR=target/browser just test-release` from the matching checkout. This checks ZIP contents and checksums, unpacked files when present, browser permissions, Firefox consent metadata, listing copy and image dimensions. With no directory specified it builds fresh unsigned ZIPs in a temporary directory. The combined offline check also validates Flatpak metadata and requires Python 3.11 or later, AppStream and desktop-file-utils. To run only the browser checks, use `python3 tools/test-release.py Release.test_browser_uploads Release.test_store_materials`.
+
 ## Tests
 
 From the checkout root, run `node --test resources/browser/tests/*.test.mjs` with Node 22.12 or newer, the SQLite CLI and a local build. The tests exercise a mocked popup and a real receiver on an ephemeral port in an isolated library. Set `DASHTEXT_BIN` to override the default `target/release-fast/dashtext`.

@@ -52,6 +52,7 @@ const STASH_DELAY: Duration = Duration::from_millis(500);
 #[derive(Clone, Copy)]
 enum CaptureTarget {
     Inbox,
+    SystemTags,
     Today,
     Draft(dashtext_core::DraftId, bool),
 }
@@ -298,17 +299,21 @@ impl CaptureWindow {
         let flagged = self.flagged;
         let tags = self.tags.read(cx).value();
         let result = self.library.update(cx, |library, cx| match target {
-            CaptureTarget::Draft(id, prepend) => {
-                library.extend_capture((id, prepend), &text, &tags, flagged, cx)
+            CaptureTarget::Draft(id, prepend) => library
+                .extend_capture((id, prepend), &text, &tags, flagged, cx)
+                .map(|()| None),
+            CaptureTarget::Today => library
+                .append_daily_capture(&text, &tags, flagged, cx)
+                .map(|()| None),
+            CaptureTarget::Inbox | CaptureTarget::SystemTags => {
+                library.commit_capture(&text, &tags, flagged, cx).map(Some)
             }
-            CaptureTarget::Today => library.append_daily_capture(&text, &tags, flagged, cx),
-            CaptureTarget::Inbox => library.commit_capture(&text, &tags, flagged, cx),
         });
         match result {
-            Ok(()) => {
+            Ok(saved) => {
                 crate::widget::saved(match target {
                     CaptureTarget::Today => "daily",
-                    CaptureTarget::Inbox => "inbox",
+                    CaptureTarget::Inbox | CaptureTarget::SystemTags => "inbox",
                     CaptureTarget::Draft(..) => "draft",
                 });
                 self.flagged = false;
@@ -317,7 +322,11 @@ impl CaptureWindow {
                 self.input
                     .update(cx, |input, cx| input.set_value("", window, cx));
                 self.stash_task = Task::ready(());
-                window.remove_window();
+                if let (CaptureTarget::SystemTags, Some(id)) = (target, saved) {
+                    crate::drafts::system_tags::after_capture(id, tags.to_string(), window, cx);
+                } else {
+                    window.remove_window();
+                }
             }
             Err(error) => {
                 log::error!("could not save capture: {error:#}");
@@ -485,6 +494,26 @@ impl CaptureWindow {
                     .child(Input::new(&self.tags).small().aria_label("Tags")),
             )
             .child(Self::target_buttons(empty))
+            .when(
+                crate::preferences::Preferences::current(cx).tag_source == 1,
+                |row| {
+                    row.child(
+                        Button::new("capture-omatags")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Tags)
+                            .disabled(empty)
+                            .tooltip_with_action(
+                                "Save to Inbox and edit Omatags",
+                                &commands::CaptureWithTags,
+                                Some(CAPTURE_CONTEXT),
+                            )
+                            .on_click(|_, w, c| {
+                                w.dispatch_action(commands::CaptureWithTags.boxed_clone(), c);
+                            }),
+                    )
+                },
+            )
             .child(
                 Button::new("capture-save")
                     .primary()
@@ -556,6 +585,9 @@ impl Render for CaptureWindow {
                 }),
             )
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &commands::CaptureWithTags, w, c| {
+                this.save(CaptureTarget::SystemTags, w, c);
+            }))
             .on_action(cx.listener(|this, _: &commands::CaptureToday, w, c| {
                 this.save(CaptureTarget::Today, w, c);
             }))

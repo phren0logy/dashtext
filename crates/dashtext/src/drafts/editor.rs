@@ -1,3 +1,5 @@
+#[path = "outline.rs"]
+mod outline;
 #[path = "writing.rs"]
 mod writing;
 
