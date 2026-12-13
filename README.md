@@ -343,14 +343,18 @@ Dashtext draws with the GPU through Vulkan. Without a Vulkan driver (in many VMs
 
 The release profile uses thin LTO with a single codegen unit. On small machines, build with `cargo build --profile release-fast` instead: it is still optimized, but it compiles in parallel without LTO.
 
+## Project scope
+
+Dashtext helps you capture text quickly, work through your Inbox and send drafts where they belong. Drafts is our reference for what fits. Go beyond it when a clear need comes from local ownership of your text, keyboard use or the Linux desktop.
+
+- **Dashtext** owns editing, local tags, search, actions, history, recovery and how draft changes merge.
+- **Omatags** owns system tags, the shared picker, recommendations and provider consent. Local tags work without it.
+- **Tailscale** authenticates devices and encrypts traffic. **[tailnet-sync](https://github.com/phren0logy/tailnet-sync)** handles peer checks, connections and device exclusions. Dashtext exposes its own sync controls and decides which draft data travels.
+- **Omarchy** sets desktop conventions. The optional integration connects shortcuts, menus, themes and the bar to existing Dashtext commands. The editor works on its own.
+
 ## Roadmap
 
-Tracked with [bd](https://github.com/steveyegge/beads) in `.beads/`. Highlights:
-
-- Flathub distribution
-- Signed browser extension distribution
-- **0.9 draft sync** — [automatic Linux desktop sync](#draft-sync) and larger multi-device trials.
-- Mobile apps later
+The next milestone is **0.9**. Validate [draft sync](#draft-sync) across more devices, especially offline edits and recovery. Distribution work covers Flathub and signed browser extensions. Mobile remains a longer-term idea.
 
 ## Draft sync
 
@@ -369,6 +373,8 @@ The old test library stays in `sync-preview/`. Dashtext carries over its sync pr
 See the [limits and two-machine tests](tools/sync-pilot/README.md).
 
 ## Contributing
+
+For a new feature, describe the draft workflow it improves and why an existing action or integration falls short. Prefer a small change to an existing command. If several apps need the same behavior, work with the project that owns it. Track work in [Beads](https://github.com/steveyegge/beads).
 
 The `omarchy` branch carries this distribution. Keep general fixes in focused commits. For a contribution to [upstream](https://github.com/joshuadavidthomas/dashtext), start a branch from the latest upstream main and cherry-pick only the relevant commits. Keep desktop-specific integration optional.
 

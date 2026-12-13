@@ -6,6 +6,12 @@ This file provides guidance to AI coding assistants when working with code in th
 
 Dashtext is an open-source, cross-platform take on [Drafts](https://getdrafts.com/): a quick-capture window and an inbox of plain-text (Markdown) drafts. It is a native Rust desktop app built with GPUI and GPUI Component (the `gpui-kit` crate from Longbridge). Linux is the primary target; macOS and Windows should keep compiling.
 
+## Scope review
+
+Use the [project boundaries](README.md#project-scope) when proposing, implementing or reviewing a change. Name the capture, editing, retrieval or action workflow it improves. Use Drafts as the baseline. For a departure, explain the concrete benefit for local data ownership, keyboard use or Linux desktop integration. Defer speculative features.
+
+Prefer an existing command, action or public integration API. Keep system tag UI and inference in Omatags, shared transport and peer checks in tailnet-sync, and desktop wiring in the optional integration. Change shared behavior in its owning repository and update the tested dependency here. Add a new abstraction only for a demonstrated need.
+
 ## Interaction conventions
 
 Follow [Drafts](https://docs.getdrafts.com/) for terminology, workflows, and keyboard shortcuts wherever practical. **Omarchy conventions take precedence when the two conflict.** Check existing bindings with `omarchy menu keybindings --print` before choosing a global shortcut. Preserve user bindings and keep desktop-specific behavior in the optional Omarchy integration.
@@ -76,7 +82,7 @@ Key decisions:
 - **Storage**: SQLite in `$XDG_DATA_HOME/dashtext/library.db`. Content is the source of truth; titles and previews are derived. Schema changes are appended to `MIGRATIONS` in `store.rs`; never edit a released migration. Evolvable view settings (workspaces) are JSON so they can grow without migrations.
 - **Single writer in the UI**: every mutation goes through `Library`, which emits a `LibraryEvent` naming what changed: `Saved(draft)` and `Deleted(id)` let the drafts window patch one list row (this runs on every autosave, so it must not re-read the library), and `Reloaded` means re-read the scope. Library events are delivered after the current update, so code that moves or flags a draft and then acts on it in the same update must hand the new state to the editor itself (see `move_on_if_gone`). External writers (`dashtext new`) send `Request::Reload` over the instance socket.
 - **Commands are actions**: buttons, menus and key bindings dispatch the same actions from `commands.rs`, handled by the view that owns them.
-- **Room to grow**: workspaces (saved filters), draft actions/scripting (runtime undecided: WASM, Lua or JS) and mobile front ends should build on `dashtext-core`, not on the GUI crate.
+- **Core boundary**: keep draft data and storage rules in `dashtext-core`. Keep GPUI, desktop commands and integration adapters in `dashtext`.
 
 ## GPUI and GPUI Component
 
