@@ -19,12 +19,18 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 
 ## What’s new in 0.9
 
-[Download the latest release](https://github.com/phren0logy/dashtext/releases/latest) · [Installation](#installation) · [Changelog](CHANGELOG.md)
+[Download the latest release](https://github.com/phren0logy/dashtext/releases/latest) · [Installation](#installation) · [Changelog](CHANGELOG.md) · [Agent guide](resources/agents.md)
 
 - In 0.9.1, press **F1** to search keyboard shortcuts. Quick Capture and the action picker show the keys you can use. The Omarchy widget shows your configured shortcuts.
 - Keep the app open on both devices to sync drafts, local tags, flags and folders. Use **Settings → Draft sync…** to turn sync off, exclude a device or review a Trash conflict. Flatpak stays offline.
 - Use Tab and Shift+Tab to move between Markdown table cells.
 - While processing the Inbox, press G for local tags or O for Heddly. If a save fails while unflagging a draft, the draft stays open for retry.
+
+### In development after 0.9.1
+
+- [Save and resume agent handoffs](resources/agents.md), search drafts and check for edits before replacing text. Concurrent appends now queue.
+- [Export Markdown with optional YAML frontmatter](#import-and-export) from the File menu or CLI.
+- Recall a floating Quick Capture panel on Omarchy and see the available keys while choosing tags. [Sway users can add a focus rule](resources/omarchy/README.md#sway).
 
 ## What’s new in 0.8
 
@@ -119,7 +125,7 @@ By default, each exported `.md` file contains the original text. Keep the matchi
 
 The CLI stops the entire batch on an unresolved conflict by default. Use `dashtext import <folder> --preview` for counts and conflicting IDs, then `--conflicts skip` or `--conflicts keep-both` to resolve the batch.
 
-Choose **File → Export Visible Drafts with Frontmatter…** or run `dashtext export ~/Notes-export --frontmatter` to include YAML metadata for other editors. The header can include source URLs. Check it before sharing. Keep the matching sidecar and leave the header intact for reimport. Without a sidecar, Dashtext treats the header as draft text.
+Choose **File → Export Visible Drafts with Frontmatter…** or run `dashtext export ~/Notes-export --frontmatter` to include YAML metadata for other editors. The header includes the draft ID, timestamps, tags, archive and flag state, and any recorded source and URL. Check it before sharing. Edit the body freely. If the header no longer matches its sidecar, import stops to protect your changes. Without a sidecar, Dashtext treats the header as draft text.
 
 Plain Markdown imports scan subfolders for `.md` and `.markdown` files, skip symlinks, blanks and exact duplicates outside Trash, and use the file modification time. They go to Inbox.
 
@@ -304,20 +310,13 @@ macOS uses `~/Library/Application Support/app.dashtext.Dashtext/` and Windows us
 
 ### Use Dashtext with a local agent
 
-Available in source builds after 0.9.1. Give a trusted agent permission to run commands as your desktop user with access to your normal library. It can then use the same CLI you do, without a Dashtext token. That shell access can reach other personal files too. For capture alone, use the write-only capture API.
+In builds after the 0.9.1 release, run `dashtext skill install` to install the guide for agents that read `~/.agents/skills`. For Codex, use `dashtext skill install --dir ~/.codex/skills`. Run `dashtext skill` to read the instructions.
 
-Run `dashtext skill install` to install the guide in `~/.agents/skills/dashtext`. Use `--dir ~/.codex/skills` for a different skills directory. The guide grants no permissions. Print it with `dashtext skill`.
+Give a trusted agent permission to run Dashtext as your desktop user with access to your library. The skill itself grants no access. For capture alone, use the [write-only API](#capture-from-other-apps).
 
-```sh
-dashtext search 'handoff tag:work' --limit 5 --json
-dashtext get "$id" --json
-dashtext edit "$id" --if-hash "$hash" < revised.md
-dashtext history "$id" --json
-dashtext tags list --json
-dashtext tags add "$id" work release
-```
+Try asking, “Save a Dashtext handoff with the decisions, test results and next step. Give me a link so I can resume tomorrow.”
 
-Use the search result’s `id` and the `content_hash` from `get`. If the text changed, read it again and reconcile the edits. Tag commands change only the named local tags and normalize names to lowercase.
+The [agent guide](resources/agents.md) covers setup, search, local tags, history and safe edits when someone else is typing.
 
 ## Installation
 

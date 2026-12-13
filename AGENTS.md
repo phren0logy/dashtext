@@ -28,6 +28,10 @@ Apply the [Omarchy acceptance criteria](README.md#omarchy-acceptance-criteria) t
 
 Keep existing Dashtext installations on the latest validated build without a separate preview track. Back up each library first, preserve local settings and report any skipped devices. Use disposable libraries for network tests and set `DASHTEXT_SYNC_OFF=1` in unrelated desktop tests.
 
+## Agent workflows
+
+See the [agent guide](resources/agents.md) for local access and the [bundled skill](skills/dashtext/SKILL.md) for command examples. The skill is embedded at build time. When changing the CLI, check both guides and run `just test-agent /path/to/freshly-built/dashtext`. The test creates its own library and skill directory. Keep real draft contents out of tests and logs.
+
 ## Development Commands
 
 ```bash
@@ -65,7 +69,8 @@ crates/
 │   └── store.rs     #   Store: rusqlite, WAL, `user_version` migrations
 └── dashtext/        # The desktop app (binary).
     ├── main.rs      #   Bootstrap: CLI, single instance, trash purge, GPUI app
-    ├── cli.rs       #   clap commands: open, capture, new
+    ├── cli.rs       #   clap commands and headless dispatch
+    ├── cli/          # Search, guarded edits, local tags and skill installation
     ├── instance.rs  #   Single-instance Unix socket (`dashtext capture` → running app)
     ├── paths.rs     #   XDG locations via `directories`
     ├── library.rs   #   Library entity: the only writer; emits LibraryEvent::{Saved, Deleted, Reloaded}

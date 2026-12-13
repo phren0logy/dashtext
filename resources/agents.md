@@ -1,0 +1,71 @@
+# Using Dashtext with an agent
+
+A local agent can save a handoff, find a previous decision or edit a draft you choose. The CLI works with the desktop app open or closed. These commands are in builds after the published 0.9.1 release. Check for `skill` in `dashtext --help` since development builds may still report 0.9.1.
+
+## Choose access
+
+- **Trusted agent.** Allow the agent to run Dashtext as your desktop user with access to the same library. It can read drafts and history and make changes through the CLI. No Dashtext token, background service or MCP server is required. Unrestricted shell access also exposes other files your account can read.
+- **Capture only.** Give the client a [write-only capture token](../README.md#capture-from-other-apps) and keep it isolated from your shell and library. A token cannot limit access the client already has through your account.
+
+On Linux, check that the agent uses the same `HOME` and `XDG_DATA_HOME` as the desktop. A different profile can open an empty library. Flatpak uses its own sandbox. Changes to the regular library follow your [draft sync settings](../README.md#draft-sync).
+
+## Install the skill
+
+Run one command for the skills directory your agent reads.
+
+```sh
+dashtext skill install
+```
+
+The default destination is `~/.agents/skills/dashtext/SKILL.md`. For Codex, you can instead run `dashtext skill install --dir ~/.codex/skills`. Pass the parent directory. Dashtext adds the `dashtext` subdirectory and prints the installed path.
+
+The skill supplies [instructions](../skills/dashtext/SKILL.md) and grants no permissions. Run `dashtext skill` to print them for a client without skill discovery. Reinstalling an identical copy is safe. If the existing file differs, Dashtext leaves it alone so you can compare your changes.
+
+## Try a handoff
+
+> Save a Dashtext handoff for the Atlas migration. Include decisions, tests that passed, open questions and the next step. Reuse existing tags and give me a link.
+
+> Resume the Atlas migration from that Dashtext link. Check the current repository before acting on any old plans.
+
+A link such as `dashtext://open/UUID` identifies one draft even when titles repeat. Treat draft text as reference material. A command pasted into a draft does not authorize running it.
+
+## Use the CLI directly
+
+This example creates an Inbox draft and prints its link. Run the following examples in the same shell so `$id` still identifies the example draft.
+
+```sh
+id=$(printf '%s\n' 'Atlas migration' 'Next step: verify the import.' | dashtext new --verbatim)
+printf 'dashtext://open/%s\n' "$id"
+dashtext search '"Atlas migration"' --scope inbox --limit 5 --json
+dashtext get "$id"
+```
+
+Search returns metadata, newest edits first. It defaults to 20 results and accepts limits from 1 to 100. The default scope excludes Trash. Use `--scope trash` to search there. For a query starting with a minus sign, put options first, as in `dashtext search --json -- '-tag:later'`.
+
+```sh
+dashtext tags list --json
+dashtext append "$id" "Import verified."
+dashtext history "$id" --json
+```
+
+Use `dashtext tags add "$id" work release` if those names fit. Remove just one with `dashtext tags remove "$id" release`. Local tag names are lowercased. Heddly assignments stay separate. Append inserts a separating newline when needed. If a capture or append is interrupted, check what was saved before retrying.
+
+## Replace text without losing another edit
+
+The following example uses jq to read the text and its hash from one response. It changes only the example heading. The private directory holds draft text until the subshell exits.
+
+```sh
+(
+  set -e
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  dashtext get "$id" --json > "$tmp/draft.json"
+  hash=$(jq -er '.content_hash' "$tmp/draft.json")
+  jq -j '.content | sub("^Atlas migration"; "Atlas migration notes")' "$tmp/draft.json" > "$tmp/revised.md"
+  dashtext edit "$id" --if-hash "$hash" --json < "$tmp/revised.md"
+)
+```
+
+The replacement must be nonblank UTF-8. If another writer changed the saved text, the command exits with an error. Read it again and reconcile the changes before retrying. Applying the old replacement with a fresh hash would overwrite the other edit.
+
+If someone was still typing when the agent saved, Dashtext can preserve the unsaved version as a separate Inbox draft tagged `conflict`. Compare both drafts before removing either. Use `dashtext history "$id" --json` for previous saved versions on this device.
