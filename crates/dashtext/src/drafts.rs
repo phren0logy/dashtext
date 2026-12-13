@@ -1235,6 +1235,9 @@ impl DraftsWindow {
             .on_action(cx.listener(|this, _: &commands::RunAction, window, cx| {
                 actions::show(this, None, window, cx);
             }))
+            .on_action(cx.listener(|this, _: &commands::AssistText, window, cx| {
+                actions::assist::open(this, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &commands::TextActions, window, cx| {
                 actions::builder::open(this, window, cx);
             }))

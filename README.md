@@ -12,7 +12,7 @@ If you use an iPhone, iPad, or Mac, please **[download Drafts](https://getdrafts
 
 The native build shares the original Dashtext library location, application ID, and `dashtext` command. The Arch package is named `dashtext-omarchy` and conflicts with the original package.
 
-It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Component](https://github.com/longbridge/gpui-component). Linux is the primary target. The [Mac](#macos-development-build) and [Windows](#windows-development-build) ports are in development.
+Dashtext is an open-source desktop app for quick capture and keyboard-driven text editing. It is written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Component](https://github.com/longbridge/gpui-component). Linux is the primary target. The [Mac](#macos-development-build) and [Windows](#windows-development-build) ports are in development.
 
 > [!IMPORTANT]
 > **[Back up your library](#back-up-and-recover-a-library) before upgrading.** Native Linux, Mac and Windows builds [sync drafts](#draft-sync) by default between eligible devices on your Tailscale account. To start offline, quit Dashtext and run `DASHTEXT_SYNC_OFF=1 dashtext inbox`. Keep your pre-upgrade backup for rollback. The old Tauri 0.3 database cannot be imported directly.
@@ -50,6 +50,8 @@ It is an open-source, cross-platform take on Drafts, written in Rust with [GPUI]
 - In the action picker, press `F2` to star an action. Type `*` to see favorites. Assign a shortcut with `Ctrl+1` through `Ctrl+9` and run it later with `Ctrl+Alt` and that number. [Action shortcuts](resources/actions.md#favorites-and-shortcuts) stay in your library.
 
 ## Features
+
+In native builds after 0.10.0, press **Ctrl+J** (**Cmd+J** on Mac) to [edit with AI](resources/actions.md#edit-with-ai). Ask a model server on your computer to tighten a paragraph, extract tasks or follow your own instruction. Review the result before you copy or save it.
 
 ![The drafts window: sidebar with Inbox, Flagged, Archive, All and Trash, the draft list and the editor](assets/drafts-window.png)
 
@@ -437,7 +439,7 @@ $env:DASHTEXT_SYNC_OFF = '1'
 .\target\windows\DashtextDesktop.exe capture
 ```
 
-Press **Ctrl+Enter** to save or **Esc** to keep the capture for later. **Ctrl+Shift+N** opens Quick Capture in the app. **Ctrl+Q** exits. Use **Ctrl+Shift+P** for built-in actions. Windows does not load custom action files or scripts.
+Press **Ctrl+Enter** to save or **Esc** to keep the capture for later. **Ctrl+Shift+N** opens Quick Capture in the app. **Ctrl+Q** exits. Use **Ctrl+Shift+P** for built-in actions. Windows also runs filters made in **Text Actions…**. Scripts and advanced JSON actions require Linux or macOS.
 
 In **Settings → Global Quick Capture**, choose **Ctrl+Alt+D** or **Ctrl+Shift+F10** to capture from another app while Dashtext is running. The default is **Off**. If another app owns the shortcut, choose a different one.
 
@@ -461,7 +463,7 @@ The release profile uses thin LTO with a single codegen unit. On small machines,
 
 ## Project scope
 
-Dashtext helps you capture text quickly, work through your Inbox and send drafts where they belong. Drafts is our reference for what fits. Go beyond it when a clear need comes from local ownership of your text, keyboard use or the Linux desktop.
+Dashtext helps you capture text quickly, work through your Inbox and send drafts where they belong. Drafts inspired the capture workflow. Our focus is keyboard-driven editing with optional AI assistance. You choose the text and instruction, review the suggestion and decide where it goes. Capture, search and built-in transformations work without a model.
 
 - **Dashtext** owns editing, local tags, search, actions, history, recovery and how draft changes merge.
 - **Heddly** owns system tags, the shared picker, recommendations and provider consent. Local tags work without it.
@@ -504,7 +506,7 @@ The `omarchy` branch carries this distribution. Keep general fixes in focused co
 
 Apply the shared criteria and the relevant platform criteria to every desktop change. These are design and review requirements. The macOS and Windows ports still need native verification.
 
-- Keep one Rust and GPUI app. Use Drafts as the workflow reference. Keep capture, editing, search, tags, history, sync and agent commands consistent across platforms. Follow the host desktop for shortcuts, menus and window behavior.
+- Keep one Rust and GPUI app. Use Drafts as a reference for quick capture. Keep capture, editing, search, tags, history, sync and agent commands consistent across platforms. Follow the host desktop for shortcuts, menus and window behavior.
 - Keep the same keys across platforms. Map Ctrl to Command and Alt to Option on Mac. Document any exception and the platform convention it follows.
 - Make every action reachable by keyboard. Show active shortcuts beside actions and update hints as focus changes. Expose names and shortcuts to accessibility tools. Check global bindings for conflicts and preserve user overrides.
 - Quick Capture must accept the first keystroke. Enter adds a line, Command+Enter on Mac or Ctrl+Enter elsewhere saves, and Esc keeps unfinished text, tags and flags for reopening. A failed save leaves the text available for retry.

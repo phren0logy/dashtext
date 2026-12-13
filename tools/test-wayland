@@ -13,6 +13,7 @@ cleanup() {
     local status=$?
     set +e
     if [[ -n ${app:-} ]]; then kill "$app"; wait "$app"; fi
+    if [[ -n ${model_pid:-} ]]; then kill "$model_pid"; wait "$model_pid"; fi
     if [[ -n ${compositor:-} ]]; then kill "$compositor"; wait "$compositor"; fi
     if ((status)); then
         tail -n 15 "$sandbox"/*.log >&2
@@ -468,6 +469,69 @@ if command -v wl-paste >/dev/null; then
     press -M ctrl -k q -m ctrl
     wait "$app"
     unset app
+fi
+if command -v wl-paste >/dev/null && command -v python3 >/dev/null; then
+    # Copy once, then cancel a delayed reply. Fail if the unselected header left the editor.
+    python3 - >"$sandbox/port" 2>"$sandbox/model.log" <<'PYTHON' &
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import time
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert self.path == "/v1/chat/completions"
+        assert "Private header" not in str(body)
+        assert body["messages"][1]["content"] == "The meeting is on Monday."
+        assert body["model"] == "local-test"
+        reply = {"finish_reason": "stop", "message": {"content": "La réunion a lieu lundi."}}
+        data = json.dumps({"choices": [reply]}).encode()
+        if delayed:
+            time.sleep(2)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            assert delayed
+
+with HTTPServer(("127.0.0.1", 0), Handler) as server:
+    print(server.server_port, flush=True)
+    server.timeout = 20
+    for delayed in (False, True):
+        server.handle_request()
+PYTHON
+    model_pid=$!
+    for ((i=0; i<50; i++)); do [[ -s $sandbox/port ]] && break; sleep .1; done
+    port=$(<"$sandbox/port")
+    [[ $port =~ ^[0-9]+$ ]]
+    draft=$("$bin" new --verbatim $'Private header\nThe meeting is on Monday.')
+    sql "INSERT OR REPLACE INTO settings(key,value) VALUES('assist.server',json_object('port',$port,'model','local-test'))"
+    launch
+    press -M ctrl -k End -m ctrl -M shift -k Home -m shift
+    press -M ctrl -k j -m ctrl
+    press -d 15 'Translate this sentence into French.'
+    press -k Return
+    sleep .5
+    press -k Return
+    [[ $(timeout 3 wl-paste --no-newline) == 'La réunion a lieu lundi.' ]]
+    [[ $("$bin" get "$draft") == $'Private header\nThe meeting is on Monday.' ]]
+    press -M ctrl -k End -m ctrl -M shift -k Home -m shift
+    press -M ctrl -k j -m ctrl
+    press -d 15 'Translate again.'
+    press -k Return
+    press -k Escape
+    wait "$model_pid"
+    unset model_pid
+    press -M ctrl -k End -m ctrl
+    press ' Still editing.'
+    sleep 1
+    [[ $("$bin" get "$draft") == $'Private header\nThe meeting is on Monday. Still editing.' ]]
+    press -M ctrl -k q -m ctrl
+    wait "$app"
+    unset app
+    echo 'Wayland selection-only AI review, copy and cancellation passed.'
 fi
 echo 'Wayland action favorites and shortcuts passed.'
 shopt -s nullglob

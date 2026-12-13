@@ -18,6 +18,9 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Ask a local model server to edit the selected text or draft with Ctrl+J (Cmd+J on Mac). Review the suggestion before copying or saving.
+- Combine simple text filters with Draft → Text Actions…
+
 - Preview a built-in transformation and choose where the result goes. Replace the source, copy it, append it or create an Inbox draft.
 - Run built-in actions on Windows with the same picker, favorites, shortcuts and action log as Linux and Mac.
 

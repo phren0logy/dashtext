@@ -89,6 +89,8 @@ pub(crate) fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action(tr("Version History…"), commands::History)
                 .disabled(no_draft || in_trash),
             MenuItem::action(tr("Run Action…"), commands::RunAction).disabled(in_trash),
+            MenuItem::action(tr("Edit with AI…"), commands::AssistText)
+                .disabled(no_draft || in_trash),
             MenuItem::action(tr("Text Actions…"), commands::TextActions),
             MenuItem::action(tr("Action Log…"), commands::ActionLog).disabled(no_draft || in_trash),
             #[cfg(unix)]

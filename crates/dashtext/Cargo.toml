@@ -28,8 +28,11 @@ serde.workspace = true
 serde_json.workspace = true
 url = "2.5"
 http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
-tokio = { version = "1", features = ["rt", "time", "net"] }
+tokio = { version = "1", features = ["rt", "time", "net", "macros"] }
 sha2 = "0.10"
 getrandom = "0.4"
 tempfile.workspace = true

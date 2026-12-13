@@ -2,6 +2,18 @@
 
 Open a saved draft and press **Ctrl+Shift+P** on Linux and Windows or **Cmd+Shift+P** on macOS. Type an action name, or start with `@` to search groups. For example, `@markdown` lists Markdown actions and `@drafts/prepend` finds **Prepend to Draft…**. Matching ignores case and accepts group prefixes. Use the arrow keys to choose an action, Enter to run, Ctrl+Enter (Cmd+Enter on macOS) to preview, or Esc to cancel.
 
+## Edit with AI
+
+In a native desktop build, select text in a saved draft and press **Ctrl+J** (**Cmd+J** on Mac), or choose **Draft → Edit with AI…**. With no selection, Dashtext uses the whole draft. The dialog shows the scope and byte count.
+
+1. Enter the model name and port for a server you trust on this computer. The default port is `11434`. Dashtext needs an OpenAI-compatible `POST /v1/chat/completions` endpoint on `127.0.0.1` without authentication. It doesn’t install a model or start a server.
+2. Choose **Tighten**, **Tasks** or **Summarize**, or write an instruction such as “Turn these meeting notes into decisions and open questions.” You can edit the instruction before pressing **Generate**.
+3. Compare the original and suggestion. **Enter** copies by default. Press **1** to replace, **2** to copy, **3** to append or **4** to create an Inbox draft, then **Enter** to confirm. **Esc** discards the suggestion.
+
+Generate sends the chosen text (up to 64 KiB) and instruction (up to 4 KiB) directly to that server. The server can log or forward them. Cancel stops waiting and cannot recall a request. Dashtext remembers the model and port and keeps prompts and replies out of the action log. Copied text may remain in clipboard history. Saved edits follow normal history and sync settings.
+
+Incomplete or empty replies and replies larger than 64 KiB are rejected. If the draft changes while you wait, start again with the current text. The network-isolated Flatpak cannot reach a host model server.
+
 ## Try a transformation without changing the original
 
 Select a few lines, open the picker and type `@text/sort lines`. Press **Ctrl+Enter** (**Cmd+Enter** on Mac) for a preview. Press **2** for **Copy**, then press **Enter**. Paste the sorted lines into another app. The draft stays as it was.
@@ -36,7 +48,7 @@ Use `{"type":"transform","filter":"sort_lines"}` as an action step. The filters 
 
 ## Install and edit actions
 
-Custom actions require Linux or macOS. Windows runs the built-in actions and keeps favorites and shortcuts in your library.
+Use **Draft → Text Actions…** to combine simple text filters on any desktop. Scripts and advanced JSON actions require Linux or macOS.
 
 **Draft → Manage Actions…** creates a starter action, opens an existing definition in the default editor or reveals the actions folder. Save the file and reopen the picker to see changes. The folder is `$XDG_CONFIG_HOME/dashtext/actions` (usually `~/.config/dashtext/actions`) on Linux and `~/Library/Application Support/app.dashtext.Dashtext/actions/` on macOS.
 

@@ -4,17 +4,19 @@ This file provides guidance to AI coding assistants when working with code in th
 
 ## Project Overview
 
-Dashtext is an open-source, cross-platform take on [Drafts](https://getdrafts.com/): a quick-capture window and an inbox of plain-text (Markdown) drafts. It is a native Rust desktop app built with GPUI and GPUI Component (the `gpui-kit` crate from Longbridge). Linux is the primary target; macOS and Windows should keep compiling.
+Dashtext is an open-source quick-capture window and Markdown inbox inspired by [Drafts](https://getdrafts.com/). Its editing workflow includes optional AI assistance. It is a native Rust desktop app built with GPUI and GPUI Component (the `gpui-kit` crate from Longbridge). Linux is the primary target; macOS and Windows should keep compiling.
 
 ## Scope review
 
-Use the [project boundaries](README.md#project-scope) when proposing, implementing or reviewing a change. Name the capture, editing, retrieval or action workflow it improves. Use Drafts as the baseline. For a departure, explain the concrete benefit for local data ownership, keyboard use or Linux desktop integration. Defer speculative features.
+Use the [project boundaries](README.md#project-scope) when proposing, implementing or reviewing a change. Name the capture, editing, retrieval or action workflow it improves. Use Drafts as a reference for familiar capture workflows. Prioritize AI-assisted text processing over expanding the visual action editor. Explain the concrete benefit for local data ownership, keyboard use or desktop integration. Defer speculative features.
 
 Prefer an existing command, action or public integration API. Keep system tag UI and inference in Heddly, shared transport and peer checks in tailnet-sync, and desktop wiring in the optional integration. Change shared behavior in its owning repository and update the tested dependency here. Add a new abstraction only for a demonstrated need.
 
+For AI editing, show the input scope and destination before sending anything. Send only the requested text and instruction on an explicit command. Treat replies as text, let users review them and require a choice before changing a draft. Keep capture and editing usable offline without a model.
+
 ## Interaction conventions
 
-Follow [Drafts](https://docs.getdrafts.com/) for terminology and workflows. Follow each host desktop for interaction conventions. **On Omarchy, Omarchy conventions take precedence.** Check existing bindings with `omarchy menu keybindings --print` before choosing an Omarchy shortcut. Preserve user bindings and keep Omarchy wiring in the optional integration.
+Follow [Drafts](https://docs.getdrafts.com/) for familiar capture terminology and workflows. Follow each host desktop for interaction conventions. **On Omarchy, Omarchy conventions take precedence.** Check existing bindings with `omarchy menu keybindings --print` before choosing an Omarchy shortcut. Preserve user bindings and keep Omarchy wiring in the optional integration.
 
 Keep the same key and modifier pattern for each in-app command across platforms. Use GPUI’s `secondary` modifier for Ctrl on Linux and Windows and Command on Mac. Label Alt as Option on Mac. Document exceptions only for specific platform conventions.
 

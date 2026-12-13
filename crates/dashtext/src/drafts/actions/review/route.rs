@@ -1,4 +1,4 @@
-//! Only local transformations can redirect their result. No action runs on preview.
+//! Review a result before applying it. AI replies default to a non-editing copy.
 use std::cell::Cell;
 use std::ops::Range;
 
@@ -21,10 +21,30 @@ struct ResultText {
     snapshot: Snapshot,
     range: Range<usize>,
     text: String,
-    filename: String,
+    filename: Option<String>,
 }
 
 impl ResultText {
+    fn apply_and_log(
+        &self,
+        route: Route,
+        this: &mut DraftsWindow,
+        window: &mut Window,
+        cx: &mut Context<DraftsWindow>,
+    ) -> anyhow::Result<()> {
+        let result = self.commit(route, this, window, cx);
+        if let Some(filename) = &self.filename
+            && let Err(err) = this.library.read(cx).record_action(
+                self.snapshot.draft.id(),
+                filename,
+                result.is_ok(),
+            )
+        {
+            log::warn!("Could not record action outcome: {err}");
+        }
+        result
+    }
+
     fn commit(
         &self,
         route: Route,
@@ -78,23 +98,42 @@ impl ResultText {
     }
 }
 
-pub(super) fn show(
-    script: &Script,
+fn compare(snapshot: &Snapshot, range: &Range<usize>, text: &str) -> String {
+    let original = &snapshot.draft.content()[range.clone()];
+    format!(
+        "{}\n{original}\n\n{}\n{text}",
+        tr("Original"),
+        tr("Suggestion")
+    )
+}
+
+pub(in crate::drafts::actions) fn show(
+    script: Option<&Script>,
     owner: WeakEntity<DraftsWindow>,
     snapshot: Snapshot,
     (range, text): (Range<usize>, String),
     window: &mut Window,
     cx: &mut App,
 ) {
-    let title = format!("{} · {}", tr("Preview"), script.name);
-    let preview = automation::excerpt(&text);
+    let (title, preview) = if let Some(s) = script {
+        (
+            format!("{} · {}", tr("Preview"), s.name),
+            automation::excerpt(&text),
+        )
+    } else {
+        (
+            tr("Review AI edit").to_owned(),
+            compare(&snapshot, &range, &text),
+        )
+    };
     let output = Rc::new(ResultText {
         snapshot,
         range,
         text,
-        filename: favorites::key(script).to_owned(),
+        filename: script.map(|s| favorites::key(s).to_owned()),
     });
-    let selected = Rc::new(Cell::new(Route::Replace));
+    let initial = script.map_or(Route::Copy, |_| Route::Replace);
+    let selected = Rc::new(Cell::new(initial));
     let focus = cx.focus_handle();
     let keys = focus.clone();
     window.open_dialog(cx, move |dialog, _, _| {
@@ -157,15 +196,7 @@ pub(super) fn show(
             .on_ok(move |_, window, cx| {
                 let status = owner
                     .update(cx, |this, cx| {
-                        let result = output.commit(selected.get(), this, window, cx);
-                        if let Err(err) = this.library.read(cx).record_action(
-                            output.snapshot.draft.id(),
-                            &output.filename,
-                            result.is_ok(),
-                        ) {
-                            log::warn!("Could not record action outcome: {err}");
-                        }
-                        result
+                        output.apply_and_log(selected.get(), this, window, cx)
                     })
                     .and_then(std::convert::identity);
                 if let Err(err) = status {

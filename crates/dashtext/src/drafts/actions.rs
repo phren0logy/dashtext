@@ -1,5 +1,6 @@
 //! Discover user actions and run them against a snapshot of the editor.
 
+pub(super) mod assist;
 pub(super) mod builder;
 #[cfg(unix)]
 mod exchange;

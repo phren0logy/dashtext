@@ -1,4 +1,4 @@
-mod route;
+pub(super) mod route;
 
 use std::rc::Rc;
 
@@ -65,7 +65,7 @@ pub(super) fn preview(
             .is_some_and(|a| a.filters().is_some()))
         && let Some(output) = rows.last_mut().and_then(|row| row.replacement.take())
     {
-        route::show(&script, owner, snapshot, output, window, cx);
+        route::show(Some(&script), owner, snapshot, output, window, cx);
         return;
     }
     let title = format!("{} · {}", tr("Preview"), script.name);
