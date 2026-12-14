@@ -39,6 +39,10 @@ use crate::library::Library;
 /// How long typing must pause before the draft is written to the library.
 const SAVE_DELAY: Duration = Duration::from_millis(400);
 
+// A full Markdown preview can take more than a frame for long drafts.
+// Reuse the autosave pause and continuous-typing checkpoint for those.
+const LIVE_UPDATE_LIMIT: usize = 32 * 1024;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EditorRole {
     Main,
@@ -63,12 +67,13 @@ pub struct DraftEditor {
     loading: bool,
     role: EditorRole,
     focused_writing: bool,
-    preview: bool,
+    preview: Option<SharedString>,
     save_task: Task<()>,
     // Continuous typing should never postpone autosave indefinitely.
     checkpoint: Option<Task<()>>,
-    /// Counts for the status bar, updated on edit rather than each frame.
+    /// Counts for the status bar, refreshed alongside the preview.
     stats: TextStats,
+    summary_pending: bool,
     error: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
@@ -116,10 +121,11 @@ impl DraftEditor {
             loading: false,
             role: EditorRole::Main,
             focused_writing: false,
-            preview: false,
+            preview: None,
             save_task: Task::ready(()),
             checkpoint: None,
             stats: TextStats::default(),
+            summary_pending: false,
             error: None,
             _subscriptions: subscriptions,
         }
@@ -250,8 +256,12 @@ impl DraftEditor {
         self.checkpoint = None;
         self.save_task = Task::ready(());
         let text = self.input.read(cx).value();
+        let deferred = self.summary_pending;
+        if deferred {
+            self.refresh_summary(&text);
+        }
         if text == self.saved_text {
-            if self.error.take().is_some() {
+            if self.error.take().is_some() || deferred {
                 cx.notify();
             }
             return;
@@ -363,7 +373,6 @@ impl DraftEditor {
             .and_then(|s| s.parse::<usize>().ok())
             .unwrap_or(text.len());
         let cursor = text.floor_char_boundary(position);
-        self.stats = TextStats::of(&text);
         self.loading = true;
         self.input.update(cx, |input, cx| {
             input.close_search(cx);
@@ -373,9 +382,19 @@ impl DraftEditor {
         self.loading = false;
         self.draft = draft;
         self.remember(self.draft_id(), cx);
-        self.saved_text = self.input.read(cx).value();
+        let loaded = self.input.read(cx).value();
+        self.refresh_summary(&loaded);
+        self.saved_text = loaded;
         self.error = None;
         cx.notify();
+    }
+
+    fn refresh_summary(&mut self, text: &SharedString) {
+        self.summary_pending = false;
+        self.stats = TextStats::of(text);
+        if self.preview.is_some() {
+            self.preview = Some(text.clone());
+        }
     }
 
     fn on_input_event(
@@ -387,7 +406,12 @@ impl DraftEditor {
     ) {
         match event {
             InputEvent::Change if !self.loading => {
-                self.stats = TextStats::of(&self.input.read(cx).value());
+                let input = self.input.read(cx);
+                if input.text().len() > LIVE_UPDATE_LIMIT {
+                    self.summary_pending = true;
+                } else {
+                    self.refresh_summary(&input.value());
+                }
                 if self.draft.is_none() {
                     // Create immediately so the draft shows up in the list as it is typed.
                     self.save(cx);
@@ -418,7 +442,8 @@ impl DraftEditor {
     }
 
     pub fn restore(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.stats = TextStats::of(&text);
+        // set_value skips Change events. Refresh even when restoring a short note.
+        self.summary_pending = true;
         self.input
             .update(cx, |input, cx| input.set_value(text, window, cx));
         self.save(cx);
@@ -494,7 +519,7 @@ impl Render for DraftEditor {
             .size_full()
             .justify_center()
             .child(source)
-            .when(self.split_preview(), |el| {
+            .when_some(self.preview.clone(), |el, preview| {
                 el.child(
                     div()
                         .h_full()
@@ -505,7 +530,7 @@ impl Render for DraftEditor {
                         .px_6()
                         .py_4()
                         .child(
-                            TextView::markdown("live-preview", self.input.read(cx).value())
+                            TextView::markdown("live-preview", preview)
                                 .selectable(true)
                                 .scrollable(true),
                         ),

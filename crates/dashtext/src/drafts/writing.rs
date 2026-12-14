@@ -29,13 +29,13 @@ impl DraftEditor {
     }
 
     pub fn split_preview(&self) -> bool {
-        self.preview
+        self.preview.is_some()
     }
 
     pub fn leave_writing_mode(&mut self, cx: &mut Context<Self>) {
-        if self.focused_writing || self.preview {
+        if self.focused_writing || self.split_preview() {
             self.focused_writing = false;
-            self.preview = false;
+            self.preview = None;
             cx.notify();
         }
     }
@@ -79,13 +79,13 @@ impl DraftEditor {
                 });
             }))
             .on_action(cx.listener(|this, _: &commands::ToggleSplitPreview, _, c| {
-                this.preview = !this.preview;
+                this.preview = this.preview.is_none().then(|| this.input.read(c).value());
                 this.focused_writing = false;
                 c.notify();
             }))
             .on_action(cx.listener(|this, _: &commands::ToggleFocusMode, _, c| {
                 this.focused_writing = !this.focused_writing;
-                this.preview = false;
+                this.preview = None;
                 c.notify();
             }))
     }
@@ -170,16 +170,26 @@ impl DraftEditor {
         {
             return;
         }
-        let text = input.value();
-        let line = line_range(&text, input.selected_range());
-        if let Some(offset) = task_offset(&text[line.clone()]) {
-            let start = line.start + offset;
-            if input
-                .range_to_bounds(&(start..start + 3))
-                .is_some_and(|bounds| bounds.contains(&event.position))
-            {
-                self.format(Format::Task, window, cx);
-            }
+        let text = input.text();
+        let row = text.offset_to_point(input.cursor()).row;
+        let start = text.line_start_offset(row);
+        let line = text.slice(start..text.line_end_offset(row));
+        // Ordinary clicks should not copy the entire draft. Only inspect
+        // preceding fences when the pointer actually hits a checkbox.
+        if !line.bytes().any(|b| b == b'[') {
+            return;
+        }
+        let line = line.to_string();
+        let Some(offset) = task_offset(&line) else {
+            return;
+        };
+        let bracket = start + offset;
+        if input
+            .range_to_bounds(&(bracket..bracket + 3))
+            .is_some_and(|bounds| bounds.contains(&event.position))
+            && list_context(&text.slice(..start).to_string(), &line)
+        {
+            self.format(Format::Task, window, cx);
         }
     }
 
@@ -830,6 +840,30 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn clicking_task_examples_inside_code_leaves_them_alone(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let text = "```md\n- [ ] example\n```\n\n    - [ ] literal";
+        keys(cx, window, &[&format!("text:{text}")]);
+        for (offset, _) in text.match_indices("[ ]") {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.render_frame(cx);
+                let position = editor
+                    .read(cx)
+                    .input
+                    .read(cx)
+                    .range_to_bounds(&(offset..offset + 3))
+                    .expect("literal")
+                    .center();
+                window.drag(position, position, cx);
+            })
+            .expect("click literal");
+            keys(cx, window, &[]);
+            assert_eq!(test_support::contents(cx, Scope::Inbox), [text]);
+        }
+    }
+
+    #[gpui_kit::test]
     fn writing_modes_and_native_replace_include_pending_edits(cx: &mut TestAppContext) {
         let _dir = test_support::init(cx, &[]);
         let (window, editor) = open(cx);
@@ -848,5 +882,106 @@ mod tests {
         .expect("editor");
         keys(cx, window, &["escape"]);
         assert_eq!(test_support::contents(cx, Scope::Inbox), ["coffee coffee"]);
+    }
+
+    #[gpui_kit::test]
+    fn long_preview_follows_autosave_and_short_notes_update_immediately(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        keys(cx, window, &["text:Note", "secondary-shift-m"]);
+        let body = "A short paragraph of text.\n\n".repeat(1220);
+        assert!(body.len() > super::super::LIVE_UPDATE_LIMIT);
+        cx.update_window(window.into(), |_, w, c| {
+            editor.read(c).input.clone().update(c, |input, c| {
+                input.replace(body.clone(), w, c);
+            });
+        })
+        .expect("paste");
+        cx.run_until_parked();
+        cx.update(|c| assert_eq!(editor.read(c).preview.as_deref(), Some("Note")));
+        keys(cx, window, &[]);
+        let expected = format!("Note{body}");
+        cx.update(|c| {
+            assert_eq!(editor.read(c).preview.as_deref(), Some(expected.as_str()));
+            assert_eq!(
+                editor.read(c).stats(),
+                dashtext_core::TextStats::of(&expected)
+            );
+        });
+        cx.update_window(window.into(), |_, w, c| {
+            w.press("secondary-a", c);
+            w.input("New", c);
+        })
+        .expect("shorten");
+        cx.run_until_parked();
+        cx.update(|c| assert_eq!(editor.read(c).preview.as_deref(), Some("New")));
+        keys(cx, window, &[]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["New"]);
+        cx.update_window(window.into(), |_, w, c| {
+            editor.update(c, |editor, c| editor.restore("Restored".into(), w, c));
+            assert_eq!(editor.read(c).preview.as_deref(), Some("Restored"));
+            assert_eq!(editor.read(c).stats().characters(), 8);
+        })
+        .expect("restore");
+    }
+
+    // Run with --ignored --nocapture. These are GPUI test frames, not GPU timings.
+    #[gpui_kit::test]
+    #[ignore = "manual Markdown editor benchmark"]
+    fn markdown_editor_benchmark(cx: &mut TestAppContext) {
+        use std::time::Instant;
+
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        for repeats in [4, 1024] {
+            let text = "# Notes\n\n- [ ] Follow up with café staff about next week’s menu.\n\n"
+                .repeat(repeats);
+            cx.update_window(window.into(), |_, w, c| {
+                editor.read(c).input.clone().update(c, |input, c| {
+                    input.set_selected_range(0..input.text().len(), c);
+                    input.replace(text.clone(), w, c);
+                });
+            })
+            .expect("seed draft");
+            keys(cx, window, &[]);
+            for preview in [false, true] {
+                if preview {
+                    keys(cx, window, &["secondary-shift-m"]);
+                }
+                assert_eq!(cx.update(|cx| editor.read(cx).split_preview()), preview);
+                let mut typing = Vec::new();
+                for _ in 0..11 {
+                    let start = Instant::now();
+                    cx.update_window(window.into(), |_, w, c| w.input("x", c))
+                        .expect("type");
+                    cx.run_until_parked();
+                    cx.update_window(window.into(), |_, w, c| w.render_frame(c))
+                        .expect("frame");
+                    typing.push(start.elapsed());
+                }
+                typing.sort_unstable();
+                let start = Instant::now();
+                cx.executor().advance_clock(Duration::from_secs(1));
+                cx.run_until_parked();
+                let save = start.elapsed();
+                let start = Instant::now();
+                cx.update_window(window.into(), |_, w, c| {
+                    w.press("pageup", c);
+                    w.render_frame(c);
+                })
+                .expect("scroll");
+                cx.run_until_parked();
+                eprintln!(
+                    "{} bytes preview={preview} type={:?} autosave={save:?} pageup={:?}",
+                    text.len(),
+                    typing[5],
+                    start.elapsed()
+                );
+                assert!(test_support::contents(cx, Scope::Inbox)[0].contains("xxxxxxxxxxx"));
+                if preview {
+                    keys(cx, window, &["secondary-shift-m"]);
+                }
+            }
+        }
     }
 }

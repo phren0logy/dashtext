@@ -137,7 +137,9 @@ Press `Enter` at the end of a Markdown list item to continue it. Numbers advance
 
 In a Markdown table, press `Tab` or `Shift+Tab` to move between cells. Tab in the last cell adds a row.
 
-Use the Format menu while the editor has focus. Click the brackets in a Markdown task to check it off. The live preview is read-only. Search returns to the library.
+Use the Format menu while the editor has focus. Click the brackets in a Markdown task to check it off. Brackets in fenced or indented code examples stay literal. Search returns to the library.
+
+The split preview is read-only. For drafts larger than 32 KiB, the preview and word count refresh after a 400 ms pause or every two seconds during continuous typing. Shorter notes update as you type.
 
 **Focus Mode** (`Ctrl+Shift+F`) hides navigation and centers the text. Choose a width of 60, 72 (default) or 90 columns in Settings, or use the full window. The measure follows your font size and shrinks to fit narrow tiles. Settings also lets you change the typeface and line spacing or select **Reduce motion** to skip the brief fades when switching drafts and workspaces.
 
