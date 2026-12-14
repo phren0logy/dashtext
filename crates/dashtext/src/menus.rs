@@ -84,18 +84,7 @@ pub(crate) fn build(state: MenuState) -> Vec<Menu> {
         application_menu(),
         file_menu(),
         edit_menu(),
-        Menu::new(tr("Format")).items([
-            MenuItem::action(tr("Bold"), commands::MarkdownBold),
-            MenuItem::action(tr("Italic"), commands::MarkdownItalic),
-            MenuItem::action(tr("Inline Code"), commands::MarkdownCode),
-            MenuItem::action(tr("Heading"), commands::MarkdownHeading),
-            MenuItem::action(tr("Toggle Checklist"), commands::ToggleChecklist),
-            MenuItem::action(tr("Find and Replace"), commands::FindReplace),
-            MenuItem::action(tr("Check Writing…"), commands::CheckWriting)
-                .disabled(no_draft || in_trash),
-            MenuItem::action(tr("Draft Outline…"), commands::DraftOutline),
-            MenuItem::action(tr("Focus Mode"), commands::ToggleFocusMode),
-        ]),
+        format_menu(!no_draft && !in_trash),
         Menu::new(tr("Library")).items([
             MenuItem::action(tr("Quick Open…"), commands::QuickOpen),
             MenuItem::action(tr("Pin or Unpin"), commands::TogglePin),
@@ -174,6 +163,30 @@ fn application_menu() -> Menu {
         MenuItem::action(tr("Settings…"), commands::Settings),
         MenuItem::separator(),
         MenuItem::action(tr("Quit"), commands::Quit),
+    ])
+}
+
+fn format_menu(writable: bool) -> Menu {
+    Menu::new(tr("Format")).items([
+        MenuItem::action(tr("Bold"), commands::MarkdownBold),
+        MenuItem::action(tr("Italic"), commands::MarkdownItalic),
+        MenuItem::action(tr("Inline Code"), commands::MarkdownCode),
+        MenuItem::action(tr("Heading"), commands::MarkdownHeading),
+        MenuItem::action(tr("Toggle Checklist"), commands::ToggleChecklist),
+        MenuItem::action(tr("Find and Replace"), commands::FindReplace),
+        MenuItem::action(tr("Check Writing…"), commands::CheckWriting).disabled(!writable),
+        MenuItem::action(
+            tr("Next writing suggestion"),
+            commands::NextWritingSuggestion,
+        )
+        .disabled(!writable),
+        MenuItem::action(
+            tr("Previous writing suggestion"),
+            commands::PreviousWritingSuggestion,
+        )
+        .disabled(!writable),
+        MenuItem::action(tr("Draft Outline…"), commands::DraftOutline),
+        MenuItem::action(tr("Focus Mode"), commands::ToggleFocusMode),
     ])
 }
 

@@ -562,7 +562,8 @@ impl Render for DraftEditor {
         } else {
             gpui_kit::rems(1.5)
         };
-        let editor = Editor::new(&self.input)
+        let editor = self
+            .proof_menu(Editor::new(&self.input), cx)
             .appearance(false)
             .readonly(readonly)
             .h_full()

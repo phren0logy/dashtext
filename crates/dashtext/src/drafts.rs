@@ -1141,6 +1141,15 @@ impl DraftsWindow {
             );
         }
         if self.editor.focus_handle(cx).contains_focused(window, cx) {
+            if self.editor.read(cx).has_suggestions() {
+                return crate::guide::action(
+                    tr("Next suggestion"),
+                    &commands::NextWritingSuggestion,
+                    commands::EDITOR_CONTEXT,
+                    window,
+                    cx,
+                );
+            }
             return crate::guide::action(
                 tr("Focus list"),
                 &commands::FocusList,
@@ -1206,6 +1215,17 @@ impl DraftsWindow {
                             .gap_x_3()
                             .gap_y_1()
                             .children(editor.proof_label().map(|label| {
+                                let label = if editor.has_suggestions()
+                                    && self.editor.focus_handle(cx).contains_focused(window, cx)
+                                    && let Some(key) = crate::guide::binding(
+                                        &commands::CheckWriting,
+                                        commands::EDITOR_CONTEXT,
+                                        window,
+                                    ) {
+                                    format!("{key}  {label}")
+                                } else {
+                                    label
+                                };
                                 let editor = self.editor.clone();
                                 Button::new("review-writing")
                                     .ghost()

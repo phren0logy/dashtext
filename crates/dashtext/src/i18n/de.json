@@ -537,5 +537,9 @@
   "Enter to apply or select · Esc to cancel": "Eingabe zum Anwenden oder Auswählen · Esc zum Abbrechen",
   "I  Ignore once": "I  Einmal ignorieren",
   "D  Add to dictionary": "D  Zum Wörterbuch hinzufügen",
-  "Could not save the dictionary.": "Wörterbuch konnte nicht gespeichert werden."
+  "Could not save the dictionary.": "Wörterbuch konnte nicht gespeichert werden.",
+  "Next writing suggestion": "Nächster Korrekturvorschlag",
+  "Previous writing suggestion": "Vorheriger Korrekturvorschlag",
+  "Ignore once": "Einmal ignorieren",
+  "Add to dictionary": "Zum Wörterbuch hinzufügen"
 }

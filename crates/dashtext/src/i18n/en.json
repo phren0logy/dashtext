@@ -537,5 +537,9 @@
   "Enter to apply or select · Esc to cancel": "Enter to apply or select · Esc to cancel",
   "I  Ignore once": "I  Ignore once",
   "D  Add to dictionary": "D  Add to dictionary",
-  "Could not save the dictionary.": "Could not save the dictionary."
+  "Could not save the dictionary.": "Could not save the dictionary.",
+  "Next writing suggestion": "Next writing suggestion",
+  "Previous writing suggestion": "Previous writing suggestion",
+  "Ignore once": "Ignore once",
+  "Add to dictionary": "Add to dictionary"
 }

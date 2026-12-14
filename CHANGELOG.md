@@ -22,6 +22,7 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 - Defer preview and word-count updates on drafts larger than 32 KiB while typing. Keep the caret and selection in view as the editor changes width.
 - Continue blockquotes and quoted lists, indent list items with Tab, and preserve code examples when toggling tasks. Keep table navigation inside the table when prose follows it.
 - Check American English spelling and grammar offline with Harper. Choose on demand (F7) or automatic checks after a pause. Review underlined suggestions, ignore an occurrence or add a word to the local dictionary.
+- Right-click a writing suggestion for corrections or move between underlines with F8 and Shift+F8. Press F7 to review the selected suggestion.
 - Find writing checks in keyboard help by searching for Harper, spelling or grammar. Shortcut searches also accept reordered modifiers.
 
 ## 0.12.2 — 2026-12-14

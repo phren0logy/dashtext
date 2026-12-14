@@ -315,7 +315,13 @@ impl Guide {
             .filter_map(|(index, row)| {
                 let names = key_names(&row.key);
                 let short = names.replace("Command", "Cmd");
-                let aliases = if row.name == tr("Check Writing…") {
+                let aliases = if [
+                    tr("Check Writing…"),
+                    tr("Next writing suggestion"),
+                    tr("Previous writing suggestion"),
+                ]
+                .contains(&row.name.as_str())
+                {
                     format!(
                         "Harper spelling grammar {}",
                         tr("Spelling and grammar (English)")

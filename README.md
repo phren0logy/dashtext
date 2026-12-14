@@ -148,7 +148,9 @@ Choose **Settings → Spelling and grammar (English)** to control [Harper](https
 
 Always keeps Harper loaded and checks the full draft. On long notes this can take several seconds after you stop typing. Choose On demand to reduce memory and CPU use. Both modes support drafts up to 1 MiB. Quick Capture never runs Harper.
 
-Suggestions are underlined in the editor. In the review, use the arrow keys to choose a suggestion.
+Right-click a wavy underline to apply the suggested correction, ignore it once, or add a spelling word to the dictionary. The usual editing commands remain in the menu.
+
+Press `F8` to select the next suggestion in the draft or `Shift+F8` for the previous one. Navigation wraps at either end and starts a check when needed. Press `F7` to review the selected suggestion. With no selection, F7 opens the full list. Use the arrow keys to move through it.
 
 - `Enter` applies the correction or selects text that needs manual attention. Undo reverses a correction.
 - `I` ignores one occurrence for this check.
@@ -355,6 +357,7 @@ The [AI editing guide](resources/actions.md#edit-with-ai) lists which shortcuts 
 | Heading / checklist | `Ctrl+Alt+H` / `Ctrl+Shift+X` |
 | Find and replace | `Ctrl+Shift+R` |
 | Check Writing | `F7` |
+| Next / previous writing suggestion | `F8` / `Shift+F8` |
 | Focus mode | `Ctrl+Shift+F` |
 | New draft | `Ctrl+N` |
 | Save now or retry a failed save | `Ctrl+S` |

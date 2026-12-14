@@ -1,5 +1,7 @@
 //! Offline English checks. Only the saved editor starts a Harper worker.
 //! The queue holds one waiting snapshot, even when linting trails typing.
+mod navigation;
+
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::rc::Rc;
@@ -64,6 +66,9 @@ pub(super) struct Proof {
     worker: Option<Sender<Job>>,
     result: Option<Rc<Report>>,
     checking: Check,
+    revision: u64,
+    menu_row: Option<usize>,
+    menu_copyable: bool,
     marks: Option<TextDecorationCollection>,
 }
 
@@ -72,7 +77,14 @@ enum Check {
     #[default]
     Idle,
     Background,
-    Review(Range<usize>),
+    Review(Range<usize>, Visit),
+}
+
+#[derive(Clone, Copy)]
+enum Visit {
+    List,
+    Next,
+    Previous,
 }
 
 struct Job {
@@ -219,8 +231,82 @@ impl DraftEditor {
                     .update(c, |input, c| input.create_decorations_collection(marks, c)),
             );
         }
+        self.proof.revision += 1;
+        self.proof.menu_row = None;
         self.proof.result = Some(report);
         c.notify();
+    }
+
+    fn current_report(&self, report: &Rc<Report>, c: &App) -> bool {
+        self.writable() == Some(report.id)
+            && self
+                .proof
+                .result
+                .as_ref()
+                .is_some_and(|active| Rc::ptr_eq(active, report))
+            && self.input.read(c).value() == report.text
+    }
+
+    fn apply_finding(
+        &self,
+        report: &Rc<Report>,
+        row: usize,
+        w: &mut Window,
+        c: &mut Context<Self>,
+    ) {
+        if !self.current_report(report, c) {
+            w.push_notification(
+                Notification::info(tr("Draft changed. Check writing again.")),
+                c,
+            );
+            return;
+        }
+        let f = &report.findings[row];
+        self.input.update(c, |input, c| {
+            input.focus(w, c);
+            input.set_selected_range(f.range.clone(), c);
+            if let Some(s) = &f.replacement {
+                input.replace(s.clone(), w, c);
+            }
+        });
+    }
+
+    fn dismiss_finding(
+        &mut self,
+        report: &mut Rc<Report>,
+        row: usize,
+        learn: bool,
+        w: &mut Window,
+        c: &mut Context<Self>,
+    ) -> Option<()> {
+        if !self.current_report(report, c) {
+            w.close_dialog(c);
+            w.push_notification(
+                Notification::info(tr("Draft changed. Check writing again.")),
+                c,
+            );
+            return None;
+        }
+        let words = if learn {
+            let Ok(words) = self.learn_word(&report.text[report.findings[row].range.clone()], c)
+            else {
+                w.push_notification(Notification::error(tr("Could not save the dictionary.")), c);
+                return None;
+            };
+            Some(words)
+        } else {
+            None
+        };
+        // Release the editor's reference so a long report can be filtered in place.
+        self.proof.result = None;
+        let next = Rc::make_mut(report);
+        if let Some(words) = words {
+            next.exclude_words(&words);
+        } else {
+            next.findings.remove(row);
+        }
+        self.mark_report(Rc::clone(report), c);
+        Some(())
     }
 
     fn writable(&self) -> Option<DraftId> {
@@ -250,30 +336,33 @@ impl DraftEditor {
             cx.background_executor()
                 .timer(Duration::from_millis(900))
                 .await;
-            _ = cx.update(|w, c| this.update(c, |editor, c| editor.start_check(false, w, c)));
+            _ = cx.update(|w, c| {
+                this.update(c, |editor, c| editor.start_check(Check::Background, w, c))
+            });
         }));
     }
 
-    pub(super) fn check_writing(&mut self, w: &mut Window, c: &mut Context<Self>) {
-        // F7 can arrive during a long background pass. Reuse that pass, but
+    fn check_writing(&mut self, visit: Visit, w: &mut Window, c: &mut Context<Self>) {
+        // A review or navigation request can arrive during a long background pass. Reuse that pass, but
         // review only if the selection at the time of the request still matches.
         match self.proof.checking {
-            Check::Review(_) => return,
+            Check::Review(..) => return,
             Check::Background => {
-                self.proof.checking = Check::Review(self.selection(c));
+                self.proof.checking = Check::Review(self.selection(c), visit);
                 c.notify();
                 return;
             }
             Check::Idle => {}
         }
         if self.proof.result.is_some() {
-            self.review_proof(w, c);
+            self.visit(visit, w, c);
         } else {
-            self.start_check(true, w, c);
+            self.start_check(Check::Review(self.selection(c), visit), w, c);
         }
     }
 
-    fn start_check(&mut self, manual: bool, w: &mut Window, c: &mut Context<Self>) {
+    fn start_check(&mut self, request: Check, w: &mut Window, c: &mut Context<Self>) {
+        let manual = matches!(request, Check::Review(..));
         let Some(id) = self.writable() else { return };
         let input = self.input.read(c);
         if input.text().len() > LIMIT {
@@ -306,11 +395,7 @@ impl DraftEditor {
             }
             return;
         }
-        self.proof.checking = if manual {
-            Check::Review(self.selection(c))
-        } else {
-            Check::Background
-        };
+        self.proof.checking = request;
         c.notify();
         self.proof.task = Some(c.spawn_in(w, async move |this, cx| {
             let result = rx.recv().await;
@@ -326,7 +411,7 @@ impl DraftEditor {
                     }
                     let Ok(findings) = result else {
                         editor.proof.worker = None;
-                        if matches!(request, Check::Review(_)) {
+                        if matches!(request, Check::Review(..)) {
                             w.push_notification(
                                 Notification::error(tr("Writing check failed.")),
                                 c,
@@ -339,21 +424,28 @@ impl DraftEditor {
                         report.exclude_words(&words);
                     }
                     editor.mark_report(Rc::new(report), c);
-                    if let Check::Review(selection) = request
+                    if let Check::Review(selection, visit) = request
                         && !w.has_active_dialog(c)
                         && editor.focus_handle(c).is_focused(w)
                         && editor.selection(c) == selection
                     {
-                        editor.review_proof(w, c);
+                        editor.visit(visit, w, c);
                     }
                 })
             });
         }));
     }
 
+    pub(in crate::drafts) fn has_suggestions(&self) -> bool {
+        self.proof
+            .result
+            .as_ref()
+            .is_some_and(|r| !r.findings.is_empty())
+    }
+
     pub(in crate::drafts) fn proof_label(&self) -> Option<String> {
         self.writable()?;
-        if matches!(self.proof.checking, Check::Review(_)) {
+        if matches!(self.proof.checking, Check::Review(..)) {
             return Some(tr("Checking writing…").into());
         }
         let n = self.proof.result.as_ref()?.findings.len();
@@ -470,45 +562,7 @@ impl Review {
                 return;
             }
             let Ok(Some(())) = review.owner.update(c, |editor, c| {
-                if editor.writable() != Some(report.id)
-                    || !editor
-                        .proof
-                        .result
-                        .as_ref()
-                        .is_some_and(|active| Rc::ptr_eq(active, report))
-                    || editor.input.read(c).value() != report.text
-                {
-                    w.close_dialog(c);
-                    w.push_notification(
-                        Notification::info(tr("Draft changed. Check writing again.")),
-                        c,
-                    );
-                    return None;
-                }
-                let words = if learn {
-                    let Ok(words) =
-                        editor.learn_word(&report.text[report.findings[row].range.clone()], c)
-                    else {
-                        w.push_notification(
-                            Notification::error(tr("Could not save the dictionary.")),
-                            c,
-                        );
-                        return None;
-                    };
-                    Some(words)
-                } else {
-                    None
-                };
-                // Release the editor's reference so a long report can be filtered in place.
-                editor.proof.result = None;
-                let next = Rc::make_mut(report);
-                if let Some(words) = words {
-                    next.exclude_words(&words);
-                } else {
-                    next.findings.remove(row);
-                }
-                editor.mark_report(Rc::clone(report), c);
-                Some(())
+                editor.dismiss_finding(report, row, learn, w, c)
             }) else {
                 return;
             };
@@ -538,12 +592,7 @@ impl ListDelegate for Review {
         c: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
         let f = self.report.findings.get(*self.rows.get(ix.row)?)?;
-        let original = self.report.text.get(f.range.clone())?;
-        let change = match f.replacement.as_deref() {
-            Some("") => tr("Remove “%1”").replace("%1", original),
-            Some(s) => format!("{original} → {s}"),
-            None => tr("Select “%1”").replace("%1", original),
-        };
+        let change = self.report.change(f);
         Some(
             ListItem::new(("proof", f.range.start)).py_2().child(
                 v_flex()
@@ -578,23 +627,7 @@ impl ListDelegate for Review {
         w.close_dialog(c);
         w.defer(c, move |w, c| {
             _ = owner.update(c, |editor, c| {
-                if editor.writable() != Some(report.id)
-                    || editor.input.read(c).value() != report.text
-                {
-                    w.push_notification(
-                        Notification::info(tr("Draft changed. Check writing again.")),
-                        c,
-                    );
-                    return;
-                }
-                let f = &report.findings[row];
-                editor.input.update(c, |input, c| {
-                    input.focus(w, c);
-                    input.set_selected_range(f.range.clone(), c);
-                    if let Some(s) = &f.replacement {
-                        input.replace(s.clone(), w, c);
-                    }
-                });
+                editor.apply_finding(&report, row, w, c);
             });
         });
     }
