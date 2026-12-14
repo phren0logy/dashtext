@@ -26,7 +26,14 @@ tools/test-omarchy-package "$release"/*.pkg.tar.zst
 OMARCHY_PKGS_DIR=../omarchy-pkgs tools/test-omarchy-package "$release"/*.pkg.tar.zst
 ```
 
-For an upstream candidate, copy `$release/aur/dashtext-omarchy/PKGBUILD` to `pkgbuilds/dashtext-omarchy/PKGBUILD` in a separate omarchy-pkgs checkout and place `resources/arch/package.json` alongside it as `.omarchy/package.json`. The checkout-only recipe uses `$startdir` and fails upstream hygiene checks. Verify the source checksum against the published stable release. The [release watch](https://github.com/omacom/omarchy-pkgs/blob/master/docs/upstream-sources.md) skips drafts and prereleases.
+The published recipes are packed separately. With the release path set above, verify and extract them into a fresh folder before using the upstream tooling.
+
+```sh
+recipes=$(mktemp -d)
+( cd "$release" && grep -F "  ./${release##*/}-aur.tar.gz" SHA256SUMS | sha256sum -c - && tar -xzf "${release##*/}-aur.tar.gz" -C "$recipes" )
+```
+
+For an upstream candidate, copy `$recipes/dashtext-omarchy/PKGBUILD` to `pkgbuilds/dashtext-omarchy/PKGBUILD` in a separate omarchy-pkgs checkout and place `resources/arch/package.json` alongside it as `.omarchy/package.json`. The checkout-only recipe uses `$startdir` and fails upstream hygiene checks. Verify the source checksum against the published stable release. The [release watch](https://github.com/omacom/omarchy-pkgs/blob/master/docs/upstream-sources.md) skips drafts and prereleases.
 
 From that checkout run `bin/release-owners dashtext-omarchy`, `python helpers/upstream-watch.py check pkgbuilds/dashtext-omarchy` and `bin/build --package dashtext-omarchy`. A dry run only plans the build. Official distribution requires upstream review, CI, merge and publication to edge, followed by promotion to rc and stable.
 
