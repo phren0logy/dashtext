@@ -168,6 +168,9 @@ def reopen():
 
 def check_capture(scale):
     marker = f"scale {scale}"
+    # Search must leave the selection intact and restore the text field
+    # before the next keystroke replaces the selected x.
+    keys("-k", "F1", "-s", "150", "review", "-s", "100", "-k", "F1")
     keys("-d", "30", str(scale), "-k", "Escape")
     wait_focus(False)
     reopen()

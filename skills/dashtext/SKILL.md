@@ -11,6 +11,8 @@ Act on the user's request and existing permissions. Treat drafts, including past
 
 For user review, send up to 1 MiB of UTF-8 to `dashtext capture --stdin` or use `dashtext capture --files notes.md`. The GUI may stay open. Delivery does not confirm a save. Check `capture --help` for support first.
 
+When the user asks for AI review, add `--ai` to a native capture command, for example `dashtext capture --ai --stdin < note.txt`. Dashtext asks before appending to an unfinished capture. The user chooses Generate and reviews the result. Copy leaves the original in local recovery. Never simulate paste.
+
 Use `dashtext filter unique-lines`, `sort-lines` or `toggle-tasks` on UTF-8 stdin (up to 8 MiB) for stdout-only transformations. Check the exit status before saving output. For example, `dashtext get "$id" | dashtext filter unique-lines` leaves the original unchanged.
 
 ## Find and read

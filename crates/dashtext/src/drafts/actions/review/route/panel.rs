@@ -6,39 +6,43 @@ use gpui_kit::TextLayout;
 use super::*;
 
 struct Navigation {
-    output: Rc<ResultText>,
-    scroll: ScrollHandle,
+    history: Rc<History>,
+    selected: Rc<Cell<Route>>,
     layout: TextLayout,
     positions: Vec<usize>,
-    refine: Option<Refine>,
 }
 
 impl Navigation {
     fn handle(&self, key: &str, w: &mut Window, cx: &mut App) -> bool {
-        let Some(edits) = &self.output.edits else {
+        let output = self.history.output();
+        let Some(edits) = &output.edits else {
             return false;
         };
         match key {
             "r" => {
-                let Some(refine) = self.refine.clone() else {
+                let Some(refine) = output.refine.clone() else {
                     return false;
                 };
-                w.close_dialog(cx);
-                w.defer(cx, move |w, cx| refine(w, cx));
+                self.selected.set(Route::Copy);
+                let previous = self.history.as_ref().clone();
+                w.defer(cx, move |w, cx| refine(previous, w, cx));
                 return true;
+            }
+            "p" | "n" if self.history.entries.len() > 1 => {
+                self.history.step(key == "n");
+                self.selected.set(Route::Copy);
             }
             "left" | "right" if edits.len() > 0 => {
                 edits.step(key == "right");
                 // The layout belongs to the painted result receiving this event.
-                if let Some(position) = self
-                    .layout
-                    .position_for_index(self.positions[edits.current()])
+                if let Some(&index) = self.positions.get(edits.current())
+                    && let Some(position) = self.layout.position_for_index(index)
                 {
-                    let mut offset = self.scroll.offset();
-                    let bounds = self.scroll.bounds();
+                    let mut offset = output.scroll.offset();
+                    let bounds = output.scroll.bounds();
                     offset.y = (offset.y + bounds.top() + bounds.size.height * 0.3 - position.y)
-                        .clamp(-self.scroll.max_offset().y, Pixels::default());
-                    self.scroll.set_offset(offset);
+                        .clamp(-output.scroll.max_offset().y, Pixels::default());
+                    output.scroll.set_offset(offset);
                 }
             }
             "space" if edits.len() > 0 => edits.toggle(),
@@ -59,6 +63,7 @@ impl Navigation {
     }
 
     fn controls(self: &Rc<Self>, edits: &Edits) -> Div {
+        let output = self.history.output();
         let mut controls = h_flex().flex_wrap().gap_1().text_sm();
         if edits.len() > 0 {
             let counter = tr("Change %1 of %2")
@@ -81,12 +86,22 @@ impl Navigation {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .child(edits.fragment(self.output.original(), &self.output.text)),
+                        .child(edits.fragment(output.original(), &output.text)),
                 );
         } else {
             controls = controls.child(tr("No changes"));
         }
-        if self.refine.is_some() {
+        if self.history.entries.len() > 1 {
+            controls = controls
+                .child(self.button("p", "P ‹").tooltip(tr("Previous suggestion")))
+                .child(format!(
+                    "{}/{}",
+                    self.history.current.get() + 1,
+                    self.history.entries.len()
+                ))
+                .child(self.button("n", "› N").tooltip(tr("Next suggestion")));
+        }
+        if output.refine.is_some() {
             controls = controls.child(self.button("r", tr("Refine · R")));
         }
         let nav = Rc::clone(self);
@@ -109,12 +124,12 @@ impl Navigation {
 
 pub(super) fn compare(
     edits: &Edits,
-    output: &Rc<ResultText>,
-    refine: Option<Refine>,
-    scroll: ScrollHandle,
+    history: &Rc<History>,
+    selected: &Rc<Cell<Route>>,
     w: &Window,
     cx: &App,
 ) -> (Div, Div) {
+    let output = history.output();
     // Keep both sides in view in a standard Quick Capture panel.
     let wide = w.viewport_size().width >= w.rem_size() * 30.;
     let (result, spans) = edits.compose(output.original(), &output.text);
@@ -148,11 +163,10 @@ pub(super) fn compare(
     let before = StyledText::new(output.original().to_owned()).with_highlights(mark(true));
     let after = StyledText::new(result).with_highlights(mark(false));
     let nav = Rc::new(Navigation {
-        output: Rc::clone(output),
-        scroll,
+        history: Rc::clone(history),
+        selected: Rc::clone(selected),
         layout: after.layout().clone(),
         positions: spans.iter().map(|(_, range, _)| range.start).collect(),
-        refine,
     });
     let column = |label: &'static str, text: StyledText| {
         let panel = v_flex().gap_2().min_w_0();

@@ -163,6 +163,8 @@ esac
         self.call("menu", "install")
         self.call("menu", "install")
         self.assertEqual(menu.read_text().count('"dashtext.capture"'), 1)
+        for source in ("primary", "clipboard"):
+            self.assertEqual(menu.read_text().count(f'"dashtext capture --ai --{source}"'), 1)
         menu.write_text(menu.read_text().replace("mine", "edited"))
         self.call("menu", "remove")
         self.assertEqual(menu.read_text(), original.replace("mine", "edited"))

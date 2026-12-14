@@ -22,6 +22,7 @@ use gpui_kit::component::v_flex;
 use provider::Provider;
 pub(crate) use save::SAVE_AS_KEY;
 
+use super::review::route::History;
 use super::*;
 use crate::capture::assist::CaptureSource;
 use crate::drafts::tools;
@@ -67,6 +68,7 @@ struct Form {
     provider: Provider,
     writing: writing::Writing,
     source: Rc<Source>,
+    history: History,
     waiting_focus: gpui_kit::FocusHandle,
     pending: RefCell<Option<async_channel::Sender<()>>>,
 }
@@ -93,13 +95,34 @@ pub(super) fn open_script(
 }
 
 fn show(script: Option<Script>, source: Source, w: &mut Window, c: &mut App) {
-    let setting = Library::global(c).read(c).setting(SETTING);
-    let provider = Provider::new(setting.as_deref(), w, c);
     let instruction = script
         .as_ref()
         .and_then(|s| s.action.as_ref())
         .and_then(automation::Action::instruction)
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .to_owned();
+    start(
+        script,
+        Rc::new(source),
+        &instruction,
+        History::default(),
+        w,
+        c,
+    );
+}
+
+// Only restore the instruction. Previous replies and one-use writing
+// preferences never become implicit inputs to the next request.
+fn start(
+    script: Option<Script>,
+    source: Rc<Source>,
+    instruction: &str,
+    history: History,
+    w: &mut Window,
+    c: &mut App,
+) -> Rc<Form> {
+    let setting = Library::global(c).read(c).setting(SETTING);
+    let provider = Provider::new(setting.as_deref(), w, c);
     let prompt = c.new(|cx| {
         TextareaState::new(w, cx)
             .soft_wrap(true)
@@ -112,21 +135,18 @@ fn show(script: Option<Script>, source: Source, w: &mut Window, c: &mut App) {
         prompt,
         provider,
         writing: writing::Writing::load(c),
-        source: Rc::new(source),
+        source,
+        history,
         script: RefCell::new(script),
         waiting_focus: c.focus_handle(),
         pending: RefCell::new(None),
     });
     form.detect_clis(w, c);
-    present(form, w, c);
-}
 
-// Refine keeps the original selection and instruction, including unsaved changes.
-// Reopening the form never submits the previous result to a provider.
-fn present(form: Rc<Form>, w: &mut Window, c: &mut App) {
     let focus = form.prompt.focus_handle(c);
+    let dialog_form = Rc::clone(&form);
     w.open_dialog(c, move |dialog, w, c| {
-        let form = Rc::clone(&form);
+        let form = Rc::clone(&dialog_form);
         let waiting = form.pending.borrow().is_some();
         let mut title = tr("Edit with AI…").to_owned();
         if let Some(script) = form.script.borrow().as_ref() {
@@ -176,6 +196,7 @@ fn present(form: Rc<Form>, w: &mut Window, c: &mut App) {
             })
     });
     focus.focus(w, c);
+    form
 }
 
 impl Form {
@@ -278,18 +299,7 @@ impl Form {
                     return;
                 }
                 if let Ok(text) = result {
-                    w.close_dialog(c);
-                    w.defer(c, move |w, c| {
-                        let original = Rc::clone(&form);
-                        review::route::show_ai(
-                            form.script.borrow().as_ref(),
-                            Rc::clone(&form.source),
-                            (form.range(), text),
-                            Rc::new(move |w, c| present(Rc::clone(&original), w, c)),
-                            w,
-                            c,
-                        );
-                    });
+                    form.review(text, w, c);
                 } else {
                     w.refresh();
                     let message = form.provider.failure();
@@ -301,8 +311,158 @@ impl Form {
         .detach();
         Ok(())
     }
+
+    fn review(&self, text: String, w: &mut Window, c: &mut App) {
+        // Keep the previous review under the refinement dialog until success.
+        // Esc, including during a pending request, simply uncovers it.
+        w.close_dialog(c);
+        if !self.history.is_empty() {
+            w.close_dialog(c);
+        }
+        let source = Rc::clone(&self.source);
+        let script = self.script.borrow().clone();
+        let instruction = self.prompt.read(c).value();
+        let range = self.range();
+        let history = self.history.clone();
+        w.defer(c, move |w, c| {
+            let refine_script = script.clone();
+            history.show_ai(
+                script.as_ref(),
+                Rc::clone(&source),
+                (range, text),
+                Rc::new(move |previous, w, c| {
+                    start(
+                        refine_script.clone(),
+                        Rc::clone(&source),
+                        &instruction,
+                        previous,
+                        w,
+                        c,
+                    );
+                }),
+                w,
+                c,
+            );
+        });
+    }
 }
 
 fn flatpak() -> bool {
     std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists()
+}
+
+#[cfg(test)]
+mod tests {
+    use dashtext_core::Scope;
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
+
+    use super::*;
+    use crate::test_support;
+
+    #[gpui_kit::test]
+    fn capture_can_return_to_an_earlier_partial_edit(cx: &mut TestAppContext) {
+        use crate::capture::CaptureWindow;
+
+        let _dir = test_support::init(cx, &[]);
+        let original = "red and big";
+        cx.update(|c| {
+            Library::global(c)
+                .read(c)
+                .stash_capture(original, "", false)
+                .expect("stash");
+        });
+        let (window, view) = test_support::open(cx, |w, c| c.new(|c| CaptureWindow::new(w, c)));
+        cx.update_window(window.into(), |_, w, c| {
+            let source = view.update(c, |this, c| {
+                Rc::new(Source::Capture(CaptureSource::new(this, c)))
+            });
+            History::default().show_ai(
+                None,
+                Rc::clone(&source),
+                (0..original.len(), "blue and small".into()),
+                Rc::new(move |previous, w, c| {
+                    let form = start(None, Rc::clone(&source), "Try again", previous, w, c);
+                    form.review("another option".into(), w, c);
+                }),
+                w,
+                c,
+            );
+        })
+        .expect("open");
+        cx.run_until_parked();
+        // N wraps from the newest suggestion to the oldest, retaining the rejection.
+        for key in ["space", "r", "n", "1", "enter"] {
+            cx.update_window(window.into(), |_, w, c| w.press(key, c))
+                .expect("key");
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            cx.run_until_parked();
+        }
+        assert_eq!(
+            cx.update(|c| Library::global(c).read(c).capture_buffer().expect("buffer")),
+            "red and small"
+        );
+        assert!(test_support::contents(cx, Scope::Inbox).is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn refine_restores_each_suggestion_and_keeps_typing_in_the_prompt(cx: &mut TestAppContext) {
+        let original = "red and big";
+        let dir = test_support::init(cx, &[original]);
+        let (window, view) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        cx.update_window(window.into(), |_, w, c| {
+            let source = view.update(c, |this, c| {
+                Source::Draft(
+                    c.weak_entity(),
+                    Box::new(snapshot(this, w, c).expect("snapshot")),
+                )
+            });
+            let source = Rc::new(source);
+            // Stand in for a second successful provider call without sending any text.
+            History::default().show_ai(
+                None,
+                Rc::clone(&source),
+                (0..original.len(), "blue and small".into()),
+                Rc::new(move |previous, w, c| {
+                    let form = start(None, Rc::clone(&source), "Shorten", previous, w, c);
+                    form.review("gold and tiny".into(), w, c);
+                }),
+                w,
+                c,
+            );
+        })
+        .expect("open");
+        cx.run_until_parked();
+        let press = |cx: &mut TestAppContext, keys: &[&str]| {
+            for key in keys {
+                cx.update_window(window.into(), |_, w, c| w.press(key, c))
+                    .expect("key");
+                cx.executor()
+                    .advance_clock(std::time::Duration::from_secs(1));
+                cx.run_until_parked();
+            }
+        };
+        // Reject blue in the first suggestion, tiny in the second.
+        press(cx, &["space", "1", "r", "right", "space", "p", "n"]);
+        // Typing in the nested refinement must never switch the review.
+        press(cx, &["r", "secondary-a", "n", "p", "secondary-shift-s"]);
+        cx.update_window(window.into(), |_, w, c| w.input("My edit", c))
+            .expect("name");
+        press(cx, &["enter", "escape", "1", "p", "n", "enter"]);
+        let files = discover(&dir.path().join("actions"), |_| {}).expect("actions");
+        assert_eq!(
+            files[0].action.as_ref().expect("saved").instruction(),
+            Some("np")
+        );
+        assert_eq!(
+            cx.update(|c| c.read_from_clipboard().and_then(|i| i.text()))
+                .as_deref(),
+            Some("gold and big")
+        );
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [original]);
+        cx.update_window(window.into(), |_, w, c| assert!(!w.has_active_dialog(c)))
+            .expect("closed");
+    }
 }

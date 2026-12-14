@@ -646,6 +646,50 @@ PYTHON
         wait_capture_focus no
         expect "SELECT value FROM settings WHERE key='capture.buffer'" $'Unfinished private text\n\n  Monday β  '
         expect 'SELECT count(*) FROM drafts' "$before"
+        # The external editing shortcut must select only the new input and
+        # return focus on Copy, even with an existing unfinished capture.
+        cat >"$sandbox/codex" <<'PYTHON'
+#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+data = json.loads(sys.stdin.read().splitlines()[-1])
+if data == {"instruction": "Return the source unchanged.", "source": "OK"}:
+    Path(__file__).with_suffix(".checked").touch()
+    print("OK")
+else:
+    assert data["source"] == "  Tuesday β  ", data
+    assert "Shorten." in data["instruction"]
+    calls = Path(__file__).with_suffix(".reviews")
+    first = not calls.exists()
+    assert ("Keep dates." in data["instruction"]) == first
+    with calls.open("a") as log:
+        print("ok", file=log)
+    print("Tue β" if first else "Tues β", end="")
+PYTHON
+        printf '  Tuesday β  ' | wl-copy --primary
+        timeout 8 "$bin" capture --ai --primary
+        wait_capture_focus yes
+        press -k Return
+        press -d 15 'Shorten.'
+        press -k F7
+        [[ -e $sandbox/codex.checked && ! -e $sandbox/codex.reviews ]]
+        press -k Escape
+        press -k F8
+        press -M ctrl -k a -m ctrl -d 15 'Keep dates.' -k Tab -d 15 'Work' -k Return
+        press -k F9 -k F9
+        press -M shift -k F8 -m shift
+        [[ ! -e $sandbox/codex.reviews ]]
+        press -k Return
+        press -k r
+        press -k Return
+        [[ $(wc -l <"$sandbox/codex.reviews") == 2 ]]
+        press -k p
+        press -k Return
+        wait_capture_focus no
+        [[ $(timeout 3 wl-paste --no-newline) == 'Tue β' ]]
+        expect "SELECT value FROM settings WHERE key='capture.buffer'" $'Unfinished private text\n\n  Monday β  \n\n  Tuesday β  '
+        expect 'SELECT count(*) FROM drafts' "$before"
+        echo 'External selection, CLI test, named profile, alternatives and copy passed.'
         press -M ctrl -k q -m ctrl
         wait "$app"
         unset app

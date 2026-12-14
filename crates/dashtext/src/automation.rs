@@ -257,6 +257,11 @@ fn append(path: &Path, text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn persist_clipboard(text: &str) -> anyhow::Result<()> {
+    invoke(&mut Command::new("wl-copy"), text, false).map(drop)
+}
+
 // Drain output while sending input so a filter can stream more than a pipe buffer.
 fn invoke(command: &mut Command, input: &str, capture: bool) -> anyhow::Result<String> {
     let mut child = command

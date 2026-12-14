@@ -134,7 +134,13 @@ impl CaptureWindow {
         self.append_text(text, false, window, cx);
     }
 
-    fn append_text(&self, text: &str, select: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn append_text(
+        &self,
+        text: &str,
+        select: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.input.update(cx, |input, cx| {
             let value = input.value();
             let end = value.len();

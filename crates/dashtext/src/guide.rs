@@ -6,6 +6,7 @@ use gpui_kit::AsKeystroke as _;
 use gpui_kit::Context;
 use gpui_kit::Div;
 use gpui_kit::Focusable as _;
+use gpui_kit::InteractiveElement as _;
 use gpui_kit::IntoElement;
 use gpui_kit::KeyContext;
 use gpui_kit::MenuItem;
@@ -17,6 +18,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::h_flex;
+use gpui_kit::component::input;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::list::List;
 use gpui_kit::component::list::ListDelegate;
@@ -95,10 +97,33 @@ fn add_context_keys(result: &mut Vec<Row>, cx: &App) {
     for (name, key) in [
         (tr("Save as Action…"), crate::drafts::SAVE_AS_KEY),
         (tr("Update Action…"), "F2"),
+        (tr("Next provider"), "F6"),
+        (tr("Test and list models"), "F7"),
+        (tr("Test CLI"), "F7"),
+        (tr("Writing preferences…"), "F8"),
+        (tr("Include once"), "Shift+F8"),
+        (tr("Next profile"), "F9"),
         (tr("Generate"), "Enter"),
+        (tr("Cancel"), "Esc"),
     ] {
         result.push(Row {
             group: tr("Edit with AI…"),
+            name: name.to_owned(),
+            key: key.to_owned(),
+        });
+    }
+    for (name, key) in [
+        (tr("Previous change"), "←"),
+        (tr("Next change"), "→"),
+        (tr("Reject or accept change"), "Space"),
+        (tr("Refine instruction"), "R"),
+        (tr("Previous suggestion"), "P"),
+        (tr("Next suggestion"), "N"),
+        (tr("Apply"), "Enter"),
+        (tr("Cancel"), "Esc"),
+    ] {
+        result.push(Row {
+            group: tr("Review AI edit"),
             name: name.to_owned(),
             key: key.to_owned(),
         });
@@ -112,8 +137,7 @@ fn add_context_keys(result: &mut Vec<Row>, cx: &App) {
     }
 }
 
-fn rows(w: &Window, cx: &App) -> Vec<Row> {
-    use commands::CAPTURE_CONTEXT as capture;
+fn menu_rows(w: &Window) -> Vec<Row> {
     use commands::DRAFTS_CONTEXT as drafts;
     use commands::EDITOR_CONTEXT as editor;
     let mut result = Vec::new();
@@ -140,6 +164,13 @@ fn rows(w: &Window, cx: &App) -> Vec<Row> {
             }
         }
     }
+    result
+}
+
+fn rows(w: &Window, cx: &App) -> Vec<Row> {
+    use commands::CAPTURE_CONTEXT as capture;
+    use commands::EDITOR_CONTEXT as editor;
+    let mut result = menu_rows(w);
     let mut add = |group, context, label: &'static str, command: &dyn Action| {
         if let Some(key) = binding(command, context, w) {
             result.push(Row {
@@ -168,6 +199,20 @@ fn rows(w: &Window, cx: &App) -> Vec<Row> {
         ),
     ] {
         add(tr("Quick Capture"), capture, label, command);
+    }
+    for (label, command) in [
+        (tr("Choose tag"), &input::MoveUp as &dyn Action),
+        (tr("Choose tag"), &input::MoveDown),
+        (tr("Add tag"), &input::IndentInline),
+        (
+            tr("Add tag"),
+            &input::Enter {
+                secondary: false,
+                shift: false,
+            },
+        ),
+    ] {
+        add(tr("Quick Capture"), "Input", label, command);
     }
     add(
         tr("Scratchpad"),
@@ -202,6 +247,23 @@ fn rows(w: &Window, cx: &App) -> Vec<Row> {
     result
 }
 
+// Keep the native keycaps visible, but let people type and hear their names.
+fn key_names(key: &str) -> String {
+    if key.is_ascii() {
+        return key.to_owned();
+    }
+    key.replace('⌃', "Ctrl+")
+        .replace('⌥', "Option+")
+        .replace('⇧', "Shift+")
+        .replace('⌘', "Command+")
+        .replace('⏎', "Enter")
+        .replace('⎋', "Escape")
+        .replace('←', "Left")
+        .replace('→', "Right")
+        .replace('↑', "Up")
+        .replace('↓', "Down")
+}
+
 struct Guide {
     rows: Vec<Row>,
     visible: Vec<usize>,
@@ -215,7 +277,10 @@ impl Guide {
             .iter()
             .enumerate()
             .filter_map(|(index, row)| {
-                let text = format!("{} {} {}", row.group, row.name, row.key).to_lowercase();
+                let names = key_names(&row.key);
+                let short = names.replace("Command", "Cmd");
+                let text = format!("{} {} {} {names} {short}", row.group, row.name, row.key)
+                    .to_lowercase();
                 query
                     .split_whitespace()
                     .all(|word| text.contains(word))
@@ -244,9 +309,13 @@ pub fn open(_: &commands::KeyboardShortcuts, window: &mut Window, cx: &mut App) 
                     .child(cap("Esc".to_owned(), cx)),
             )
             .child(
-                List::new(&list)
-                    .search_placeholder(tr("Search commands or keys…"))
-                    .h(height),
+                div()
+                    .on_action(|_: &commands::KeyboardShortcuts, w, c| w.close_dialog(c))
+                    .child(
+                        List::new(&list)
+                            .search_placeholder(tr("Search commands or keys…"))
+                            .h(height),
+                    ),
             )
     });
     focus.focus(window, cx);
@@ -283,7 +352,12 @@ impl ListDelegate for Guide {
         let row = self.rows.get(*self.visible.get(ix.row)?)?;
         Some(
             ListItem::new(format!("{}-{}-{}", row.group, row.name, row.key))
-                .accessibility_label(format!("{} · {} · {}", row.group, row.name, row.key))
+                .accessibility_label(format!(
+                    "{} · {} · {}",
+                    row.group,
+                    row.name,
+                    key_names(&row.key)
+                ))
                 .py_1()
                 .child(
                     h_flex()
@@ -319,7 +393,74 @@ impl ListDelegate for Guide {
 
 #[cfg(test)]
 mod tests {
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
+
     use super::*;
+    use crate::capture::CaptureWindow;
+    use crate::test_support;
+
+    #[gpui_kit::test]
+    fn guide_returns_to_capture_tags(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, capture) = test_support::open(cx, |w, c| c.new(|c| CaptureWindow::new(w, c)));
+        cx.update_window(window.into(), |_, w, c| w.press("secondary-shift-t", c))
+            .expect("focus tags");
+        cx.run_until_parked();
+        let tags = cx
+            .update_window(window.into(), |_, w, c| {
+                let focus = w.focused(c).expect("tags");
+                assert_ne!(focus, capture.focus_handle(c));
+                let rows = rows(w, c);
+                for (group, name, key) in [
+                    (tr("Quick Capture"), tr("Add tag"), "Tab"),
+                    (tr("Edit with AI…"), tr("Include once"), "Shift+F8"),
+                    (tr("Review AI edit"), tr("Refine instruction"), "R"),
+                ] {
+                    assert!(
+                        rows.iter()
+                            .any(|r| r.group == group && r.name == name && r.key == key),
+                        "{group} {name} {key}"
+                    );
+                }
+                focus
+            })
+            .expect("guide rows");
+        for dismiss in ["f1", "escape"] {
+            cx.update_window(window.into(), |_, w, c| w.press("f1", c))
+                .expect("open guide");
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, w, c| {
+                assert!(w.has_active_dialog(c));
+                w.input("review", c);
+                w.press(dismiss, c);
+            })
+            .expect("dismiss guide");
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, w, c| {
+                assert!(!w.has_active_dialog(c));
+                assert!(tags.is_focused(w));
+            })
+            .expect("restored focus");
+        }
+    }
+
+    #[test]
+    fn native_keys_are_searchable_by_name_and_symbol() {
+        let mut guide = Guide {
+            rows: vec![Row {
+                group: "Quick Capture",
+                name: "Save".into(),
+                key: "⌘⏎".into(),
+            }],
+            visible: Vec::new(),
+        };
+        for query in ["cmd+enter", "command+enter", "⌘⏎"] {
+            guide.filter(query);
+            assert_eq!(guide.visible, [0]);
+        }
+        assert_eq!(key_names("⌥⇧⌘→"), "Option+Shift+Command+Right");
+    }
 
     #[test]
     fn words_match_across_context_key_and_command() {

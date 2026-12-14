@@ -22,7 +22,13 @@ pub enum Request {
     Inbox,
     /// Show the quick capture window.
     Capture,
-    Review(String),
+    Review {
+        text: String,
+        ai: bool,
+    },
+    Clipboard {
+        ai: bool,
+    },
     Scratchpad,
     /// The library changed on disk; refresh what is shown.
     Reload,
@@ -35,7 +41,12 @@ impl fmt::Display for Request {
             Self::Open => "open",
             Self::Inbox => "inbox",
             Self::Capture => "capture",
-            Self::Review(text) => return write!(f, "review {}", text.len()),
+            Self::Review { text, ai } => {
+                let name = if *ai { "assist" } else { "review" };
+                return write!(f, "{name} {}", text.len());
+            }
+            Self::Clipboard { ai: true } => "assist-clipboard",
+            Self::Clipboard { ai: false } => "review-clipboard",
             Self::Scratchpad => "scratchpad",
             Self::Reload => "reload",
         })
@@ -50,6 +61,8 @@ impl FromStr for Request {
             "open" => Ok(Self::Open),
             "inbox" => Ok(Self::Inbox),
             "capture" => Ok(Self::Capture),
+            "assist-clipboard" => Ok(Self::Clipboard { ai: true }),
+            "review-clipboard" => Ok(Self::Clipboard { ai: false }),
             "scratchpad" => Ok(Self::Scratchpad),
             "reload" => Ok(Self::Reload),
             line if line.starts_with("draft ") => line
@@ -65,27 +78,30 @@ impl FromStr for Request {
 const MAX_REVIEW: usize = 1024 * 1024;
 
 impl Request {
-    pub fn read_review(input: impl std::io::Read) -> anyhow::Result<Self> {
+    pub fn read_review(input: impl std::io::Read, ai: bool) -> anyhow::Result<Self> {
         use std::io::Read as _;
         let mut bytes = Vec::new();
         input.take(MAX_REVIEW as u64 + 1).read_to_end(&mut bytes)?;
-        Self::review(bytes)
+        Self::review(bytes, ai)
     }
 
-    fn review(bytes: Vec<u8>) -> anyhow::Result<Self> {
+    fn review(bytes: Vec<u8>, ai: bool) -> anyhow::Result<Self> {
         anyhow::ensure!(bytes.len() <= MAX_REVIEW, "capture exceeds 1 MiB");
         let text = String::from_utf8(bytes)?;
         anyhow::ensure!(
             !text.contains('\0') && !text.trim().is_empty(),
             "provide nonempty UTF-8 text without NUL bytes"
         );
-        Ok(Self::Review(text))
+        Ok(Self::Review { text, ai })
     }
 }
 
 /// Bound allocation before reading a body. Existing commands have no body.
 fn body_size(header: &str) -> anyhow::Result<usize> {
-    let Some(size) = header.strip_prefix("review ") else {
+    let Some(size) = header
+        .strip_prefix("review ")
+        .or_else(|| header.strip_prefix("assist "))
+    else {
         return Ok(0);
     };
     let len = size.parse()?;
@@ -97,7 +113,7 @@ fn decode(header: &str, bytes: Vec<u8>) -> anyhow::Result<Request> {
     if bytes.is_empty() {
         header.parse().map_err(anyhow::Error::msg)
     } else {
-        Request::review(bytes)
+        Request::review(bytes, header.starts_with("assist "))
     }
 }
 
@@ -211,7 +227,7 @@ mod platform {
         stream.set_read_timeout(Some(TIMEOUT))?;
         stream.set_write_timeout(Some(TIMEOUT))?;
         writeln!(stream, "{request}")?;
-        if let Request::Review(text) = request {
+        if let Request::Review { text, .. } = request {
             stream.write_all(text.as_bytes())?;
         }
 
@@ -425,10 +441,12 @@ mod tests {
         let _guard = listener.serve(sender).expect("serve");
         let mut text = "  café\r\ninbox\n".to_owned();
         text.push_str(&" ".repeat(MAX_REVIEW - text.len()));
-        let request = Request::read_review(text.as_bytes()).expect("maximum review");
-        assert_eq!(request.to_string(), format!("review {MAX_REVIEW}"));
-        assert!(matches!(claim(&paths, &request), Ok(Claim::Forwarded)));
-        assert_eq!(requests.recv_blocking(), Ok(Request::Review(text)));
+        for (ai, header) in [(false, "review"), (true, "assist")] {
+            let request = Request::read_review(text.as_bytes(), ai).expect("maximum review");
+            assert_eq!(request.to_string(), format!("{header} {MAX_REVIEW}"));
+            assert!(matches!(claim(&paths, &request), Ok(Claim::Forwarded)));
+            assert_eq!(requests.recv_blocking(), Ok(request));
+        }
     }
 
     #[test]
@@ -440,9 +458,15 @@ mod tests {
             b"\xff",
             &vec![b'x'; MAX_REVIEW + 1],
         ] {
-            assert!(Request::read_review(input).is_err());
+            assert!(Request::read_review(input, false).is_err());
         }
-        for header in ["review 0", "review invalid", "review 1048577"] {
+        for header in [
+            "review 0",
+            "review invalid",
+            "review 1048577",
+            "assist 0",
+            "assist 1048577",
+        ] {
             assert!(body_size(header).is_err());
         }
     }
@@ -483,6 +507,8 @@ mod tests {
             Request::Open,
             Request::Inbox,
             Request::Capture,
+            Request::Clipboard { ai: true },
+            Request::Clipboard { ai: false },
             Request::Reload,
             Request::Scratchpad,
             Request::Draft(dashtext_core::DraftId::default()),

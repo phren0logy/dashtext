@@ -96,7 +96,7 @@ async fn send(name: &str, request: &Request) -> Result<()> {
         let message = request.to_string();
         pipe.write_u8(u8::try_from(message.len())?).await?;
         pipe.write_all(message.as_bytes()).await?;
-        if let Request::Review(text) = request {
+        if let Request::Review { text, .. } = request {
             pipe.write_all(text.as_bytes()).await?;
         }
         let mut reply = [0; 2];

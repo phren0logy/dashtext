@@ -14,6 +14,7 @@ pub(crate) struct CaptureSource {
     owner: WeakEntity<CaptureWindow>,
     pub text: String,
     pub selection: Range<usize>,
+    pub(super) return_after_copy: bool,
 }
 
 impl CaptureSource {
@@ -22,6 +23,7 @@ impl CaptureSource {
             owner: cx.weak_entity(),
             text: this.text(cx),
             selection: this.input.read(cx).selected_range(),
+            return_after_copy: false,
         }
     }
 
@@ -37,6 +39,53 @@ impl CaptureSource {
             "{changed}"
         );
         Ok(())
+    }
+
+    pub(crate) fn copied(&self, text: &str, window: &mut Window, cx: &mut App) {
+        if !self.return_after_copy || text.is_empty() {
+            return;
+        }
+        let owner = self.owner.clone();
+        // On Linux the clipboard can disappear when the last window closes.
+        // Keep the panel open if ownership cannot pass to a Wayland helper.
+        #[cfg(target_os = "linux")]
+        if !cfg!(test)
+            && cx.windows().len() == 1
+            && !crate::preferences::Preferences::current(cx).resident
+        {
+            if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+                let text = text.to_owned();
+                let original = self.text.clone();
+                window
+                    .spawn(cx, async move |cx| {
+                        if cx
+                            .background_spawn(
+                                async move { crate::automation::persist_clipboard(&text) },
+                            )
+                            .await
+                            .is_ok()
+                        {
+                            _ = cx.update(|w, c| {
+                                _ = owner.update(c, |this, c| {
+                                    if w.is_window_active()
+                                        && !w.has_active_dialog(c)
+                                        && this.text(c) == original
+                                    {
+                                        this.dismiss(w, c);
+                                    }
+                                });
+                            });
+                        }
+                    })
+                    .detach();
+            }
+            return;
+        }
+        window.defer(cx, move |w, c| {
+            if !w.has_active_dialog(c) {
+                _ = owner.update(c, |this, c| this.dismiss(w, c));
+            }
+        });
     }
 
     pub(crate) fn replace(
@@ -77,6 +126,27 @@ mod tests {
 
     use super::*;
     use crate::test_support;
+
+    #[gpui_kit::test]
+    fn external_copy_dismisses_after_review_and_keeps_recovery(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, view) = test_support::open(cx, |w, c| c.new(|c| CaptureWindow::new(w, c)));
+        cx.update_window(window.into(), |_, w, c| {
+            w.input("input", c);
+            let mut source = view.update(c, |this, c| CaptureSource::new(this, c));
+            source.return_after_copy = true;
+            source.copied("answer", w, c);
+        })
+        .expect("copy");
+        cx.run_until_parked();
+        cx.update(|c| {
+            assert!(c.windows().is_empty());
+            assert_eq!(
+                Library::global(c).read(c).capture_buffer().expect("buffer"),
+                "input"
+            );
+        });
+    }
 
     #[gpui_kit::test]
     fn capture_shortcut_cancels_without_sending_and_detects_stale_selection(

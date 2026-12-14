@@ -19,7 +19,7 @@ use gpui_kit::component::h_flex;
 use super::*;
 use crate::drafts::actions::assist::Source;
 
-pub(in crate::drafts::actions) type Refine = Rc<dyn Fn(&mut Window, &mut App)>;
+pub(in crate::drafts::actions) type Refine = Rc<dyn Fn(History, &mut Window, &mut App)>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Route {
@@ -35,6 +35,42 @@ struct ResultText {
     text: String,
     edits: Option<Edits>,
     filename: Option<String>,
+    title: String,
+    refine: Option<Refine>,
+    scroll: ScrollHandle,
+}
+
+// A refinement keeps its predecessors in memory only. Each suggestion owns
+// its own change decisions, scroll position and instruction. No entry owns
+// the history, so closing the last dialog drops the whole session.
+#[derive(Clone, Default)]
+pub(in crate::drafts::actions) struct History {
+    entries: Vec<Rc<ResultText>>,
+    current: Cell<usize>,
+}
+
+impl History {
+    pub(in crate::drafts::actions) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    fn output(&self) -> &ResultText {
+        &self.entries[self.current.get()]
+    }
+
+    fn push(&mut self, output: ResultText) {
+        if self.entries.len() == 8 {
+            self.entries.remove(0);
+        }
+        self.current.set(self.entries.len());
+        self.entries.push(Rc::new(output));
+    }
+
+    fn step(&self, next: bool) {
+        let len = self.entries.len();
+        self.current
+            .set((self.current.get() + if next { 1 } else { len - 1 }) % len);
+    }
 }
 
 pub(in crate::drafts::actions) fn check_source(
@@ -89,7 +125,10 @@ impl ResultText {
                 source.check(cx)?;
                 let text = self.compose()?;
                 match route {
-                    Route::Copy => crate::drafts::navigation::copy_text(&text, window, cx),
+                    Route::Copy => {
+                        crate::drafts::navigation::copy_text(&text, window, cx);
+                        source.copied(&text, window, cx);
+                    }
                     Route::Replace => source.replace(self.range.clone(), &text, window, cx)?,
                     Route::Append | Route::New => anyhow::bail!("invalid capture destination"),
                 }
@@ -232,7 +271,7 @@ pub(in crate::drafts::actions) fn show(
     window: &mut Window,
     cx: &mut App,
 ) {
-    open(
+    History::default().open(
         script,
         Rc::new(Source::Draft(owner, Box::new(snapshot))),
         (range, text),
@@ -242,90 +281,100 @@ pub(in crate::drafts::actions) fn show(
     );
 }
 
-pub(in crate::drafts::actions) fn show_ai(
-    script: Option<&Script>,
-    source: Rc<Source>,
-    result: (Range<usize>, String),
-    refine: Refine,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    open(script, source, result, Some(refine), window, cx);
-}
+impl History {
+    pub(in crate::drafts::actions) fn show_ai(
+        self,
+        script: Option<&Script>,
+        source: Rc<Source>,
+        result: (Range<usize>, String),
+        refine: Refine,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.open(script, source, result, Some(refine), window, cx);
+    }
 
-fn open(
-    script: Option<&Script>,
-    source: Rc<Source>,
-    (range, text): (Range<usize>, String),
-    refine: Option<Refine>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let ai = script.is_none_or(Script::is_ai);
-    let title = if ai {
-        tr("Review AI edit")
-    } else {
-        tr("Preview")
-    };
-    let title = script.map_or_else(|| title.to_owned(), |s| format!("{title} · {}", s.name));
-    let edits = ai.then(|| Edits::new(&source.text()[range.clone()], &text));
-    let scroll = ScrollHandle::new();
-    let output = Rc::new(ResultText {
-        source,
-        range,
-        text,
-        edits,
-        filename: script.map(|s| favorites::key(s).to_owned()),
-    });
-    let initial = if ai { Route::Copy } else { Route::Replace };
-    let selected = Rc::new(Cell::new(initial));
-    let focus = cx.focus_handle();
-    let keys = focus.clone();
-    window.open_dialog(cx, move |dialog, w, cx| {
-        let body = div()
-            .id("transform-output")
-            .max_h_64()
-            .overflow_y_scroll()
-            .track_scroll(&scroll)
-            .text_sm();
-        let routes = destinations(&output, &selected, &keys, scroll.clone());
-        let dialog = if let Some(edits) = &output.edits {
-            let (comparison, controls) =
-                panel::compare(edits, &output, refine.clone(), scroll.clone(), w, cx);
-            let (dialog, height) = if matches!(*output.source, Source::Capture(_)) {
-                (dialog.py_2(), w.viewport_size().height * 0.32)
-            } else {
-                (dialog, w.viewport_size().height * 0.42)
-            };
-            dialog
-                .w(w.rem_size() * 56.)
-                .max_w(w.viewport_size().width * 0.94)
-                .child(body.max_h(height).child(comparison))
-                .child(controls.child(routes))
+    fn open(
+        mut self,
+        script: Option<&Script>,
+        source: Rc<Source>,
+        (range, text): (Range<usize>, String),
+        refine: Option<Refine>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let ai = script.is_none_or(Script::is_ai);
+        let title = if ai {
+            tr("Review AI edit")
         } else {
-            dialog
-                .child(body.child(automation::excerpt(&output.text)))
-                .child(routes)
+            tr("Preview")
         };
-        let output = Rc::clone(&output);
-        let selected = Rc::clone(&selected);
-        dialog
-            .title(title.clone())
-            .footer(buttons(tr("Apply")))
-            .on_ok(move |_, window, cx| {
-                let status = output.apply_and_log(selected.get(), window, cx);
-                if let Err(err) = status {
-                    window.push_notification(
-                        Notification::error(format!("{} {err}", tr("Couldn’t apply the result."))),
-                        cx,
-                    );
-                }
-                true
-            })
-    });
-    focus.focus(window, cx);
+        let title = script.map_or_else(|| title.to_owned(), |s| format!("{title} · {}", s.name));
+        let edits = ai.then(|| Edits::new(&source.text()[range.clone()], &text));
+        self.push(ResultText {
+            title,
+            refine,
+            scroll: ScrollHandle::new(),
+            source,
+            range,
+            text,
+            edits,
+            filename: script.map(|s| favorites::key(s).to_owned()),
+        });
+        let history = Rc::new(self);
+        let initial = if ai { Route::Copy } else { Route::Replace };
+        let selected = Rc::new(Cell::new(initial));
+        let focus = cx.focus_handle();
+        let keys = focus.clone();
+        window.open_dialog(cx, move |dialog, w, cx| {
+            let output = history.output();
+            let scroll = &output.scroll;
+            let body = div()
+                .id("transform-output")
+                .max_h_64()
+                .overflow_y_scroll()
+                .track_scroll(scroll)
+                .text_sm();
+            let routes = destinations(output, &selected, &keys, scroll.clone());
+            let dialog = if let Some(edits) = &output.edits {
+                let (comparison, controls) = panel::compare(edits, &history, &selected, w, cx);
+                let (dialog, height) = if matches!(*output.source, Source::Capture(_)) {
+                    (dialog.py_2(), w.viewport_size().height * 0.32)
+                } else {
+                    (dialog, w.viewport_size().height * 0.42)
+                };
+                dialog
+                    .w(w.rem_size() * 56.)
+                    .max_w(w.viewport_size().width * 0.94)
+                    .child(body.max_h(height).child(comparison))
+                    .child(controls.child(routes))
+            } else {
+                dialog
+                    .child(body.child(automation::excerpt(&output.text)))
+                    .child(routes)
+            };
+            let current = Rc::clone(&history);
+            let selected = Rc::clone(&selected);
+            dialog
+                .title(output.title.clone())
+                .footer(buttons(tr("Apply")))
+                .on_ok(move |_, window, cx| {
+                    let status = current.output().apply_and_log(selected.get(), window, cx);
+                    if let Err(err) = status {
+                        window.push_notification(
+                            Notification::error(format!(
+                                "{} {err}",
+                                tr("Couldn’t apply the result.")
+                            )),
+                            cx,
+                        );
+                    }
+                    true
+                })
+        });
+        focus.focus(window, cx);
+    }
 }
-
 #[cfg(test)]
 mod tests {
     use dashtext_core::Scope;
@@ -353,11 +402,11 @@ mod tests {
         let review = |cx: &mut TestAppContext| {
             cx.update_window(window.into(), |_, w, c| {
                 let source = view.update(c, |this, c| CaptureSource::new(this, c));
-                show_ai(
+                History::default().show_ai(
                     None,
                     Rc::new(Source::Capture(source)),
                     (3..7, "draft".into()),
-                    Rc::new(|_, _| {}),
+                    Rc::new(|_, _, _| {}),
                     w,
                     c,
                 );
@@ -425,11 +474,11 @@ mod tests {
             cx.update_window(window.into(), |_, w, c| {
                 drafts.update(c, |this, c| {
                     let source = snapshot(this, w, c).expect("snapshot");
-                    show_ai(
+                    History::default().show_ai(
                         None,
                         Rc::new(Source::Draft(c.weak_entity(), Box::new(source))),
                         (8..19, "blue and small".into()),
-                        Rc::new(move |_, _| reopened.set(true)),
+                        Rc::new(move |_, _, _| reopened.set(true)),
                         w,
                         c,
                     );

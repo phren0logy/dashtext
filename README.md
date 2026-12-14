@@ -174,6 +174,8 @@ Choose **File → Capture from Clipboard…** to review text before saving. In n
 To review text from another program or combine files, use Quick Capture. If you already have a capture in progress, choose **Append** or **Cancel**.
 
 ```sh
+dashtext capture --ai --clipboard
+dashtext capture --ai --primary  # Wayland selection
 git diff --stat | dashtext capture --stdin
 dashtext capture --files notes.md "Meeting notes.txt"
 dashtext get "$id" | dashtext filter unique-lines | dashtext filter sort-lines | dashtext capture --stdin
@@ -482,7 +484,7 @@ Dashtext helps you capture text quickly, work through your Inbox and send drafts
 
 ## Roadmap
 
-After 0.11, the focus is editing unsaved captures, reusing personal writing preferences and returning reviewed text to other apps. Native desktop testing covers focus, menus and shortcuts. Distribution work covers AUR packaging, standalone Flatpak upgrades, Flathub and signed browser extensions.
+The next release focuses on [editing text from other apps](resources/actions.md#edit-text-from-another-app), named writing profiles and comparing suggestions before applying edits. Native desktop testing covers focus, menus and shortcuts. Distribution work covers AUR packaging, standalone Flatpak upgrades, Flathub and signed browser extensions.
 
 The CLI and portable skill cover local agent workflows. We’ll consider MCP if an agent needs a connection without shell access.
 

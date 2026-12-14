@@ -29,7 +29,7 @@ pub(super) const PROVIDERS: [&str; 6] = [
 ];
 
 pub(super) struct Provider {
-    installed: RefCell<Option<Vec<&'static str>>>,
+    installed: RefCell<Option<Vec<(&'static str, PathBuf)>>>,
     selected: Cell<&'static str>,
     url: Entity<InputState>,
     model: Entity<InputState>,
@@ -169,20 +169,20 @@ impl Form {
     }
 
     pub(super) fn provider_key(
-        &self,
+        self: &Rc<Self>,
         event: &gpui_kit::KeyDownEvent,
         w: &mut Window,
         c: &mut App,
     ) -> bool {
         let key = &event.keystroke;
-        let test = key.key == "f7" && self.provider.selected.get() == "server" && !flatpak();
+        let test = key.key == "f7" && !flatpak();
         if event.prefer_character_input || (!test && key.key != "f6") || key.modifiers.modified() {
             return false;
         }
         w.prevent_default();
         c.stop_propagation();
         if !event.is_held && test {
-            self.provider.test(w, c);
+            self.test_provider(w, c);
         } else if !event.is_held {
             let mut names = PROVIDERS.into_iter().cycle();
             names.find(|name| *name == self.provider.selected.get());
@@ -191,6 +191,14 @@ impl Form {
             }
         }
         true
+    }
+
+    fn test_provider(self: &Rc<Self>, w: &mut Window, c: &mut App) {
+        if !matches!(self.provider.selected.get(), "server" | "cli:custom") {
+            self.provider.installed.take();
+            self.detect_clis(w, c);
+        }
+        self.provider.test(w, c);
     }
 
     pub(super) fn provider_fields(self: &Rc<Self>) -> gpui_kit::Div {
@@ -203,7 +211,7 @@ impl Form {
         for (name, label) in PROVIDERS.into_iter().zip(labels()) {
             let label = if installed
                 .as_ref()
-                .is_some_and(|names| names.contains(&name))
+                .is_some_and(|names| names.iter().any(|(key, _)| *key == name))
             {
                 format!("{label} ✓")
             } else {
@@ -219,6 +227,20 @@ impl Form {
             );
         }
         let fields = v_flex().gap_1().child(row);
+        let test = Button::new("test-models")
+            .small()
+            .label(format!(
+                "{}  F7",
+                if selected == "server" {
+                    tr("Test and list models")
+                } else {
+                    tr("Test CLI")
+                }
+            ))
+            .on_click({
+                let form = Rc::clone(self);
+                move |_, w, c| form.test_provider(w, c)
+            });
         let (fields, notice) = match selected {
             "server" => (
                 fields
@@ -227,15 +249,7 @@ impl Form {
                         h_flex()
                             .gap_2()
                             .child(Input::new(&self.provider.model).aria_label(tr("Model name")))
-                            .child(
-                                Button::new("test-models")
-                                    .small()
-                                    .label(format!("{}  F7", tr("Test and list models")))
-                                    .on_click({
-                                        let form = Rc::clone(self);
-                                        move |_, w, c| form.provider.test(w, c)
-                                    }),
-                            ),
+                            .child(test),
                     ),
                 tr(
                     "Generate sends the text and instruction to this local or Tailscale server. It may forward them.",
@@ -243,29 +257,46 @@ impl Form {
             ),
             "cli:custom" => (
                 fields.child(
-                    Input::new(&self.provider.executable)
-                        .aria_label(tr("Absolute path to executable")),
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            Input::new(&self.provider.executable)
+                                .aria_label(tr("Absolute path to executable")),
+                        )
+                        .child(test),
                 ),
                 tr(
                     "Generate runs this program with your permissions. It can read files or send text elsewhere.",
                 ),
             ),
             _ => (
-                fields
-                    .child(Input::new(&self.provider.cli_model).aria_label(tr("Model (optional)"))),
+                fields.child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            Input::new(&self.provider.cli_model).aria_label(tr("Model (optional)")),
+                        )
+                        .child(test),
+                ),
                 tr(
                     "Generate uses the installed CLI and its account. It may read files, log text or send it to a cloud provider.",
                 ),
             ),
         };
-        let missing = !matches!(selected, "server" | "cli:custom")
-            && installed
-                .as_ref()
-                .is_some_and(|names| !names.contains(&selected));
+        let location = installed.as_ref().and_then(|names| {
+            if matches!(selected, "server" | "cli:custom") {
+                return None;
+            }
+            Some(names.iter().find(|(key, _)| *key == selected).map_or_else(
+                || tr("CLI not found. Install it on PATH or choose another provider.").to_owned(),
+                |(_, path)| path.display().to_string(),
+            ))
+        });
         fields
-            .children(missing.then(|| {
+            .children(location.map(|text| gpui_kit::div().text_sm().truncate().child(text)))
+            .children((selected != "server").then(|| {
                 gpui_kit::div().text_sm().child(tr(
-                    "CLI not found. Install it on PATH or choose another provider.",
+                    "Test CLI sends a fixed prompt without your text. It may use account credits.",
                 ))
             }))
             .child(gpui_kit::div().text_sm().child(notice))

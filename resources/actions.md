@@ -9,12 +9,16 @@ In a native desktop build, select text in the editor or Quick Capture and press 
 1. Click a provider or press **F6** to cycle through them. Check the destination before sending. Dashtext remembers the last choice on this device. Saved actions contain no provider settings.
 2. Choose **Tighten**, **Extract Tasks** or **Summarize**, or write an instruction such as “Turn these meeting notes into decisions and open questions.” You can edit the instruction before pressing **Generate**.
 3. Compare **Original** and **Result**. Use **←** and **→** to move between highlighted changes. **Space** rejects a change or restores it. All changes start included. Very large rewrites with more than 512 changes appear as one edit.
-4. Press **R** to return to the instruction. Adjust it or generate again. Each attempt starts from the original text. Returning to the instruction discards the previous suggestion without sending anything.
+4. Press **R** to return to the instruction. Adjust it or generate again. Each attempt starts from the original text. Press **P** or **N** in review to compare up to eight recent suggestions. Each remembers which changes you accepted. **Esc** while refining returns to review. Closing review clears these alternatives.
 5. **Enter** copies the result by default. Press **1** to replace, **2** to copy, **3** to append or **4** to create an Inbox draft, then **Enter** to confirm. **Esc** discards the suggestion.
 
 In **Quick Capture**, press **Enter** to copy or **1** then **Enter** to replace the selected text or whole capture. Replace keeps the capture open for editing. Tags and flags stay as they were. Only the usual Save command creates an Inbox draft. Unfinished text stays in the local recovery buffer.
 
-To work on text from another app, copy it and choose **File → Capture from Clipboard…** or find `@clipboard/capture` in the action picker. Dashtext selects the new text, leaving earlier capture text outside the selection. Check for **Selected text** before generating. Ordinary paste keeps its usual behavior.
+### Edit text from another app
+
+Copy the text and run `dashtext capture --ai --clipboard`. On Wayland, use `dashtext capture --ai --primary` for the current selection. Both commands need `wl-clipboard` on Wayland. You can also pipe text to `dashtext capture --ai --stdin` or use `dashtext capture --ai --files note.md`.
+
+If a capture is open, confirm **Append**. Dashtext selects only the incoming text. Check the scope and destination before pressing **Generate**. **Enter** copies the reviewed result and dismisses Quick Capture when possible. Paste it in the original app yourself. The original input stays in local recovery. If Dashtext needs to stay open to keep the clipboard available, switch back manually.
 
 **Generate** sends the chosen text (up to 64 KiB) and instruction (up to 4 KiB) once. Dashtext never switches providers on failure. **Esc** stops waiting but cannot recall a request. Dashtext keeps prompts and replies out of the action log. Copied text may remain in clipboard history. Saved edits follow normal history and sync settings.
 
@@ -22,9 +26,9 @@ Empty replies and replies larger than 64 KiB are rejected. If the draft changes 
 
 ### Writing preferences
 
-Press **F8** in the AI dialog to save preferences such as “Use Canadian spelling. Keep product names unchanged.” Save an empty field to clear them.
+Press **F8** in the AI dialog to save preferences such as “Use Canadian spelling. Keep product names unchanged.” Press **Tab** to name the profile and **Enter** to save. A new name saves a copy. Leave the name blank for the default profile. To clear the current profile, save it with empty text.
 
-Press **Shift+F8** to include them in the next request. Press it again to leave them out. After sending, choose again for a retry or refinement. Saved actions never include these preferences. They stay in this device’s library and its backups. Preferences can use up to 2 KiB within the 4 KiB instruction limit.
+Use **F9** to switch profiles. Press **Shift+F8** to include the selected profile in the next request. Press it again to leave them out. After sending, choose again for a retry or refinement. Saved actions never include these preferences. They stay in this device’s library and its backups. Preferences can use up to 2 KiB within the 4 KiB instruction limit.
 
 ### Choose a provider
 
@@ -34,7 +38,7 @@ With **Server** selected, press **F7** to check the connection and list models. 
 
 Dashtext uses [async-openai](https://crates.io/crates/async-openai) and ignores ambient OpenAI keys and endpoints. Redirects, public servers and credentials in URLs are blocked. Use a server that needs no API key or configure authentication in your own gateway or CLI. A server can forward or log text.
 
-**Codex**, **Claude Code**, **LLM** and **AIChat** use an installed command (`codex`, `claude`, `llm` or `aichat`). A check mark means Dashtext found the executable. It does not verify sign-in. Configure the tool first. Make sure the desktop app can find it on PATH. Leave the model blank for the tool’s default. Dashtext requests a one-off response and limits agent tools. The command runs with your account and can access files, log text or contact cloud services. Check the tool’s configuration before sending private text.
+**Codex**, **Claude Code**, **LLM** and **AIChat** use an installed command (`codex`, `claude`, `llm` or `aichat`). A check mark means Dashtext found the executable. To test access, press **F7**. This runs the selected command with a fixed sample asking for “OK”. The test may use your provider account. It sends no draft, instruction from the editor or writing profile. Configure the tool first. Make sure the desktop app can find it on PATH. Leave the model blank for the tool’s default. Dashtext requests a one-off response and limits agent tools. The command runs with your account and can access files, log text or contact cloud services. Check the tool’s configuration before sending private text.
 
 **Custom** takes an absolute path to a trusted executable (`.exe` on Windows). Dashtext runs it directly without arguments in an empty temporary folder. Standard input contains an editing instruction followed by a single JSON line with `instruction` and `source`. Return plain UTF-8 on standard output and exit successfully within two minutes. Esc stops the direct child process. A separate process it launched may continue.
 

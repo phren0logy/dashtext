@@ -115,12 +115,11 @@ enum Command {
     /// Bind this to a global shortcut in your desktop environment for
     /// system-wide capture.
     Capture {
-        /// Review piped UTF-8 text (up to 1 MiB) before saving.
-        #[arg(long)]
-        stdin: bool,
-        /// Review up to 16 Markdown or text files together (1 MiB total).
-        #[arg(long, num_args = 1..=16, conflicts_with = "stdin", value_name = "PATH")]
-        files: Vec<std::path::PathBuf>,
+        #[command(flatten)]
+        input: CaptureInput,
+        /// Open Edit with AI for this input. Generate still requires confirmation.
+        #[arg(long, requires = "capture_input")]
+        ai: bool,
     },
     /// Save Wayland clipboard text directly to the inbox.
     #[cfg(target_os = "linux")]
@@ -283,7 +282,7 @@ impl Cli {
             #[cfg(target_os = "linux")]
             Command::Doctor => integration(&[String::from("doctor")]),
             Command::Inbox => Ok(Invocation::Gui(Request::Inbox)),
-            Command::Capture { stdin, files } => capture(stdin, &files),
+            Command::Capture { input, ai } => input.review(ai),
             #[cfg(target_os = "linux")]
             Command::Clipboard {
                 primary,
@@ -429,19 +428,52 @@ fn filter(name: crate::lines::Transform) -> anyhow::Result<Invocation> {
     Ok(Invocation::Done)
 }
 
-fn capture(stdin: bool, files: &[std::path::PathBuf]) -> anyhow::Result<Invocation> {
-    let request = if stdin {
-        let input = std::io::stdin();
-        if input.is_terminal() {
-            bail!("pipe text into dashtext capture --stdin");
+#[derive(Debug, clap::Args)]
+#[group(id = "capture_input", multiple = false)]
+struct CaptureInput {
+    /// Review piped UTF-8 text (up to 1 MiB) before saving.
+    #[arg(long)]
+    stdin: bool,
+    /// Review clipboard text without saving a draft.
+    #[arg(long)]
+    clipboard: bool,
+    /// Review the Wayland primary selection via wl-paste.
+    #[cfg(target_os = "linux")]
+    #[arg(long)]
+    primary: bool,
+    /// Review up to 16 Markdown or text files together (1 MiB total).
+    #[arg(long, num_args = 1..=16, value_name = "PATH")]
+    files: Vec<std::path::PathBuf>,
+}
+
+impl CaptureInput {
+    fn review(&self, ai: bool) -> anyhow::Result<Invocation> {
+        // A new Wayland client may not receive the selection until after focus.
+        #[cfg(target_os = "linux")]
+        if self.primary || (self.clipboard && std::env::var_os("WAYLAND_DISPLAY").is_some()) {
+            return Ok(Invocation::Gui(Request::read_review(
+                read_clipboard(self.primary)?.as_bytes(),
+                ai,
+            )?));
         }
-        Request::read_review(input.lock())?
-    } else if files.is_empty() {
-        Request::Capture
-    } else {
-        Request::Review(crate::capture::drop_files::read(files)?)
-    };
-    Ok(Invocation::Gui(request))
+        let request = if self.stdin {
+            let input = std::io::stdin();
+            if input.is_terminal() {
+                bail!("pipe text into dashtext capture --stdin");
+            }
+            Request::read_review(input.lock(), ai)?
+        } else if self.clipboard {
+            Request::Clipboard { ai }
+        } else if self.files.is_empty() {
+            Request::Capture
+        } else {
+            Request::Review {
+                text: crate::capture::drop_files::read(&self.files)?,
+                ai,
+            }
+        };
+        Ok(Invocation::Gui(request))
+    }
 }
 
 fn read_input(text: &[String], verbatim: bool) -> anyhow::Result<String> {
@@ -647,10 +679,23 @@ mod tests {
             Ok(Invocation::Gui(Request::Capture))
         ));
         assert!(parse(&["--stdin"]).is_ok());
+        assert!(parse(&["--ai"]).is_err());
+        assert!(parse(&["--ai", "--stdin"]).is_ok());
+        assert!(parse(&["--ai", "--clipboard"]).is_ok());
+        #[cfg(target_os = "linux")]
+        {
+            assert!(parse(&["--ai", "--primary"]).is_ok());
+            assert!(parse(&["--primary", "--clipboard"]).is_err());
+        }
+        assert!(parse(&["--clipboard", "--stdin"]).is_err());
+        assert!(parse(&["--clipboard", "--files", path]).is_err());
+        assert!(
+            matches!(parse(&["--ai","--files", path]).expect("files").run(&paths), Ok(Invocation::Gui(Request::Review { text:value, ai:true })) if value == text)
+        );
         assert!(parse(&["--stdin", "--files", path]).is_err());
         assert!(parse(&["--files"]).is_err());
         assert!(
-            matches!(parse(&["--files", path]).expect("files").run(&paths), Ok(Invocation::Gui(Request::Review(value))) if value == text)
+            matches!(parse(&["--files", path]).expect("files").run(&paths), Ok(Invocation::Gui(Request::Review { text:value, ai:false })) if value == text)
         );
         assert!(!paths.library().exists());
     }

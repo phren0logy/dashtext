@@ -15,6 +15,8 @@ On Linux, check that the agent uses the same `HOME` and `XDG_DATA_HOME` as the d
 
 Check `dashtext capture --help` and `dashtext filter --help` on the installed build. When a person wants to review the result, pipe it to `dashtext capture --stdin` or use `dashtext capture --files notes.md`. Review accepts 1 MiB. A successful handoff does not confirm a save. Use `new --verbatim` when you need an immediate save and draft ID.
 
+For AI review in a native build, run `dashtext capture --ai --stdin < note.txt`. Use `--clipboard` instead of `--stdin` for copied text or `--primary` for the Wayland selection. Wayland clipboard input needs `wl-paste`. The user confirms any append to an unfinished capture. Only the incoming text is selected. Generate sends up to 64 KiB for editing. Copy leaves the original in local recovery. The user pastes the result.
+
 ```sh
 dashtext get "$id" | dashtext filter unique-lines | dashtext filter sort-lines
 ```

@@ -182,11 +182,28 @@ pub fn handle(request: Request, cx: &mut App) {
         }
         Request::Inbox => open_drafts(Some(Scope::Inbox), cx),
         Request::Capture => open_capture(cx),
-        Request::Review(text) => {
-            open_capture(cx);
+        Request::Clipboard { ai } => {
+            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
+                && let Ok(request) = Request::read_review(text.as_bytes(), ai)
+            {
+                handle(request, cx);
+            } else {
+                open_capture(cx);
+                if let Some((handle, _)) = cx.global::<Windows>().capture.clone() {
+                    _ = cx.update_window(handle.into(), |_, w, c| {
+                        w.push_notification(
+                            Notification::info(crate::i18n::tr("No text on the clipboard.")),
+                            c,
+                        );
+                    });
+                }
+            }
+        }
+        Request::Review { text, ai } => {
+            open_capture_panel(cx, ai);
             if let Some((handle, view)) = cx.global::<Windows>().capture.clone() {
                 _ = cx.update_window(handle.into(), |_, w, c| {
-                    _ = view.update(c, |capture, c| capture.review(text, w, c));
+                    _ = view.update(c, |capture, c| capture.review(text, ai, w, c));
                 });
             }
         }
@@ -298,6 +315,10 @@ fn open_scratchpad(cx: &mut App) {
 }
 
 pub fn open_capture(cx: &mut App) {
+    open_capture_panel(cx, false);
+}
+
+fn open_capture_panel(cx: &mut App, reviewing: bool) {
     if let Some((handle, view)) = cx.global::<Windows>().capture.clone()
         && let Some(view) = view.upgrade()
         && cx
@@ -314,7 +335,14 @@ pub fn open_capture(cx: &mut App) {
         return;
     }
 
-    let bounds = Bounds::centered(None, size(px(560.), px(320.)), cx);
+    // Give an external edit room for the provider and side-by-side review.
+    // Reusing an existing panel above preserves the user's window size.
+    let initial = if reviewing {
+        size(px(720.), px(560.))
+    } else {
+        size(px(560.), px(320.))
+    };
+    let bounds = Bounds::centered(None, initial, cx);
     let options = WindowOptions {
         // Let compositors float and center capture without affecting the inbox.
         #[cfg(target_os = "linux")]
@@ -569,17 +597,89 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn external_ai_review_confirms_unfinished_capture_and_selects_only_new_text(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui_kit::component::WindowExt as _;
+        let _library = test_support::init(cx, &[]);
+        let handle = cx.update(|cx| {
+            cx.set_global(Windows::default());
+            super::handle(
+                Request::Review {
+                    text: "Private note".into(),
+                    ai: false,
+                },
+                cx,
+            );
+            cx.global::<Windows>().capture.as_ref().expect("capture").0
+        });
+        cx.run_until_parked();
+        for key in ["escape", "enter"] {
+            cx.update(|cx| {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("  Café 📝  ".into()));
+                super::handle(Request::Clipboard { ai: true }, cx);
+            });
+            cx.run_until_parked();
+            cx.update_window(handle.into(), |_, w, c| {
+                assert!(w.has_active_dialog(c));
+                w.press(key, c);
+            })
+            .expect("confirmation");
+            cx.run_until_parked();
+            cx.update_window(handle.into(), |_, w, c| {
+                assert_eq!(w.has_active_dialog(c), key == "enter");
+                if key == "enter" {
+                    w.press("escape", c);
+                }
+            })
+            .expect("instruction");
+            cx.run_until_parked();
+        }
+        cx.update_window(handle.into(), |_, w, c| {
+            assert!(!w.has_active_dialog(c));
+            assert!(
+                Library::global(c)
+                    .read(c)
+                    .setting("assist.server")
+                    .is_none()
+            );
+            w.input("Edited", c);
+            w.press("secondary-enter", c);
+        })
+        .expect("save");
+        cx.run_until_parked();
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["Private note\n\nEdited"]
+        );
+    }
+
+    #[gpui_kit::test]
     fn reviewed_text_requires_confirmation_before_appending(cx: &mut TestAppContext) {
         use gpui_kit::component::WindowExt as _;
         let _library = test_support::init(cx, &[]);
         let handle = cx.update(|cx| {
             cx.set_global(Windows::default());
-            super::handle(Request::Review("  First  ".into()), cx);
+            super::handle(
+                Request::Review {
+                    text: "  First  ".into(),
+                    ai: false,
+                },
+                cx,
+            );
             cx.global::<Windows>().capture.as_ref().expect("capture").0
         });
         cx.run_until_parked();
         for (text, key) in [("Discard", "escape"), ("café  \nnext  \n", "enter")] {
-            cx.update(|cx| super::handle(Request::Review(text.into()), cx));
+            cx.update(|cx| {
+                super::handle(
+                    Request::Review {
+                        text: text.into(),
+                        ai: false,
+                    },
+                    cx,
+                );
+            });
             cx.run_until_parked();
             assert_eq!(cx.update(|cx| cx.windows().len()), 1);
             cx.update_window(handle.into(), |_, w, c| {

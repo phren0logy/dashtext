@@ -498,6 +498,8 @@ MENU_ROWS = {
     "dashtext.inbox": {"label": "Inbox", "action": "dashtext inbox"},
     "dashtext.daily": {"label": "Today’s Note", "action": "dashtext daily"},
     "dashtext.search": {"label": "Search drafts", "action": "dashtext omarchy search"},
+    "dashtext.review-selection": {"label": "Edit selection with AI…", "action": "dashtext capture --ai --primary"},
+    "dashtext.review-clipboard": {"label": "Edit clipboard with AI…", "action": "dashtext capture --ai --clipboard"},
     "dashtext.clipboard": {"label": "Save clipboard to Inbox", "action": "dashtext clipboard"},
     "dashtext.selection": {"label": "Save selection to Inbox", "action": "dashtext clipboard --primary"},
 }

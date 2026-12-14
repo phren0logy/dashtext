@@ -197,13 +197,19 @@ impl CaptureWindow {
     }
 
     /// An external command must not silently change a capture in progress.
-    pub(crate) fn review(&self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn review(
+        &self,
+        text: String,
+        ai: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.input.read(cx).value().is_empty()
             && self.tags.read(cx).value().is_empty()
             && !self.flagged
             && !window.has_active_dialog(cx)
         {
-            self.append(&text, window, cx);
+            self.receive_text(&text, ai, window, cx);
             return;
         }
 
@@ -232,11 +238,26 @@ impl CaptureWindow {
                     let owner = owner.clone();
                     let text = std::rc::Rc::clone(&text);
                     w.defer(c, move |w, c| {
-                        _ = owner.update(c, |this, c| this.append(&text, w, c));
+                        _ = owner.update(c, |this, c| this.receive_text(&text, ai, w, c));
                     });
                     true
                 })
         });
+    }
+
+    fn receive_text(&self, text: &str, ai: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.append_text(text, ai, window, cx);
+        if ai && !window.has_active_dialog(cx) {
+            let mut source = assist::CaptureSource::new(self, cx);
+            // Input components can normalize pasted text. Never expand an
+            // empty or mismatched selection to the entire unfinished capture.
+            if source.text.get(source.selection.clone()) == Some(text) {
+                source.return_after_copy = true;
+                crate::drafts::assist_capture(source, window, cx);
+            } else {
+                window.push_notification(Notification::info(tr("Capture changed. Try again.")), cx);
+            }
+        }
     }
 
     fn load_heddly(&mut self, cx: &mut Context<Self>) {
