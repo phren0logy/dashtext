@@ -79,7 +79,7 @@ When you first open a new library, start typing immediately or choose **Add two 
 - **Tiled windows** — in a narrow tile, use `Ctrl+F` to browse the library and Enter to return to the editor. `Ctrl+Shift+B` toggles the library at any width.
 - **Search** — words must all match, `"quoted phrases"` match exactly, `-word` excludes.
 - **Tags and workspaces** — tag drafts during capture or later. Save a filter, sort order and list preview preference as a workspace.
-- **Markdown** — write with syntax highlighting and press `Ctrl+P` for a rendered preview.
+- **Markdown** — write with syntax highlighting and press `Ctrl+P` to show or hide a live preview on the right.
 - **Version history** — restore any of the last 100 saved text changes. Restoring keeps the newer text in history. Permanently deleting a draft clears its history.
 - **Settings** — choose the editor font size, appearance and how many minutes of inactivity should start a new draft. Set the interval to zero to disable it. An active Omarchy theme takes precedence over the appearance setting.
 - **Command line** — `dashtext capture` opens the capture window in the running app; `dashtext new` adds a draft without opening anything.
@@ -135,6 +135,8 @@ Press `Ctrl+Alt+N` to save the current search as a workspace. Dashtext combines 
 
 Press `Enter` at the end of a Markdown list item to continue it. Numbers advance and new tasks start unchecked. With the caret in a list item, press `Tab` to indent that line or `Shift+Tab` to outdent it. Press `Enter` on an empty item to leave the list, or `Shift+Enter` for a plain line break.
 
+Enter continues a blockquote, including lists inside it. An empty list item ends the list and keeps the quote. Press Enter on an empty quote line to leave one level of quoting.
+
 In a Markdown table, press `Tab` or `Shift+Tab` to move between cells. Tab in the last cell adds a row.
 
 Use the Format menu while the editor has focus. Click the brackets in a Markdown task to check it off. Brackets in fenced or indented code examples stay literal. Search returns to the library.
@@ -144,9 +146,9 @@ Choose **Settings → Spelling and grammar (English)** to control [Harper](https
 - **On demand** (default) starts a check with **Format → Check Writing…** or `F7`. Select text first to see only suggestions within that selection. Harper reads the draft locally for Markdown context.
 - **Always** checks the open draft in the background after a 900 ms pause. Click the suggestion count in the status bar or press `F7` to review. Nothing changes automatically.
 
-Use the arrow keys and Enter to apply one correction or select text that needs manual attention. Esc closes the review. Ordinary Undo reverses a correction. Editing invalidates old suggestions. Checks support drafts up to 1 MiB. Quick Capture never runs Harper.
+Suggestions are underlined in the editor. In the review, use the arrow keys to choose a suggestion. Press `Enter` to apply the correction or select text that needs manual attention. Press `I` to ignore one occurrence for this check. For spelling suggestions, `D` adds the word to this library’s personal dictionary. This ignores spelling across letter cases and leaves grammar checks active. Esc closes the review. Ordinary Undo reverses a correction. Editing invalidates old suggestions. Checks support drafts up to 1 MiB. Quick Capture never runs Harper.
 
-The split preview is read-only. For drafts larger than 32 KiB, the preview and word count refresh after a 400 ms pause or every two seconds during continuous typing. Shorter notes update as you type.
+Click the eye button or press `Ctrl+P` (`Command+P` on Mac) to toggle Markdown Preview. Keep typing in the source on the left. The rendered text on the right is selectable and read-only. The editor shortcut `Ctrl+Shift+M` toggles the same pane. For drafts larger than 32 KiB, the preview and word count refresh after a 400 ms pause or every two seconds during continuous typing. Shorter notes update as you type.
 
 **Focus Mode** (`Ctrl+Shift+F`) hides navigation and centers the text. Choose a width of 60, 72 (default) or 90 columns in Settings, or use the full window. The measure follows your font size and shrinks to fit narrow tiles. Settings also lets you change the typeface and line spacing or select **Reduce motion** to skip the brief fades when switching drafts and workspaces.
 
@@ -346,7 +348,7 @@ The [AI editing guide](resources/actions.md#edit-with-ai) lists which shortcuts 
 | Heading / checklist | `Ctrl+Alt+H` / `Ctrl+Shift+X` |
 | Find and replace | `Ctrl+Shift+R` |
 | Check Writing | `F7` |
-| Split preview / focus mode | `Ctrl+Shift+M` / `Ctrl+Shift+F` |
+| Focus mode | `Ctrl+Shift+F` |
 | New draft | `Ctrl+N` |
 | Save now or retry a failed save | `Ctrl+S` |
 | Quick capture | `Ctrl+Shift+N` |
@@ -354,7 +356,7 @@ The [AI editing guide](resources/actions.md#edit-with-ai) lists which shortcuts 
 | Edit system tags / browse by system tag | `Ctrl+Alt+Shift+T` / `Ctrl+Alt+Y` |
 | Save Quick Capture and open Heddly | `Ctrl+Alt+T` |
 | New workspace | `Ctrl+Alt+N` |
-| Markdown preview | `Ctrl+P` |
+| Toggle Markdown preview on the right | `Ctrl+P` or `Ctrl+Shift+M` in the editor |
 | Version history | `Ctrl+Shift+H` |
 | Import folder / export visible drafts | `Ctrl+Shift+I` / `Ctrl+Shift+E` |
 | Settings | `Ctrl+,` |

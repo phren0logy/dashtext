@@ -34,6 +34,12 @@ impl DraftEditor {
         self.preview.is_some()
     }
 
+    pub fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview = self.preview.is_none().then(|| self.input.read(cx).value());
+        self.focused_writing = false;
+        self.writing_layout_changed(window, cx);
+    }
+
     pub fn leave_writing_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.focused_writing || self.split_preview() {
             self.focused_writing = false;
@@ -84,9 +90,7 @@ impl DraftEditor {
                 });
             }))
             .on_action(cx.listener(|this, _: &commands::ToggleSplitPreview, w, c| {
-                this.preview = this.preview.is_none().then(|| this.input.read(c).value());
-                this.focused_writing = false;
-                this.writing_layout_changed(w, c);
+                this.toggle_preview(w, c);
             }))
             .on_action(cx.listener(|this, _: &commands::ToggleFocusMode, w, c| {
                 this.focused_writing = !this.focused_writing;
@@ -118,7 +122,7 @@ impl DraftEditor {
                     input.replace(row, window, c);
                 }
                 input.set_selected_range(step.selection, c);
-            } else if forward && selection.is_empty() && list_continuation(text, line).is_some() {
+            } else if forward && selection.is_empty() && continuation(text, line, false).is_some() {
                 // Native inline Tab inserts spaces at the caret, even after a
                 // fresh list marker. Use the editor's block edit for lists so
                 // undo restores the caret. Shift+Tab already outdents the row.
@@ -151,11 +155,11 @@ impl DraftEditor {
                 return;
             }
             let start = text.line_start_offset(row);
-            let Some(next) = list_continuation(text, start..cursor) else {
+            let Some(next) = continuation(text, start..cursor, true) else {
                 return;
             };
             c.stop_propagation();
-            if next.is_empty() {
+            if !next.starts_with('\n') {
                 input.set_selected_range(start..cursor, c);
             }
             input.replace(next, window, c);
@@ -277,8 +281,22 @@ fn list_text(body: &str) -> Option<&str> {
         .map(|s| s.trim_start_matches([' ', '\t']))
 }
 
+// Keep the original spelling of nested quotes. Each marker consumes at
+// most one following space, so list indentation stays inside the quote.
+fn split_quote(line: &str) -> (&str, &str) {
+    let mut body = line;
+    loop {
+        let marker = body.trim_start_matches(' ');
+        if body.len() - marker.len() > 3 || !marker.starts_with('>') {
+            return line.split_at(line.len() - body.len());
+        }
+        let rest = &marker[1..];
+        body = rest.strip_prefix([' ', '\t']).unwrap_or(rest);
+    }
+}
+
 fn task_offset(line: &str) -> Option<usize> {
-    let body = line.trim_start_matches([' ', '\t']);
+    let body = split_quote(line).1.trim_start_matches([' ', '\t']);
     let task = list_text(body)?;
     let rest = task
         .strip_prefix("[ ]")
@@ -287,12 +305,13 @@ fn task_offset(line: &str) -> Option<usize> {
     (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(line.len() - task.len())
 }
 
-fn list_continuation(text: &Rope, range: Range<usize>) -> Option<String> {
+fn continuation(text: &Rope, range: Range<usize>, quotes: bool) -> Option<String> {
     let current = text.slice(range.clone());
     // A paragraph can be many kilobytes long. Check the first
     // non-indent byte before allocating even the current line.
     let marker = current.bytes().find(|b| !matches!(b, b' ' | b'\t'));
-    if !matches!(marker, Some(b'-' | b'+' | b'*' | b'0'..=b'9')) {
+    if !(matches!(marker, Some(b'-' | b'+' | b'*' | b'0'..=b'9')) || quotes && marker == Some(b'>'))
+    {
         return None;
     }
     let line = current.to_string();
@@ -300,8 +319,27 @@ fn list_continuation(text: &Rope, range: Range<usize>) -> Option<String> {
     list_context(&text.slice(..range.start).to_string(), &line).then_some(next)
 }
 
-// Return an empty replacement to remove an empty item and leave the list.
+// A newline continues the current line. Otherwise replace the empty
+// marker, retaining the enclosing quote when leaving a list.
 fn next_item(line: &str) -> Option<String> {
+    let (quote, body) = split_quote(line);
+    if !quote.is_empty() && body.trim().is_empty() {
+        let parent = &quote[..quote.rfind('>')?];
+        return Some(if parent.contains('>') {
+            parent.to_owned()
+        } else {
+            String::new()
+        });
+    }
+    match list_prefix(body) {
+        Some(prefix) if prefix.is_empty() => Some(quote.to_owned()),
+        Some(prefix) => Some(format!("\n{quote}{prefix}")),
+        None if !quote.is_empty() => Some(format!("\n{quote}")),
+        None => None,
+    }
+}
+
+fn list_prefix(line: &str) -> Option<String> {
     let body = line.trim_start_matches([' ', '\t']);
     let text = list_text(body)?;
     let marker = body.chars().next()?;
@@ -336,7 +374,7 @@ fn next_item(line: &str) -> Option<String> {
         prefix.push_str("[ ]");
         prefix.push_str(&content[..content.len() - content.trim_start_matches([' ', '\t']).len()]);
     }
-    Some(format!("\n{prefix}"))
+    Some(prefix)
 }
 
 // Scan only on likely list items. Parsing the entire Markdown document on
@@ -344,7 +382,18 @@ fn next_item(line: &str) -> Option<String> {
 fn list_context(before: &str, line: &str) -> bool {
     let mut fence = None;
     for previous in before.lines() {
-        let body = previous.trim_start_matches([' ', '\t']);
+        let (prefix, rest) = split_quote(previous);
+        let depth = prefix.matches('>').count();
+        // Leaving the blockquote implicitly closes a fence opened in it.
+        if let Some((_, _, opening_depth)) = fence {
+            if depth > opening_depth {
+                continue;
+            }
+            if depth < opening_depth {
+                fence = None;
+            }
+        }
+        let body = rest.trim_start_matches([' ', '\t']);
         let body = if fence.is_none() {
             list_text(body).unwrap_or(body)
         } else {
@@ -353,16 +402,17 @@ fn list_context(before: &str, line: &str) -> bool {
         if let Some(ch @ ('`' | '~')) = body.chars().next() {
             let rest = body.trim_start_matches(ch);
             let len = body.len() - rest.len();
-            if let Some((open, width)) = fence {
+            if let Some((open, width, _)) = fence {
                 if open == ch && len >= width && rest.trim().is_empty() {
                     fence = None;
                 }
             } else if len >= 3 && (ch == '~' || !rest.contains('`')) {
-                fence = Some((ch, len));
+                fence = Some((ch, len, depth));
             }
         }
     }
-    if fence.is_some() {
+    let (prefix, line) = split_quote(line);
+    if fence.is_some_and(|(_, _, depth)| depth <= prefix.matches('>').count()) {
         return false;
     }
     // Four columns at the top level are indented code. Continue deeper
@@ -373,7 +423,9 @@ fn list_context(before: &str, line: &str) -> bool {
             .rev()
             .take_while(|s| !s.trim().is_empty())
             .any(|s| {
-                !s.starts_with("    ")
+                let (parent, s) = split_quote(s);
+                parent == prefix
+                    && !s.starts_with("    ")
                     && !s.trim_start_matches(' ').starts_with('\t')
                     && list_text(s.trim_start()).is_some()
             });
@@ -382,7 +434,7 @@ fn list_context(before: &str, line: &str) -> bool {
 }
 
 fn format_line(line: &str, format: Format) -> String {
-    let body = line.trim_start_matches([' ', '\t']);
+    let body = split_quote(line).1.trim_start_matches([' ', '\t']);
     let indent = &line[..line.len() - body.len()];
     if matches!(format, Format::Heading) {
         let rest = body.trim_start_matches('#');
@@ -671,6 +723,10 @@ mod tests {
     fn continue_lists_without_treating_code_or_rules_as_items() {
         for (line, next) in [
             ("+ a", "\n+ "),
+            ("  > ", ""),
+            ("> > ", "> "),
+            (">   - [ ] ", "> "),
+            (">   - [x] item", "\n>   - [ ] "),
             ("  09.  [X] кофе", "\n  10.  [ ] "),
             ("  2)\t日", "\n  3)\t"),
             ("- [x]link", "\n- "),
@@ -758,6 +814,54 @@ mod tests {
         assert_eq!(test_support::contents(cx, Scope::Inbox), ["* 水"]);
         keys(cx, window, &["shift-enter", "text:Next"]);
         assert_eq!(test_support::contents(cx, Scope::Inbox), ["* 水\nNext"]);
+    }
+
+    #[gpui_kit::test]
+    fn pasted_nested_quote_continues_and_exits_one_level_per_enter(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _) = open(cx);
+        let pasted = "> Notes\n> > 09. [x] café 🍵";
+        cx.update(|c| c.write_to_clipboard(gpui_kit::ClipboardItem::new_string(pasted.into())));
+        keys(cx, window, &["secondary-v"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [pasted]);
+        keys(cx, window, &["enter"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [format!("{pasted}\n> > 10. [ ] ")]
+        );
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [pasted]);
+        keys(
+            cx,
+            window,
+            &[
+                "end",
+                "enter",
+                "enter",
+                "enter",
+                "text:quote",
+                "enter",
+                "text:more",
+            ],
+        );
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [format!("{pasted}\n> quote\n> more")]
+        );
+    }
+
+    #[test]
+    fn quote_markers_stay_outside_tasks_headings_and_code() {
+        assert_eq!(
+            format_line(">   - [X] item", Format::Task),
+            ">   - [ ] item"
+        );
+        assert_eq!(format_line(">> title", Format::Heading), ">> # title");
+        assert!(!list_context("> ~~~\n", "> - code"));
+        assert!(list_context("> ~~~\n", "- outside"));
+        assert!(!list_context("~~~\n> ~~~\n", "- still code"));
+        assert!(!list_context("> text\n", ">     - code"));
+        assert!(list_context("> - parent\n", ">     - nested"));
     }
 
     #[gpui_kit::test]

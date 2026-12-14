@@ -10,7 +10,6 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::SearchableVec;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::select::SelectState;
-use gpui_kit::component::text::TextView;
 
 use super::*;
 use crate::i18n::tr;
@@ -306,19 +305,6 @@ impl DraftsWindow {
                 })
         });
         focus.focus(window, cx);
-    }
-
-    pub(super) fn preview(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = SharedString::from(self.editor.read(cx).action_text(cx));
-        window.open_dialog(cx, move |dialog, _, _| {
-            dialog.title(tr("Markdown Preview")).child(
-                div().h_96().child(
-                    TextView::markdown("draft-preview", text.clone())
-                        .selectable(true)
-                        .scrollable(true),
-                ),
-            )
-        });
     }
 
     pub(super) fn history(&self, window: &mut Window, cx: &mut Context<Self>) {

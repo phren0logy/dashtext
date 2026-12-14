@@ -91,9 +91,9 @@ pub(crate) fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action(tr("Heading"), commands::MarkdownHeading),
             MenuItem::action(tr("Toggle Checklist"), commands::ToggleChecklist),
             MenuItem::action(tr("Find and Replace"), commands::FindReplace),
-            MenuItem::action(tr("Check Writing…"), commands::CheckWriting).disabled(in_trash),
+            MenuItem::action(tr("Check Writing…"), commands::CheckWriting)
+                .disabled(no_draft || in_trash),
             MenuItem::action(tr("Draft Outline…"), commands::DraftOutline),
-            MenuItem::action(tr("Split Preview"), commands::ToggleSplitPreview),
             MenuItem::action(tr("Focus Mode"), commands::ToggleFocusMode),
         ]),
         Menu::new(tr("Library")).items([
@@ -112,7 +112,7 @@ pub(crate) fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action(tr("Edit in Heddly…"), commands::EditSystemTags)
                 .disabled(no_draft || in_trash),
             MenuItem::action(tr("Browse Heddly"), commands::BrowseSystemTags),
-            MenuItem::action(tr("Markdown Preview"), commands::Preview),
+            MenuItem::action(tr("Markdown Preview"), commands::ToggleSplitPreview),
             MenuItem::action(tr("Version History…"), commands::History)
                 .disabled(no_draft || in_trash),
             MenuItem::action(tr("Run Action…"), commands::RunAction).disabled(in_trash),

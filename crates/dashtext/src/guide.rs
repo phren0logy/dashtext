@@ -192,6 +192,12 @@ fn rows(w: &Window, cx: &App) -> Vec<Row> {
         tr("Clear search, then return to editor"),
         &gpui_kit::base::actions::Cancel,
     );
+    add(
+        tr("Editor"),
+        editor,
+        tr("Markdown Preview"),
+        &commands::ToggleSplitPreview,
+    );
     add(tr("Editor"), editor, tr("Focus list"), &commands::FocusList);
     for (label, command) in [
         (tr("Save to Inbox"), &commands::SaveCapture as &dyn Action),
@@ -276,6 +282,24 @@ fn key_names(key: &str) -> String {
         .replace('↓', "Down")
 }
 
+// Keycaps follow platform order. Search also accepts e.g. Cmd-Shift-M for ⇧⌘M.
+fn chord_matches(word: &str, names: &str) -> bool {
+    if !word.contains(['+', '-']) {
+        return false;
+    }
+    let mut query = word.split(['+', '-']).collect::<Vec<_>>();
+    let key = names.to_lowercase().replace("command", "cmd");
+    let mut parts = key.split('+').collect::<Vec<_>>();
+    for part in &mut query {
+        if *part == "command" {
+            *part = "cmd";
+        }
+    }
+    query.sort_unstable();
+    parts.sort_unstable();
+    query == parts
+}
+
 struct Guide {
     rows: Vec<Row>,
     visible: Vec<usize>,
@@ -291,11 +315,22 @@ impl Guide {
             .filter_map(|(index, row)| {
                 let names = key_names(&row.key);
                 let short = names.replace("Command", "Cmd");
-                let text = format!("{} {} {} {names} {short}", row.group, row.name, row.key)
-                    .to_lowercase();
+                let aliases = if row.name == tr("Check Writing…") {
+                    format!(
+                        "Harper spelling grammar {}",
+                        tr("Spelling and grammar (English)")
+                    )
+                } else {
+                    String::new()
+                };
+                let text = format!(
+                    "{} {} {} {names} {short} {aliases}",
+                    row.group, row.name, row.key
+                )
+                .to_lowercase();
                 query
                     .split_whitespace()
-                    .all(|word| text.contains(word))
+                    .all(|word| text.contains(word) || chord_matches(word, &names))
                     .then_some(index)
             })
             .collect();
@@ -478,6 +513,15 @@ mod tests {
             guide.filter(query);
             assert_eq!(guide.visible, [0]);
         }
+        guide.rows[0].key = "⇧⌘M".into();
+        for query in ["cmd-shift-m", "Command+Shift+M", "shift+cmd+m"] {
+            guide.filter(query);
+            assert_eq!(guide.visible, [0]);
+        }
+        guide.rows[0].name = tr("Check Writing…").into();
+        guide.rows[0].key = "F7".into();
+        guide.filter("Harper grammar spelling");
+        assert_eq!(guide.visible, [0]);
         assert_eq!(key_names("⌥⇧⌘→"), "Option+Shift+Command+Right");
     }
 

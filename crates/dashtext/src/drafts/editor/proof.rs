@@ -1,5 +1,6 @@
 //! Offline English checks. Only the saved editor starts a Harper worker.
 //! The queue holds one waiting snapshot, even when linting trails typing.
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -9,16 +10,27 @@ use dashtext_core::DraftId;
 use gpui_kit::App;
 use gpui_kit::AppContext as _;
 use gpui_kit::Context;
+use gpui_kit::Entity;
 use gpui_kit::Focusable as _;
+use gpui_kit::HighlightStyle;
+use gpui_kit::InteractiveElement as _;
 use gpui_kit::ParentElement as _;
 use gpui_kit::SharedString;
 use gpui_kit::Styled as _;
 use gpui_kit::Task;
+use gpui_kit::UnderlineStyle;
 use gpui_kit::WeakEntity;
 use gpui_kit::Window;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::IndexPath;
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::h_flex;
+use gpui_kit::component::input::TextDecoration;
+use gpui_kit::component::input::TextDecorationCollection;
 use gpui_kit::component::list::List;
 use gpui_kit::component::list::ListDelegate;
 use gpui_kit::component::list::ListItem;
@@ -29,6 +41,7 @@ use gpui_kit::div;
 use harper_core::Dialect;
 use harper_core::Document;
 use harper_core::linting::LintGroup;
+use harper_core::linting::LintKind;
 use harper_core::linting::Linter;
 use harper_core::linting::Suggestion;
 use harper_core::remove_overlaps;
@@ -42,6 +55,7 @@ use crate::i18n::tr;
 use crate::preferences::Preferences;
 use crate::preferences::WritingChecks;
 
+const DICTIONARY: &str = "writing.dictionary";
 const LIMIT: usize = 1024 * 1024;
 
 #[derive(Default)]
@@ -49,7 +63,16 @@ pub(super) struct Proof {
     task: Option<Task<()>>,
     worker: Option<Sender<Job>>,
     result: Option<Rc<Report>>,
-    checking: bool,
+    checking: Check,
+    marks: Option<TextDecorationCollection>,
+}
+
+#[derive(Default)]
+enum Check {
+    #[default]
+    Idle,
+    Background,
+    Review(Range<usize>),
 }
 
 struct Job {
@@ -57,13 +80,16 @@ struct Job {
     reply: Sender<Vec<Finding>>,
 }
 
+#[derive(Clone)]
 struct Report {
     id: DraftId,
     text: SharedString,
     findings: Vec<Finding>,
 }
 
+#[derive(Clone)]
 struct Finding {
+    spelling: bool,
     range: Range<usize>,
     line: usize,
     message: String,
@@ -117,6 +143,9 @@ fn check(group: &mut LintGroup, text: &str) -> Vec<Finding> {
                 }
             });
             Some(Finding {
+                spelling: lint.lint_kind == LintKind::Spelling
+                    && original.chars().any(char::is_alphabetic)
+                    && !original.contains(char::is_whitespace),
                 range,
                 line,
                 message: lint.message,
@@ -126,7 +155,74 @@ fn check(group: &mut LintGroup, text: &str) -> Vec<Finding> {
         .collect()
 }
 
+impl Report {
+    fn rows(&self, selection: &Range<usize>) -> Vec<usize> {
+        self.findings
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| {
+                (selection.is_empty()
+                    || (selection.start <= f.range.start && f.range.end <= selection.end))
+                    .then_some(i)
+            })
+            .collect()
+    }
+
+    fn exclude_words(&mut self, words: &BTreeSet<String>) {
+        if !words.is_empty() {
+            self.findings.retain(|f| {
+                !f.spelling || !words.contains(&self.text[f.range.clone()].to_lowercase())
+            });
+        }
+    }
+}
+
 impl DraftEditor {
+    fn dictionary(&self, c: &App) -> serde_json::Result<BTreeSet<String>> {
+        Ok(self
+            .library
+            .read(c)
+            .setting(DICTIONARY)
+            .map(|value| serde_json::from_str(&value))
+            .transpose()?
+            .unwrap_or_default())
+    }
+
+    fn learn_word(&self, word: &str, c: &App) -> anyhow::Result<BTreeSet<String>> {
+        let mut words = self.dictionary(c)?;
+        words.insert(word.to_lowercase());
+        self.library
+            .read(c)
+            .set_setting(DICTIONARY, &serde_json::to_string(&words)?)?;
+        Ok(words)
+    }
+
+    fn mark_report(&mut self, report: Rc<Report>, c: &mut Context<Self>) {
+        let style = HighlightStyle {
+            underline: Some(UnderlineStyle {
+                thickness: 1.0.into(),
+                color: Some(c.theme().muted_foreground),
+                wavy: true,
+            }),
+            ..Default::default()
+        };
+        let marks = report
+            .findings
+            .iter()
+            .map(|f| TextDecoration::new(f.range.clone(), style))
+            .collect::<Vec<_>>();
+        if let Some(layer) = &self.proof.marks {
+            layer.set(marks, c);
+        } else if !marks.is_empty() {
+            self.proof.marks = Some(
+                self.input
+                    .update(c, |input, c| input.create_decorations_collection(marks, c)),
+            );
+        }
+        self.proof.result = Some(report);
+        c.notify();
+    }
+
     fn writable(&self) -> Option<DraftId> {
         self.draft()
             .filter(|d| d.folder() != Folder::Trash)
@@ -135,8 +231,12 @@ impl DraftEditor {
 
     pub(super) fn schedule_proof(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.proof.task = None;
-        self.proof.result = None;
-        self.proof.checking = false;
+        if self.proof.result.take().is_some()
+            && let Some(layer) = &self.proof.marks
+        {
+            layer.clear(cx);
+        }
+        self.proof.checking = Check::Idle;
         if Preferences::current(cx).writing_checks != WritingChecks::Always
             || self.role != EditorRole::Main
         {
@@ -155,8 +255,16 @@ impl DraftEditor {
     }
 
     pub(super) fn check_writing(&mut self, w: &mut Window, c: &mut Context<Self>) {
-        if self.proof.checking {
-            return;
+        // F7 can arrive during a long background pass. Reuse that pass, but
+        // review only if the selection at the time of the request still matches.
+        match self.proof.checking {
+            Check::Review(_) => return,
+            Check::Background => {
+                self.proof.checking = Check::Review(self.selection(c));
+                c.notify();
+                return;
+            }
+            Check::Idle => {}
         }
         if self.proof.result.is_some() {
             self.review_proof(w, c);
@@ -181,7 +289,6 @@ impl DraftEditor {
         if text.trim().is_empty() {
             return;
         }
-        let selection = self.selection(c);
         let (reply, rx) = async_channel::bounded(1);
         if self.proof.worker.is_none() {
             self.proof.worker = worker().ok();
@@ -199,13 +306,17 @@ impl DraftEditor {
             }
             return;
         }
-        self.proof.checking = manual;
+        self.proof.checking = if manual {
+            Check::Review(self.selection(c))
+        } else {
+            Check::Background
+        };
         c.notify();
         self.proof.task = Some(c.spawn_in(w, async move |this, cx| {
             let result = rx.recv().await;
             _ = cx.update(|w, c| {
                 this.update(c, |editor, c| {
-                    editor.proof.checking = false;
+                    let request = std::mem::take(&mut editor.proof.checking);
                     if Preferences::current(c).writing_checks != WritingChecks::Always {
                         editor.proof.worker = None;
                     }
@@ -215,7 +326,7 @@ impl DraftEditor {
                     }
                     let Ok(findings) = result else {
                         editor.proof.worker = None;
-                        if manual {
+                        if matches!(request, Check::Review(_)) {
                             w.push_notification(
                                 Notification::error(tr("Writing check failed.")),
                                 c,
@@ -223,8 +334,12 @@ impl DraftEditor {
                         }
                         return;
                     };
-                    editor.proof.result = Some(Rc::new(Report { id, text, findings }));
-                    if manual
+                    let mut report = Report { id, text, findings };
+                    if let Ok(words) = editor.dictionary(c) {
+                        report.exclude_words(&words);
+                    }
+                    editor.mark_report(Rc::new(report), c);
+                    if let Check::Review(selection) = request
                         && !w.has_active_dialog(c)
                         && editor.focus_handle(c).is_focused(w)
                         && editor.selection(c) == selection
@@ -238,7 +353,7 @@ impl DraftEditor {
 
     pub(in crate::drafts) fn proof_label(&self) -> Option<String> {
         self.writable()?;
-        if self.proof.checking {
+        if matches!(self.proof.checking, Check::Review(_)) {
             return Some(tr("Checking writing…").into());
         }
         let n = self.proof.result.as_ref()?.findings.len();
@@ -250,16 +365,7 @@ impl DraftEditor {
             return;
         };
         let selection = self.selection(c);
-        let rows: Vec<_> = report
-            .findings
-            .iter()
-            .enumerate()
-            .filter_map(|(i, f)| {
-                (selection.is_empty()
-                    || (selection.start <= f.range.start && f.range.end <= selection.end))
-                    .then_some(i)
-            })
-            .collect();
+        let rows = report.rows(&selection);
         if rows.is_empty() {
             w.push_notification(Notification::info(tr("No writing suggestions.")), c);
             return;
@@ -268,6 +374,7 @@ impl DraftEditor {
             owner: c.weak_entity(),
             report,
             rows,
+            selection,
             selected: None,
         };
         let list = c.new(|c| {
@@ -276,7 +383,15 @@ impl DraftEditor {
             state
         });
         let focus = list.focus_handle(c);
-        w.open_dialog(c, move |dialog, _, _| {
+        w.open_dialog(c, move |dialog, _, c| {
+            let keys = list.clone();
+            let ignore = list.clone();
+            let learn = list.clone();
+            let spelling = list
+                .read(c)
+                .delegate()
+                .current()
+                .is_some_and(|f| f.spelling);
             dialog
                 .title(tr("Check Writing…"))
                 .child(
@@ -284,7 +399,45 @@ impl DraftEditor {
                         .text_sm()
                         .child(tr("Enter to apply or select · Esc to cancel")),
                 )
-                .child(List::new(&list).h_56())
+                .child(
+                    div()
+                        .on_key_down(move |e, w, c| {
+                            if e.keystroke.modifiers != gpui_kit::Modifiers::default() {
+                                return;
+                            }
+                            let learn = match e.keystroke.key.as_str() {
+                                "i" => false,
+                                "d" => true,
+                                _ => return,
+                            };
+                            w.prevent_default();
+                            c.stop_propagation();
+                            if !e.is_held {
+                                Review::dismiss(&keys, learn, w, c);
+                            }
+                        })
+                        .child(List::new(&list).h_56()),
+                )
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .child(
+                            Button::new("ignore-once")
+                                .small()
+                                .ghost()
+                                .label(tr("I  Ignore once"))
+                                .on_click(move |_, w, c| Review::dismiss(&ignore, false, w, c)),
+                        )
+                        .child(
+                            Button::new("learn-word")
+                                .small()
+                                .ghost()
+                                .disabled(!spelling)
+                                .label(tr("D  Add to dictionary"))
+                                .on_click(move |_, w, c| Review::dismiss(&learn, true, w, c)),
+                        ),
+                )
         });
         focus.focus(w, c);
     }
@@ -294,7 +447,83 @@ struct Review {
     owner: WeakEntity<DraftEditor>,
     report: Rc<Report>,
     rows: Vec<usize>,
+    selection: Range<usize>,
     selected: Option<IndexPath>,
+}
+
+impl Review {
+    fn current(&self) -> Option<&Finding> {
+        self.report
+            .findings
+            .get(*self.rows.get(self.selected?.row)?)
+    }
+
+    fn dismiss(list: &Entity<ListState<Self>>, learn: bool, w: &mut Window, c: &mut App) {
+        list.update(c, |state, c| {
+            let review = state.delegate_mut();
+            let Some(index) = review.selected else { return };
+            let Some(&row) = review.rows.get(index.row) else {
+                return;
+            };
+            let report = &mut review.report;
+            if learn && !report.findings[row].spelling {
+                return;
+            }
+            let Ok(Some(())) = review.owner.update(c, |editor, c| {
+                if editor.writable() != Some(report.id)
+                    || !editor
+                        .proof
+                        .result
+                        .as_ref()
+                        .is_some_and(|active| Rc::ptr_eq(active, report))
+                    || editor.input.read(c).value() != report.text
+                {
+                    w.close_dialog(c);
+                    w.push_notification(
+                        Notification::info(tr("Draft changed. Check writing again.")),
+                        c,
+                    );
+                    return None;
+                }
+                let words = if learn {
+                    let Ok(words) =
+                        editor.learn_word(&report.text[report.findings[row].range.clone()], c)
+                    else {
+                        w.push_notification(
+                            Notification::error(tr("Could not save the dictionary.")),
+                            c,
+                        );
+                        return None;
+                    };
+                    Some(words)
+                } else {
+                    None
+                };
+                // Release the editor's reference so a long report can be filtered in place.
+                editor.proof.result = None;
+                let next = Rc::make_mut(report);
+                if let Some(words) = words {
+                    next.exclude_words(&words);
+                } else {
+                    next.findings.remove(row);
+                }
+                editor.mark_report(Rc::clone(report), c);
+                Some(())
+            }) else {
+                return;
+            };
+            review.rows = report.rows(&review.selection);
+            if review.rows.is_empty() {
+                w.close_dialog(c);
+                return;
+            }
+            let row = index.row.min(review.rows.len() - 1);
+            state.set_selected_index(Some(IndexPath::new(row)), w, c);
+            state.scroll_to_selected_item(w, c);
+            state.focus(w, c);
+            c.notify();
+        });
+    }
 }
 
 impl ListDelegate for Review {
@@ -382,7 +611,7 @@ mod tests {
 
     #[test]
     fn harper_ranges_are_utf8_and_skip_markdown_code() {
-        let text = "🐙 café.\n\nWe will definately go.\n\n`problmcode`\n\n```rust\nlet problmfence = 1;\n```\n";
+        let text = "🐙 café.\n\nWe will definately go to Zorpfloxia.\n\n`problmcode`\n\n```rust\nlet problmfence = 1;\n```\n";
         let (reply, rx) = async_channel::bounded(1);
         let tx = worker().expect("worker");
         tx.try_send(Job {
@@ -395,10 +624,16 @@ mod tests {
             && &text[f.range.clone()] == "definately"
             && f.replacement.as_deref() == Some("definitely")));
         assert!(results.iter().all(|f| f.line <= 3));
+        assert!(
+            results
+                .iter()
+                .any(|f| f.spelling && &text[f.range.clone()] == "Zorpfloxia")
+        );
     }
 
     fn typo() -> Vec<Finding> {
         vec![Finding {
+            spelling: true,
             range: 0..3,
             line: 1,
             message: "Spelling".into(),
@@ -413,11 +648,7 @@ mod tests {
             c.new(|c| DraftEditor::new(Library::global(c), w, c))
         });
         cx.update_window(window.into(), |_, w, c| {
-            editor
-                .read(c)
-                .input
-                .clone()
-                .update(c, |input, c| input.focus(w, c));
+            editor.focus_handle(c).focus(w, c);
             w.input("teh", c);
         })
         .expect("type");
@@ -446,6 +677,10 @@ mod tests {
         cx.executor().advance_clock(Duration::from_millis(100));
         cx.run_until_parked();
         let first: Job = rx.try_recv().expect("initial automatic check");
+        cx.update_window(window.into(), |_, w, c| w.press("f7", c))
+            .expect("review pending check");
+        cx.run_until_parked();
+        assert!(rx.is_empty() && !first.reply.is_closed());
         cx.update_window(window.into(), |_, w, c| w.input("!", c))
             .expect("edit");
         cx.run_until_parked();
@@ -470,6 +705,16 @@ mod tests {
         .expect("apply");
         cx.run_until_parked();
         assert_eq!(cx.update(|c| editor.read(c).action_text(c)), "the!");
+        assert!(cx.update(|c| {
+            editor
+                .read(c)
+                .proof
+                .marks
+                .as_ref()
+                .expect("marks")
+                .get_ranges(c)
+                .is_empty()
+        }));
         cx.update_window(window.into(), |_, w, c| w.press("secondary-z", c))
             .expect("undo");
         cx.run_until_parked();
@@ -497,6 +742,84 @@ mod tests {
         .expect("cancel");
         cx.run_until_parked();
         assert_eq!(cx.update(|c| editor.read(c).action_text(c)), "teh!");
+    }
+
+    #[gpui_kit::test]
+    fn review_ignores_one_and_learns_only_spelling(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = test_support::open(cx, |w, c| {
+            c.new(|c| DraftEditor::new(Library::global(c), w, c))
+        });
+        let text = "🐙 Zorp zorp Zorp zorp";
+        cx.update_window(window.into(), |_, w, c| {
+            editor.read(c).input.clone().update(c, |input, c| {
+                input.focus(w, c);
+                input.replace(text, w, c);
+            });
+        })
+        .expect("seed");
+        cx.run_until_parked();
+        let marks = cx
+            .update_window(window.into(), |_, w, c| {
+                editor.update(c, |ed, c| {
+                    let findings = [5, 10, 15, 20]
+                        .map(|start| Finding {
+                            spelling: start != 20,
+                            range: start..start + 4,
+                            line: 1,
+                            message: "Example".into(),
+                            replacement: None,
+                        })
+                        .to_vec();
+                    let report = Report {
+                        id: ed.writable().expect("draft"),
+                        text: text.into(),
+                        findings,
+                    };
+                    ed.mark_report(Rc::new(report), c);
+                    ed.review_proof(w, c);
+                    ed.proof.marks.clone().expect("underlines")
+                })
+            })
+            .expect("review");
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|c| marks.get_ranges(c)),
+            [5..9, 10..14, 15..19, 20..24]
+        );
+        for key in ["down", "i"] {
+            cx.update_window(window.into(), |_, w, c| w.press(key, c))
+                .expect("ignore");
+            cx.run_until_parked();
+        }
+        assert_eq!(cx.update(|c| marks.get_ranges(c)), [5..9, 15..19, 20..24]);
+        assert!(cx.update(|c| editor.read(c).dictionary(c).expect("read").is_empty()));
+        for _ in 0..2 {
+            cx.update_window(window.into(), |_, w, c| w.press("d", c))
+                .expect("learn");
+            cx.run_until_parked();
+            cx.update(|c| {
+                assert_eq!(
+                    marks.get_ranges(c),
+                    std::iter::once(20..24).collect::<Vec<_>>()
+                );
+                assert_eq!(
+                    editor.read(c).dictionary(c).expect("persisted"),
+                    BTreeSet::from(["zorp".into()])
+                );
+                assert_eq!(editor.read(c).action_text(c), text);
+            });
+        }
+        cx.update_window(window.into(), |_, w, c| w.press("i", c))
+            .expect("ignore last");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, w, c| {
+            assert!(!w.has_active_dialog(c));
+            assert!(marks.get_ranges(c).is_empty());
+            assert!(editor.read(c).proof_label().is_none());
+            assert_eq!(editor.read(c).action_text(c), text);
+        })
+        .expect("closed");
     }
 
     #[gpui_kit::test]

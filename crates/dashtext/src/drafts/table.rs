@@ -40,11 +40,22 @@ pub(super) fn navigate(source: &str, selection: Range<usize>, forward: bool) -> 
     let columns = table.align.len();
     let mut cells = Vec::new();
     let mut current = None;
+    let pos = table.position.as_ref()?;
+    let mut end = pos.end.offset;
     for row in &table.children {
         let entries = row.children()?;
-        // Ragged rows can be ordinary prose immediately following a table.
-        if entries.len() != columns {
-            return None;
+        // GFM folds following prose into the table. Stop at a ragged row
+        // or a one-column line without a pipe so Tab never selects prose.
+        let bounds = row.position()?;
+        let start = bounds.start.offset;
+        if entries.len() != columns
+            || (columns == 1 && !source.get(start..bounds.end.offset)?.contains('|'))
+        {
+            end = source.get(..start)?.trim_end_matches(['\r', '\n']).len();
+            if selection.end > end {
+                return None;
+            }
+            break;
         }
         for cell in entries {
             let pos = cell.position()?;
@@ -57,7 +68,6 @@ pub(super) fn navigate(source: &str, selection: Range<usize>, forward: bool) -> 
             cells.push(cell);
         }
     }
-    let pos = table.position.as_ref()?;
     let target = if let Some(index) = current {
         if forward {
             index + 1
@@ -84,7 +94,6 @@ pub(super) fn navigate(source: &str, selection: Range<usize>, forward: bool) -> 
             insert: None,
         });
     }
-    let end = pos.end.offset;
     let raw = source.get(pos.start.offset..end)?;
     let indent = &raw[..raw.len() - raw.trim_start_matches(' ').len()];
     let newline = if raw.contains("\r\n") { "\r\n" } else { "\n" };
@@ -139,6 +148,21 @@ mod tests {
         }
         let source = "a|b\n-|-";
         assert_eq!(navigate(source, 0..3, true), None);
+    }
+
+    #[test]
+    fn append_before_prose_without_requiring_a_blank_line() {
+        for (table, row) in [
+            ("| a | b |\r\n| - | - |", "|  |  |"),
+            ("| a | b |\r\n| - | - |\r\n| café | 🍵 |", "|  |  |"),
+            ("|a|\r\n|-|\r\n|x|", "|  |"),
+        ] {
+            let source = format!("{table}\r\nFollowing paragraph");
+            let end = table.len();
+            let step = navigate(&source, end..end, true).expect("append");
+            assert_eq!(step.insert, Some((end, format!("\r\n{row}"))));
+            assert_eq!(navigate(&source, end + 3..end + 3, false), None);
+        }
     }
 
     #[test]

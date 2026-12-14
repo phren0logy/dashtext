@@ -426,6 +426,13 @@ expect "SELECT count(*) FROM drafts WHERE content='1. [x] First
 2. [ ] Second
 Done'" 1
 
+# Both preview keys leave the Markdown source ready for typing.
+press -M ctrl -k p -m ctrl
+press -d 20 ' in preview'
+press -M ctrl -M shift -k m -m shift -m ctrl
+press -d 20 '!'
+expect "SELECT count(*) FROM drafts WHERE content LIKE '%Done in preview!'" 1
+
 # Move out of the last table cell and type into the new row.
 press -M ctrl -k n -m ctrl
 press -d 15 '| A | B |' -k Return '| --- | --- |' -k Return '| one | two |' -k Left -k Left -k Tab 'extra'

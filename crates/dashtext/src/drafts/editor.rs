@@ -555,11 +555,18 @@ impl Render for DraftEditor {
         } else {
             None
         };
+        let compact_split =
+            self.split_preview() && window.viewport_size().width < window.rem_size() * 56.;
+        let padding = if compact_split {
+            gpui_kit::rems(0.5)
+        } else {
+            gpui_kit::rems(1.5)
+        };
         let editor = Editor::new(&self.input)
             .appearance(false)
             .readonly(readonly)
             .h_full()
-            .px_6()
+            .px(padding)
             .py_4()
             .font_family(font_family)
             .line_height(gpui_kit::relative(match prefs.spacing {
@@ -587,7 +594,7 @@ impl Render for DraftEditor {
                         .min_w_0()
                         .border_l_1()
                         .border_color(cx.theme().border)
-                        .px_6()
+                        .px(padding)
                         .py_4()
                         .child(
                             TextView::markdown("live-preview", preview)

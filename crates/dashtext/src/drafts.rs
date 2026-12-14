@@ -1004,12 +1004,15 @@ impl DraftsWindow {
                     .ghost()
                     .small()
                     .icon(IconName::Eye)
+                    .selected(self.editor.read(cx).split_preview())
                     .tooltip_with_action(
                         tr("Markdown preview"),
-                        &commands::Preview,
+                        &commands::ToggleSplitPreview,
                         Some(DRAFTS_CONTEXT),
                     )
-                    .on_click(|_, w, c| w.dispatch_action(commands::Preview.boxed_clone(), c)),
+                    .on_click(|_, w, c| {
+                        w.dispatch_action(commands::ToggleSplitPreview.boxed_clone(), c);
+                    }),
             )
             .map(|this| {
                 if in_trash {
@@ -1361,7 +1364,11 @@ impl DraftsWindow {
             .on_action(cx.listener(|_, _: &commands::BrowseSystemTags, w, c| related::browse(w, c)))
             .on_action(cx.listener(|this, _: &commands::EditTags, w, c| this.edit_tags(w, c)))
             .on_action(cx.listener(system_tags::edit_current))
-            .on_action(cx.listener(|this, _: &commands::Preview, w, c| this.preview(w, c)))
+            .on_action(cx.listener(|this, _: &commands::ToggleSplitPreview, w, c| {
+                this.focus_editor(w, c);
+                this.editor
+                    .update(c, |editor, c| editor.toggle_preview(w, c));
+            }))
             .on_action(cx.listener(|this, _: &commands::History, w, c| this.history(w, c)))
             .on_action(cx.listener(|this, _: &commands::NewWorkspace, w, c| {
                 this.edit_workspace(true, w, c);
@@ -1803,6 +1810,34 @@ mod tests {
         type_keys(cx, window, &["backspace", "secondary-n"]);
         assert!(test_support::contents(cx, Scope::All).is_empty());
         assert_eq!(test_support::contents(cx, Scope::Trash), ["x"]);
+    }
+
+    #[gpui_kit::test]
+    fn preview_shortcuts_share_an_editable_source_in_a_narrow_window(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &["# Saturday"]);
+        let (window, drafts) = open_drafts(cx);
+        cx.simulate_window_resize(
+            window.into(),
+            gpui_kit::size(gpui_kit::px(640.), gpui_kit::px(400.)),
+        );
+        cx.run_until_parked();
+        let split =
+            |cx: &mut TestAppContext| cx.update(|c| drafts.read(c).editor.read(c).split_preview());
+        type_keys(cx, window, &["secondary-f"]);
+        type_keys(cx, window, &["secondary-p"]);
+        assert!(split(cx));
+        assert!(!cx.update(|c| drafts.read(c).library_focused));
+        type_keys(cx, window, &["secondary-end", "text: market"]);
+        assert_eq!(
+            open_content(cx, &drafts).as_deref(),
+            Some("# Saturday market")
+        );
+        type_keys(cx, window, &["secondary-shift-m"]);
+        assert!(!split(cx));
+        type_keys(cx, window, &["secondary-p"]);
+        assert!(split(cx));
+        type_keys(cx, window, &["secondary-p"]);
+        assert!(!split(cx));
     }
 
     #[gpui_kit::test]

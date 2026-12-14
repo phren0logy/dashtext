@@ -28,7 +28,6 @@
   "Toggle Checklist": "Activer ou désactiver la liste à cocher",
   "Find and Replace": "Rechercher et remplacer",
   "Draft Outline…": "Plan du brouillon…",
-  "Split Preview": "Aperçu côte à côte",
   "Focus Mode": "Mode concentration",
   "Library": "Bibliothèque",
   "Quick Open…": "Ouverture rapide…",
@@ -535,5 +534,8 @@
   "Remove “%1”": "Supprimer « %1 »",
   "Select “%1”": "Sélectionner « %1 »",
   "Draft changed. Check writing again.": "Brouillon modifié. Relancez la vérification.",
-  "Enter to apply or select · Esc to cancel": "Entrée pour appliquer ou sélectionner · Échap pour annuler"
+  "Enter to apply or select · Esc to cancel": "Entrée pour appliquer ou sélectionner · Échap pour annuler",
+  "I  Ignore once": "I  Ignorer une fois",
+  "D  Add to dictionary": "D  Ajouter au dictionnaire",
+  "Could not save the dictionary.": "Impossible d’enregistrer le dictionnaire."
 }

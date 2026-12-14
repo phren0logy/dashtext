@@ -28,7 +28,6 @@
   "Toggle Checklist": "Toggle Checklist",
   "Find and Replace": "Find and Replace",
   "Draft Outline…": "Draft Outline…",
-  "Split Preview": "Split Preview",
   "Focus Mode": "Focus Mode",
   "Library": "Library",
   "Quick Open…": "Quick Open…",
@@ -535,5 +534,8 @@
   "Remove “%1”": "Remove “%1”",
   "Select “%1”": "Select “%1”",
   "Draft changed. Check writing again.": "Draft changed. Check writing again.",
-  "Enter to apply or select · Esc to cancel": "Enter to apply or select · Esc to cancel"
+  "Enter to apply or select · Esc to cancel": "Enter to apply or select · Esc to cancel",
+  "I  Ignore once": "I  Ignore once",
+  "D  Add to dictionary": "D  Add to dictionary",
+  "Could not save the dictionary.": "Could not save the dictionary."
 }

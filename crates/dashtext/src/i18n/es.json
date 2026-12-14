@@ -28,7 +28,6 @@
   "Toggle Checklist": "Activar o desactivar lista de tareas",
   "Find and Replace": "Buscar y reemplazar",
   "Draft Outline…": "Esquema del borrador…",
-  "Split Preview": "Vista previa en paralelo",
   "Focus Mode": "Modo de concentración",
   "Library": "Biblioteca",
   "Quick Open…": "Apertura rápida…",
@@ -535,5 +534,8 @@
   "Remove “%1”": "Eliminar «%1»",
   "Select “%1”": "Seleccionar «%1»",
   "Draft changed. Check writing again.": "El borrador cambió. Vuelve a revisar el texto.",
-  "Enter to apply or select · Esc to cancel": "Intro para aplicar o seleccionar · Esc para cancelar"
+  "Enter to apply or select · Esc to cancel": "Intro para aplicar o seleccionar · Esc para cancelar",
+  "I  Ignore once": "I  Ignorar una vez",
+  "D  Add to dictionary": "D  Añadir al diccionario",
+  "Could not save the dictionary.": "No se pudo guardar el diccionario."
 }

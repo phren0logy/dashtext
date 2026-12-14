@@ -28,7 +28,6 @@
   "Toggle Checklist": "Checkliste ein-/ausschalten",
   "Find and Replace": "Suchen und ersetzen",
   "Draft Outline…": "Entwurfsgliederung…",
-  "Split Preview": "Vorschau neben dem Text",
   "Focus Mode": "Fokusmodus",
   "Library": "Bibliothek",
   "Quick Open…": "Schnell öffnen…",
@@ -535,5 +534,8 @@
   "Remove “%1”": "„%1“ entfernen",
   "Select “%1”": "„%1“ auswählen",
   "Draft changed. Check writing again.": "Entwurf geändert. Text erneut prüfen.",
-  "Enter to apply or select · Esc to cancel": "Eingabe zum Anwenden oder Auswählen · Esc zum Abbrechen"
+  "Enter to apply or select · Esc to cancel": "Eingabe zum Anwenden oder Auswählen · Esc zum Abbrechen",
+  "I  Ignore once": "I  Einmal ignorieren",
+  "D  Add to dictionary": "D  Zum Wörterbuch hinzufügen",
+  "Could not save the dictionary.": "Wörterbuch konnte nicht gespeichert werden."
 }
