@@ -521,5 +521,19 @@
   "Result · %1 of %2 included": "Ergebnis · %1 von %2 übernommen",
   "Press 2 then Enter to copy the result instead.": "Drücke 2 und dann Enter, um stattdessen das Ergebnis zu kopieren.",
   "Clear search, then return to editor": "Suche leeren, dann zurück zum Editor",
-  "Edit selected draft": "Ausgewählten Entwurf bearbeiten"
+  "Edit selected draft": "Ausgewählten Entwurf bearbeiten",
+  "On demand": "Auf Abruf",
+  "Always": "Immer",
+  "Spelling and grammar (English)": "Rechtschreibung und Grammatik (Englisch)",
+  "Check Writing…": "Text prüfen…",
+  "Checking writing…": "Text wird geprüft…",
+  "Writing check failed.": "Textprüfung fehlgeschlagen.",
+  "Writing checks support drafts up to 1 MiB.": "Die Textprüfung unterstützt Entwürfe bis 1 MiB.",
+  "%1 writing suggestion": "%1 Korrekturvorschlag",
+  "%1 writing suggestions": "%1 Korrekturvorschläge",
+  "No writing suggestions.": "Keine Korrekturvorschläge.",
+  "Remove “%1”": "„%1“ entfernen",
+  "Select “%1”": "„%1“ auswählen",
+  "Draft changed. Check writing again.": "Entwurf geändert. Text erneut prüfen.",
+  "Enter to apply or select · Esc to cancel": "Eingabe zum Anwenden oder Auswählen · Esc zum Abbrechen"
 }

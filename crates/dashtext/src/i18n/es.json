@@ -521,5 +521,19 @@
   "Result · %1 of %2 included": "Resultado · %1 de %2 incluidos",
   "Press 2 then Enter to copy the result instead.": "Pulsa 2 y luego Enter para copiar el resultado en su lugar.",
   "Clear search, then return to editor": "Borrar la búsqueda y luego volver al editor",
-  "Edit selected draft": "Editar el borrador seleccionado"
+  "Edit selected draft": "Editar el borrador seleccionado",
+  "On demand": "A petición",
+  "Always": "Siempre",
+  "Spelling and grammar (English)": "Ortografía y gramática (inglés)",
+  "Check Writing…": "Revisar texto…",
+  "Checking writing…": "Revisando el texto…",
+  "Writing check failed.": "No se pudo revisar el texto.",
+  "Writing checks support drafts up to 1 MiB.": "La revisión admite borradores de hasta 1 MiB.",
+  "%1 writing suggestion": "%1 sugerencia de corrección",
+  "%1 writing suggestions": "%1 sugerencias de corrección",
+  "No writing suggestions.": "No hay sugerencias de corrección.",
+  "Remove “%1”": "Eliminar «%1»",
+  "Select “%1”": "Seleccionar «%1»",
+  "Draft changed. Check writing again.": "El borrador cambió. Vuelve a revisar el texto.",
+  "Enter to apply or select · Esc to cancel": "Intro para aplicar o seleccionar · Esc para cancelar"
 }

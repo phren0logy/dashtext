@@ -1,5 +1,6 @@
 #[path = "outline.rs"]
 mod outline;
+mod proof;
 #[cfg(test)]
 mod stability;
 #[path = "writing.rs"]
@@ -70,6 +71,7 @@ pub struct DraftEditor {
     role: EditorRole,
     focused_writing: bool,
     preview: Option<SharedString>,
+    proof: proof::Proof,
     save_task: Task<()>,
     // Continuous typing should never postpone autosave indefinitely.
     checkpoint: Option<Task<()>>,
@@ -108,6 +110,9 @@ impl DraftEditor {
                 });
                 c.notify();
             }),
+            cx.observe_global_in::<crate::preferences::Preferences>(window, |this, w, c| {
+                this.schedule_proof(w, c);
+            }),
             cx.subscribe_in(&input, window, Self::on_input_event),
             cx.on_app_quit(|this, cx| {
                 this.finish(cx);
@@ -124,6 +129,7 @@ impl DraftEditor {
             role: EditorRole::Main,
             focused_writing: false,
             preview: None,
+            proof: proof::Proof::default(),
             save_task: Task::ready(()),
             checkpoint: None,
             stats: TextStats::default(),
@@ -387,6 +393,7 @@ impl DraftEditor {
         let loaded = self.input.read(cx).value();
         self.refresh_summary(&loaded);
         self.saved_text = loaded;
+        self.schedule_proof(window, cx);
         self.error = None;
         cx.notify();
     }
@@ -469,6 +476,7 @@ impl DraftEditor {
                 } else {
                     self.schedule_save(window, cx);
                 }
+                self.schedule_proof(window, cx);
                 cx.notify();
             }
             InputEvent::Blur => self.save(cx),
@@ -498,6 +506,7 @@ impl DraftEditor {
         self.input
             .update(cx, |input, cx| input.set_value(text, window, cx));
         self.save(cx);
+        self.schedule_proof(window, cx);
     }
 
     pub fn stats(&self) -> TextStats {

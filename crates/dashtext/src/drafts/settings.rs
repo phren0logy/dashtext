@@ -14,6 +14,7 @@ struct Controls {
     typeface: Choice,
     spacing: Choice,
     width: Choice,
+    checking: Choice,
     motion: Choice,
     resident: Choice,
     #[cfg(windows)]
@@ -54,6 +55,12 @@ impl Controls {
                     tr("Double (2)"),
                 ],
                 p.spacing,
+                window,
+                cx,
+            ),
+            checking: choice(
+                vec![tr("On demand"), tr("Always")],
+                usize::from(p.writing_checks == crate::preferences::WritingChecks::Always),
                 window,
                 cx,
             ),
@@ -155,6 +162,11 @@ impl Controls {
             font: selected(&self.font, cx),
             typeface: selected(&self.typeface, cx),
             spacing: selected(&self.spacing, cx),
+            writing_checks: if selected(&self.checking, cx) == 1 {
+                crate::preferences::WritingChecks::Always
+            } else {
+                crate::preferences::WritingChecks::OnDemand
+            },
             writing_width: selected(&self.width, cx),
             reduce_motion: selected(&self.motion, cx) == 1,
             #[cfg(windows)]
@@ -244,6 +256,13 @@ impl DraftsWindow {
                             (tr("Line spacing"), &controls.spacing),
                             (tr("Focus mode width"), &controls.width),
                         ))
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .text_sm()
+                                .child(div().flex_1().child(tr("Spelling and grammar (English)")))
+                                .child(div().flex_1().child(Select::new(&controls.checking))),
+                        )
                         .child(controls.desktop_options())
                         .child(
                             h_flex()

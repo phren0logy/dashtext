@@ -16,6 +16,7 @@ pub struct Preferences {
     pub resident: bool,
     #[cfg(windows)]
     pub capture_shortcut: usize,
+    pub writing_checks: WritingChecks,
     pub writing_width: usize,
     pub reduce_motion: bool,
     pub tag_source: usize,
@@ -31,6 +32,13 @@ pub enum DraftSuggestions {
     #[serde(rename = "Local")]
     Heddly,
     Off,
+}
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum WritingChecks {
+    #[default]
+    OnDemand,
+    Always,
 }
 
 impl Global for Preferences {}

@@ -521,5 +521,19 @@
   "Result · %1 of %2 included": "Result · %1 of %2 included",
   "Press 2 then Enter to copy the result instead.": "Press 2 then Enter to copy the result instead.",
   "Clear search, then return to editor": "Clear search, then return to editor",
-  "Edit selected draft": "Edit selected draft"
+  "Edit selected draft": "Edit selected draft",
+  "On demand": "On demand",
+  "Always": "Always",
+  "Spelling and grammar (English)": "Spelling and grammar (English)",
+  "Check Writing…": "Check Writing…",
+  "Checking writing…": "Checking writing…",
+  "Writing check failed.": "Writing check failed.",
+  "Writing checks support drafts up to 1 MiB.": "Writing checks support drafts up to 1 MiB.",
+  "%1 writing suggestion": "%1 writing suggestion",
+  "%1 writing suggestions": "%1 writing suggestions",
+  "No writing suggestions.": "No writing suggestions.",
+  "Remove “%1”": "Remove “%1”",
+  "Select “%1”": "Select “%1”",
+  "Draft changed. Check writing again.": "Draft changed. Check writing again.",
+  "Enter to apply or select · Esc to cancel": "Enter to apply or select · Esc to cancel"
 }

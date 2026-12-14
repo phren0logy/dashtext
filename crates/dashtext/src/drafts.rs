@@ -1202,6 +1202,16 @@ impl DraftsWindow {
                             .flex_wrap()
                             .gap_x_3()
                             .gap_y_1()
+                            .children(editor.proof_label().map(|label| {
+                                let editor = self.editor.clone();
+                                Button::new("review-writing")
+                                    .ghost()
+                                    .small()
+                                    .label(label)
+                                    .on_click(move |_, w, c| {
+                                        editor.update(c, |editor, c| editor.review_proof(w, c));
+                                    })
+                            }))
                             .children(self.status_hint(window, cx))
                             .children(crate::guide::action(
                                 tr("Keyboard shortcuts"),

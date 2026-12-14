@@ -139,6 +139,13 @@ In a Markdown table, press `Tab` or `Shift+Tab` to move between cells. Tab in th
 
 Use the Format menu while the editor has focus. Click the brackets in a Markdown task to check it off. Brackets in fenced or indented code examples stay literal. Search returns to the library.
 
+Choose **Settings → Spelling and grammar (English)** to control [Harper](https://github.com/Automattic/harper), an offline American English checker.
+
+- **On demand** (default) starts a check with **Format → Check Writing…** or `F7`. Select text first to see only suggestions within that selection. Harper reads the draft locally for Markdown context.
+- **Always** checks the open draft in the background after a 900 ms pause. Click the suggestion count in the status bar or press `F7` to review. Nothing changes automatically.
+
+Use the arrow keys and Enter to apply one correction or select text that needs manual attention. Esc closes the review. Ordinary Undo reverses a correction. Editing invalidates old suggestions. Checks support drafts up to 1 MiB. Quick Capture never runs Harper.
+
 The split preview is read-only. For drafts larger than 32 KiB, the preview and word count refresh after a 400 ms pause or every two seconds during continuous typing. Shorter notes update as you type.
 
 **Focus Mode** (`Ctrl+Shift+F`) hides navigation and centers the text. Choose a width of 60, 72 (default) or 90 columns in Settings, or use the full window. The measure follows your font size and shrinks to fit narrow tiles. Settings also lets you change the typeface and line spacing or select **Reduce motion** to skip the brief fades when switching drafts and workspaces.
@@ -338,6 +345,7 @@ The [AI editing guide](resources/actions.md#edit-with-ai) lists which shortcuts 
 | Bold / italic / inline code | `Ctrl+B` / `Ctrl+I` / `Ctrl+E` |
 | Heading / checklist | `Ctrl+Alt+H` / `Ctrl+Shift+X` |
 | Find and replace | `Ctrl+Shift+R` |
+| Check Writing | `F7` |
 | Split preview / focus mode | `Ctrl+Shift+M` / `Ctrl+Shift+F` |
 | New draft | `Ctrl+N` |
 | Save now or retry a failed save | `Ctrl+S` |

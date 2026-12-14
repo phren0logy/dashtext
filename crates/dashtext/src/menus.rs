@@ -91,6 +91,7 @@ pub(crate) fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action(tr("Heading"), commands::MarkdownHeading),
             MenuItem::action(tr("Toggle Checklist"), commands::ToggleChecklist),
             MenuItem::action(tr("Find and Replace"), commands::FindReplace),
+            MenuItem::action(tr("Check Writing…"), commands::CheckWriting).disabled(in_trash),
             MenuItem::action(tr("Draft Outline…"), commands::DraftOutline),
             MenuItem::action(tr("Split Preview"), commands::ToggleSplitPreview),
             MenuItem::action(tr("Focus Mode"), commands::ToggleFocusMode),

@@ -521,5 +521,19 @@
   "Result · %1 of %2 included": "Résultat · %1 sur %2 retenues",
   "Press 2 then Enter to copy the result instead.": "Appuyez sur 2 puis sur Enter pour copier le résultat à la place.",
   "Clear search, then return to editor": "Effacer la recherche, puis revenir à l’éditeur",
-  "Edit selected draft": "Modifier le brouillon sélectionné"
+  "Edit selected draft": "Modifier le brouillon sélectionné",
+  "On demand": "À la demande",
+  "Always": "Toujours",
+  "Spelling and grammar (English)": "Orthographe et grammaire (anglais)",
+  "Check Writing…": "Vérifier le texte…",
+  "Checking writing…": "Vérification du texte…",
+  "Writing check failed.": "Échec de la vérification du texte.",
+  "Writing checks support drafts up to 1 MiB.": "La vérification accepte les brouillons de 1 Mio maximum.",
+  "%1 writing suggestion": "%1 suggestion de correction",
+  "%1 writing suggestions": "%1 suggestions de correction",
+  "No writing suggestions.": "Aucune suggestion de correction.",
+  "Remove “%1”": "Supprimer « %1 »",
+  "Select “%1”": "Sélectionner « %1 »",
+  "Draft changed. Check writing again.": "Brouillon modifié. Relancez la vérification.",
+  "Enter to apply or select · Esc to cancel": "Entrée pour appliquer ou sélectionner · Échap pour annuler"
 }

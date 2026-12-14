@@ -68,6 +68,9 @@ impl DraftEditor {
             .on_action(cx.listener(|this, _: &commands::ToggleChecklist, w, c| {
                 this.format(Format::Task, w, c);
             }))
+            .on_action(cx.listener(|this, _: &commands::CheckWriting, w, c| {
+                this.check_writing(w, c);
+            }))
             .on_action(cx.listener(|this, _: &commands::DraftOutline, w, c| {
                 this.outline(w, c);
             }))
