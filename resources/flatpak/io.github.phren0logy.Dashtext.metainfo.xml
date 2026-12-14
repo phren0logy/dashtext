@@ -28,6 +28,9 @@
   <content_rating type="oars-1.1"/>
   <supports><control>keyboard</control><control>pointing</control></supports>
   <releases>
+    <release version="0.12.2" date="2026-12-14">
+      <description><p>Quick Capture keeps tag suggestions visible in narrow windows. Search handles empty results and large libraries more efficiently.</p></description>
+    </release>
     <release version="0.12.1" date="2026-12-14">
       <description><p>Process Inbox now ignores draft shortcuts when another writer moves the selected draft out of the Inbox.</p></description>
     </release>

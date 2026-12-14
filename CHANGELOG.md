@@ -18,6 +18,14 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.12.2 — 2026-12-14
+
+- Keep Quick Capture controls accessible in small windows and preserve the highlighted tag across focus changes.
+- Route Mac editing and Close Window commands to the active capture panel, even above an open draft.
+- Avoid opening an unrelated draft from an empty search. Format list rows as they become visible.
+- Prevent held Enter from applying a suggestion. Show the review destination and the number of included changes.
+- Improve editing instructions to preserve the difference between completed work and requests.
+
 ## 0.12.1 — 2026-12-14
 
 - Process Inbox shortcuts now require the selected Inbox draft to match the editor. After a draft moves elsewhere, pressing T can no longer trash it from the old Inbox selection.
