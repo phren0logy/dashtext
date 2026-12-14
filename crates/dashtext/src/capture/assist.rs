@@ -95,6 +95,7 @@ impl CaptureSource {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<()> {
+        self.check(cx)?;
         self.owner.update(cx, |this, cx| {
             // Use the same path as typing, including undo and delayed recovery.
             this.input.update(cx, |input, cx| {

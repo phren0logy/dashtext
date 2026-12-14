@@ -97,21 +97,22 @@ impl CaptureWindow {
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let library = Library::global(cx);
-        let stashed = library.read(cx).capture_buffer().unwrap_or_else(|error| {
-            log::warn!("could not restore unsaved capture text: {error:#}");
-            String::new()
-        });
+        let (stashed, saved_tags, flagged) =
+            library.read(cx).capture_state().unwrap_or_else(|error| {
+                log::warn!("could not restore unsaved capture text: {error:#}");
+                Default::default()
+            });
         let input = cx.new(|cx| {
             let mut input = TextareaState::new(window, cx)
                 .soft_wrap(true)
                 .placeholder(tr("Capture a thought…"));
-            let end = stashed.len();
-            input.set_value(stashed, window, cx);
-            input.set_selected_range(end..end, cx);
+            if !stashed.is_empty() {
+                let end = stashed.len();
+                input.set_value(stashed, window, cx);
+                input.set_selected_range(end..end, cx);
+            }
             input
         });
-        let saved_tags = library.read(cx).setting("capture.tags").unwrap_or_default();
-        let flagged = library.read(cx).setting("capture.flag").as_deref() == Some("1");
         let tags = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(saved_tags)

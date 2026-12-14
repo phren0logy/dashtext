@@ -122,12 +122,14 @@ impl ResultText {
                 result
             })?,
             Source::Capture(source) => {
-                source.check(cx)?;
                 let text = self.compose()?;
                 match route {
                     Route::Copy => {
                         crate::drafts::navigation::copy_text(&text, window, cx);
-                        source.copied(&text, window, cx);
+                        // A late edit must never dismiss a newer capture.
+                        if source.check(cx).is_ok() {
+                            source.copied(&text, window, cx);
+                        }
                     }
                     Route::Replace => source.replace(self.range.clone(), &text, window, cx)?,
                     Route::Append | Route::New => anyhow::bail!("invalid capture destination"),
@@ -158,7 +160,10 @@ impl ResultText {
         window: &mut Window,
         cx: &mut Context<DraftsWindow>,
     ) -> anyhow::Result<()> {
-        check_source(snapshot, this, cx)?;
+        // A staged AI suggestion can be copied without touching the current draft.
+        if route != Route::Copy || self.edits.is_none() {
+            check_source(snapshot, this, cx)?;
+        }
         let draft = &snapshot.draft;
         let text = self.compose()?;
         let mut out = Outcome::default();
@@ -368,6 +373,7 @@ impl History {
                             )),
                             cx,
                         );
+                        return false;
                     }
                     true
                 })
@@ -460,6 +466,19 @@ mod tests {
         press(cx, "1");
         press(cx, "enter");
         assert_eq!(buffer(cx), "β draft  \n\nmore");
+        cx.update_window(window.into(), |_, w, c| {
+            assert!(w.has_active_dialog(c));
+            c.write_to_clipboard(gpui_kit::ClipboardItem::new_string("old".into()));
+        })
+        .expect("failed replace keeps review");
+        press(cx, "2");
+        press(cx, "enter");
+        assert_eq!(
+            cx.update(|c| c.read_from_clipboard().and_then(|i| i.text()))
+                .as_deref(),
+            Some("draft")
+        );
+        assert_eq!(buffer(cx), "β draft  \n\nmore");
         assert!(test_support::contents(cx, Scope::Inbox).is_empty());
     }
 
@@ -517,6 +536,51 @@ mod tests {
             ["Before: blue and big. After."]
         );
         drop(dir);
+    }
+
+    #[gpui_kit::test]
+    fn failed_ai_replace_can_still_copy_after_an_external_edit(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &["Original"]);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        cx.update_window(window.into(), |_, w, c| {
+            drafts.update(c, |this, c| {
+                let source = snapshot(this, w, c).expect("snapshot");
+                show(
+                    None,
+                    c.weak_entity(),
+                    source,
+                    (0..8, "Suggestion".into()),
+                    w,
+                    c,
+                );
+            });
+        })
+        .expect("review");
+        rusqlite::Connection::open(dir.path().join("library.db"))
+            .expect("db")
+            .execute("UPDATE drafts SET content='Newer text'", [])
+            .expect("external edit");
+        for key in ["1", "enter", "2", "enter"] {
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, w, c| {
+                assert!(w.has_active_dialog(c));
+                w.press(key, c);
+            })
+            .expect("review key");
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+        }
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, w, c| {
+            assert!(!w.has_active_dialog(c));
+            assert_eq!(
+                c.read_from_clipboard().and_then(|i| i.text()).as_deref(),
+                Some("Suggestion")
+            );
+        })
+        .expect("copy");
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["Newer text"]);
     }
 
     #[gpui_kit::test]

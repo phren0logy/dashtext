@@ -296,6 +296,26 @@ impl DraftList {
         !self.query.is_empty() || !self.saved.is_empty()
     }
 
+    fn search(&mut self, query: &str) {
+        query.clone_into(&mut self.search_text);
+        let next = SearchQuery::parse(query);
+        if next == self.query {
+            return;
+        }
+        let narrow = next.narrows(&self.query);
+        self.query = next;
+        if narrow {
+            // Existing matches already satisfy the saved workspace filter.
+            self.matches.retain(|&ix| {
+                self.rows
+                    .get(ix)
+                    .is_some_and(|row| self.query.matches_draft(&row.draft, &row.search_text))
+            });
+        } else {
+            self.rematch();
+        }
+    }
+
     fn rematch(&mut self) {
         if !self.has_query() {
             self.matches = (0..self.rows.len()).collect();
@@ -430,9 +450,7 @@ impl ListDelegate for DraftList {
         _: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Task<()> {
-        query.clone_into(&mut self.search_text);
-        self.query = SearchQuery::parse(query);
-        self.rematch();
+        self.search(query);
         cx.notify();
         Task::ready(())
     }
@@ -615,6 +633,86 @@ mod tests {
             list.rematch();
             assert_eq!(expected, list.matches);
         }
+    }
+
+    #[test]
+    fn typing_and_backspacing_match_a_full_search() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Store::open(&dir.path().join("library.db")).expect("library");
+        let mut workspace = Workspace::new("Reading");
+        workspace.set_filter("-tag:hidden");
+        for (text, tags) in [
+            ("Café blue", "work"),
+            ("Café red", "hidden"),
+            ("Cat blue", "work/home"),
+            ("tag:work", ""),
+        ] {
+            store
+                .create_tagged(text, Folder::Inbox, false, tags)
+                .expect("seed");
+        }
+        let mut list = DraftList::new(
+            &workspace,
+            store
+                .drafts(workspace.scope(), workspace.sort())
+                .expect("rows"),
+        );
+        for query in [
+            "c",
+            "ca",
+            "caf",
+            "CAFÉ",
+            "café b",
+            "café bl",
+            "ca",
+            "-ca",
+            "-caf",
+            "tag:",
+            "tag:w",
+            "tag:work",
+            "tag:work/home",
+            "is:tagged",
+            "is:untagged",
+            "source:m",
+            r#""cat"#,
+            r#""cat blue""#,
+            "",
+        ] {
+            list.search(query);
+            let incremental = list.matches.clone();
+            list.rematch();
+            assert_eq!(list.matches, incremental, "{query}");
+        }
+    }
+
+    #[test]
+    #[ignore = "manual large-library benchmark"]
+    fn narrowing_search_benchmark() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Store::open(&dir.path().join("library.db")).expect("library");
+        let workspace = Workspace::new("Test");
+        let text = "Other text ".repeat(64);
+        store
+            .populate_empty_inbox(&vec![text.as_str(); 10_000])
+            .expect("seed");
+        store
+            .create_draft("Matching text", Folder::Inbox, false)
+            .expect("draft");
+        let mut list = DraftList::new(
+            &workspace,
+            store
+                .drafts(workspace.scope(), workspace.sort())
+                .expect("rows"),
+        );
+        let start = std::time::Instant::now();
+        for _ in 0..5 {
+            list.search("");
+            for end in 1..="matching".len() {
+                list.search(&"matching"[..end]);
+            }
+        }
+        eprintln!("Five narrowing searches: {:?}", start.elapsed());
+        assert_eq!(list.len(), 1);
     }
 
     #[test]

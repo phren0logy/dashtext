@@ -14,7 +14,7 @@ Run `dashtext capture --help` to check your build. If it lists `--ai`, you can a
 4. Press **R** to refine the instruction. Each attempt starts from the original text. In newer builds, **Esc** during refinement returns to review. **P** and **N** cycle through the last eight suggestions, preserving your choices for each. Switching suggestions resets the destination to **Copy**.
 5. Press **Enter** to copy by default. To choose a destination, press **1** to replace, **2** to copy, **3** to append or **4** to create an Inbox draft, then **Enter**. Quick Capture offers only Replace and Copy. **Esc** closes review and clears the alternatives.
 
-The limit is 64 KiB each for input and reply, and 4 KiB for the instruction. Empty replies are rejected. If the source changes, start again. Dashtext keeps prompts and replies out of the action log. Saved edits follow normal history and sync settings.
+The limit is 64 KiB each for input and reply, and 4 KiB for the instruction. Empty replies are rejected. If the source changes during review, Dashtext blocks edits and keeps the suggestion open. Press **2** then **Enter** to copy it, or **Esc** to start again with the newer text. Dashtext keeps prompts and replies out of the action log. Saved edits follow normal history and sync settings.
 
 ### Edit text from another app
 

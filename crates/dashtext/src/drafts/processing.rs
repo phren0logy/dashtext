@@ -14,7 +14,7 @@ pub(super) struct LastMove {
 
 pub(crate) fn processing_keys() -> [(&'static str, &'static str); 9] {
     [
-        ("J/K", tr("Navigate")),
+        ("J/K · ↓/↑ · Home/End", tr("Navigate")),
         ("A", tr("Archive")),
         ("T", tr("Trash")),
         ("F", tr("Flag")),
@@ -124,18 +124,23 @@ impl DraftsWindow {
         cx.notify();
     }
 
-    fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn step(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let list = self.list.read(cx).delegate();
-        let index = self
+        let current = self
             .editor
             .read(cx)
             .draft_id()
-            .and_then(|id| list.position_of(id));
-        let row = match index {
-            None => 0,
-            Some(ix) if forward => ix.row + 1,
-            Some(ix) => ix.row.saturating_sub(1),
+            .and_then(|id| list.position_of(id))
+            .map(|ix| ix.row);
+        let row = match key {
+            "home" => 0,
+            "end" => list.len().saturating_sub(1),
+            "j" | "down" => current.map_or(0, |ix| ix + 1),
+            _ => current.unwrap_or(0).saturating_sub(1),
         };
+        if current == Some(row) {
+            return;
+        }
         if let Some(draft) = list.draft_at(IndexPath::new(row)).cloned() {
             self.open(draft, window, cx);
         }
@@ -151,8 +156,7 @@ impl DraftsWindow {
         }
         match key.key.as_str() {
             "enter" | "escape" => self.focus_editor(window, cx),
-            "j" | "down" => self.step(true, window, cx),
-            "k" | "up" => self.step(false, window, cx),
+            "j" | "down" | "k" | "up" | "home" | "end" => self.step(&key.key, window, cx),
             "a" if !event.is_held => self.move_current(Folder::Archive, window, cx),
             "t" if !event.is_held => self.move_current(Folder::Trash, window, cx),
             "f" if !event.is_held => self.toggle_flag(window, cx),
@@ -237,6 +241,36 @@ mod tests {
             cx.executor().advance_clock(Duration::from_secs(1));
             cx.run_until_parked();
         }
+    }
+
+    #[gpui_kit::test]
+    fn process_inbox_jumps_keep_navigation_focus(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &["First", "Second", "Third"]);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        press(cx, window, &["secondary-alt-i"]);
+        for (key, title) in [
+            ("end", "First"),
+            ("down", "First"),
+            ("up", "Second"),
+            ("home", "Third"),
+            ("k", "Third"),
+        ] {
+            press(cx, window, &[key]);
+            cx.update_window(window.into(), |_, w, c| {
+                assert!(drafts.read(c).processing.is_focused(w));
+                assert_eq!(
+                    drafts.read(c).current_draft(c).expect("draft").content(),
+                    title
+                );
+            })
+            .expect("navigation");
+        }
+        press(cx, window, &["escape", "text:j"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["Thirdj", "Second", "First"]
+        );
     }
 
     #[gpui_kit::test]

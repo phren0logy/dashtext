@@ -6,6 +6,26 @@ use super::Result;
 use super::Store;
 
 impl Store {
+    /// Read text, tags and flag from a single snapshot, even if another
+    /// process commits a capture while this window opens.
+    pub fn capture_state(&self) -> Result<(String, String, bool)> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT key, value FROM settings WHERE key IN ('capture.buffer','capture.tags','capture.flag')"
+        )?;
+        let mut rows = statement.query([])?;
+        let mut text = String::new();
+        let mut tags = String::new();
+        let mut flagged = false;
+        while let Some(row) = rows.next()? {
+            match row.get::<_, String>(0)?.as_str() {
+                "capture.buffer" => text = row.get(1)?,
+                "capture.tags" => tags = row.get(1)?,
+                _ => flagged = row.get::<_, String>(1)? == "1",
+            }
+        }
+        Ok((text, tags, flagged))
+    }
+
     pub fn stash_capture(&self, content: &str, tags: &str, flagged: bool) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         for (key, value) in [
@@ -69,6 +89,24 @@ impl Store {
 mod tests {
     use super::*;
     use crate::Scope;
+
+    #[test]
+    fn recovery_reads_the_latest_capture_including_missing_fields() {
+        let store = Store::open_in_memory().expect("store");
+        assert_eq!(store.capture_state().expect("empty"), Default::default());
+        store
+            .stash_capture("  café  ", "work", true)
+            .expect("stash");
+        assert_eq!(
+            store.capture_state().expect("all"),
+            ("  café  ".into(), "work".into(), true)
+        );
+        store.stash_capture("", "next", false).expect("tags only");
+        assert_eq!(
+            store.capture_state().expect("partial"),
+            (String::new(), "next".into(), false)
+        );
+    }
 
     #[test]
     fn interrupted_commit_keeps_the_stash_without_creating_a_duplicate() {

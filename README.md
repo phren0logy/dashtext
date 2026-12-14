@@ -288,7 +288,7 @@ Press `Ctrl+Enter` to preview steps before running them. Actions can write files
 
 ### Processing your Inbox
 
-Choose **Library → Process Inbox** or press `Ctrl+Alt+I`. Use `J` and `K` to move between drafts. Press `G` for Dashtext tags or `O` for the shared Heddly picker. Use `F` to toggle the flag, `A` to archive or `T` to move to Trash. Moving a draft advances to its neighbor. Press `Z` to undo the latest move. Press `Enter` to edit or `Esc` to exit. Single-letter commands only work while the processing bar has focus.
+Choose **Library → Process Inbox** or press `Ctrl+Alt+I`. Use `J` and `K` or the down and up arrows to move between drafts. `Home` and `End` jump to the first and last drafts. Press `G` for Dashtext tags or `O` for the shared Heddly picker. Use `F` to toggle the flag, `A` to archive or `T` to move to Trash. Moving a draft advances to its neighbor. Press `Z` to undo the latest move. Press `Enter` to edit or `Esc` to exit. Single-letter commands only work while the processing bar has focus.
 
 ### Tagging without a mouse
 
@@ -590,7 +590,7 @@ HEDDLY_TEST_BIN="$(command -v heddly)" cargo test -p dashtext -- --ignored share
 
 To refresh the two desktop screenshots from synthetic drafts, run `DASHTEXT_SCREENSHOTS="$PWD/assets" just test-wayland` with a built binary and Omarchy’s Tokyo Night theme installed. This mode writes the screenshots and skips the interaction tests.
 
-Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10,000 and 100,000 synthetic drafts. It times common commands and checks concurrent saves, interrupted writes and backup recovery. Add `--baseline PATH` to alternate runs with another binary and compare medians. By default the comparison warns when a slowdown exceeds both 30% and 5 ms. Pass `--tolerance-percent 30 --floor-ms 5` to fail the check on those thresholds. Repeat on an idle machine before drawing conclusions.
+Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10,000 and 100,000 synthetic drafts. It times common commands and checks concurrent saves, interrupted writes and backup recovery. Add `--baseline PATH` to alternate runs with another binary and compare medians. By default the comparison warns when a slowdown exceeds both 30% and 5 ms. Pass `--tolerance-percent 30 --floor-ms 5` to fail the check on those thresholds. Repeat on an idle machine before drawing conclusions. Run `cargo test -p dashtext narrowing_search_benchmark -- --ignored --nocapture` to time five searches as you type in a synthetic 10,000-draft Inbox. This measures list filtering only.
 
 ### Headless Wayland test
 

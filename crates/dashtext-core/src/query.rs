@@ -208,6 +208,22 @@ impl SearchQuery {
             && self.sources.is_empty()
     }
 
+    /// True only when every possible match also satisfied the previous query.
+    /// Compare parsed terms because completing an operator or extending a
+    /// negative term can bring previously hidden rows back.
+    #[must_use]
+    pub fn narrows(&self, previous: &Self) -> bool {
+        self.tags.starts_with(&previous.tags)
+            && self.sources.starts_with(&previous.sources)
+            && self.exclude.starts_with(&previous.exclude)
+            && self.include.len() >= previous.include.len()
+            && self
+                .include
+                .iter()
+                .zip(&previous.include)
+                .all(|(new, old)| new.starts_with(old))
+    }
+
     #[must_use]
     pub fn matches_draft(&self, draft: &Draft, lowercase: &str) -> bool {
         self.tags
