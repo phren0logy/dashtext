@@ -37,7 +37,12 @@ output * resolution 1100x720
 for_window [app_id="^app\.dashtext\.Dashtext\.(capture|scratchpad)$"] floating enable, move position center
 bindsym Mod4+Mod1+n exec "swaymsg -q '[app_id=^app\\.dashtext\\.Dashtext\\.capture$] move window to workspace current, move position center, focus' || dashtext capture"
 CONF
-PATH="$sandbox:$PATH" WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c "$sandbox/sway.conf" >"$sandbox/sway.log" 2>&1 &
+renderer=pixman
+if [[ ${DASHTEXT_BENCHMARK:-} == 1 && -n ${DASHTEXT_BENCH_DRM_DEVICE:-} ]]; then
+    renderer=gles2
+    export WLR_RENDER_DRM_DEVICE=$DASHTEXT_BENCH_DRM_DEVICE
+fi
+PATH="$sandbox:$PATH" WLR_BACKENDS=headless WLR_RENDERER=$renderer sway -c "$sandbox/sway.conf" >"$sandbox/sway.log" 2>&1 &
 compositor=$!
 for ((i=0; i<100; i++)); do
     kill -0 "$compositor"
@@ -76,6 +81,58 @@ launch() {
     echo "Drafts window did not appear" >&2
     exit 1
 }
+
+# Opt in with tools/test-wayland BINARY --local-ai PORT MODEL [WAIT_SECONDS].
+# Use a trusted offline server. Even a loopback endpoint could forward requests.
+if [[ ${2:-} == --local-ai ]]; then
+    port=${3:-}
+    model=${4:-}
+    delay=${5:-10}
+    if [[ ! $port =~ ^[1-9][0-9]{0,4}$ || $port -gt 65535 ||
+          ! $model =~ ^[A-Za-z0-9._:/-]{1,256}$ || ! $delay =~ ^[1-9][0-9]?$ ]]; then
+        echo "Usage: $0 BINARY --local-ai PORT MODEL [WAIT_SECONDS]" >&2
+        exit 2
+    fi
+    export LC_ALL=C.UTF-8 LANGUAGE=en
+    check_edit() {
+        local draft reply part
+        draft=$("$bin" new --verbatim "$2")
+        sql "INSERT OR REPLACE INTO settings(key,value) VALUES('assist.server',
+            json_object('url','http://127.0.0.1:$port/v1','model','$model'))"
+        wl-copy --clear
+        launch
+        press -M ctrl -M shift -k p -m shift -m ctrl
+        press -d 15 "@ai/$1"
+        press -k Return
+        press -k Return
+        # Send once. Repeated Enter while waiting could retry a failed request.
+        sleep "$delay"
+        press -k Return
+        reply=$(timeout 3 wl-paste --no-newline) || {
+            echo "$1: no copied reply. Check the server and wait interval." >&2
+            exit 1
+        }
+        [[ $("$bin" get "$draft") == "$2" ]] || { echo "$1 changed the draft" >&2; exit 1; }
+        press -M ctrl -k q -m ctrl
+        wait "$app"
+        unset app
+        # Show the synthetic results for human review. Check anchors, not exact prose.
+        printf '%s: ' "$1"
+        printf '%s' "$reply" | python3 -c 'import json, sys; print(json.dumps(sys.stdin.read()))'
+        [[ $reply != "$2" ]] || { echo "$1 echoed its input" >&2; exit 1; }
+        shift 2
+        for part; do
+            [[ ${reply,,} == *"${part,,}"* ]] || { echo "Missing $part" >&2; exit 1; }
+        done
+    }
+    check_edit dictation 'hey Mira please bring 14 maps to room 8 on Friday not Thursday thanks' \
+        'Mira' '14' '8' 'Friday' 'not Thursday'
+    check_edit summarize $'We chose the north gate for the demo. The budget stays at $240. Can we borrow a projector? Priya confirmed we can. Who will bring the extension cord?' \
+        'north gate' $'$240' 'extension cord' '?'
+    check_edit tighten $'## Deploy\n\n- [ ] In order to run the check, use `cargo test`.\n- [x] I already read the [guide](https://example.org/start).\n\n```sh\nprintf "done\\n"\n```' \
+        '## Deploy' '- [ ]' '- [x]' $'`cargo test`' '[guide](https://example.org/start)' $'```sh\nprintf "done\\n"\n```'
+    exit
+fi
 
 # Keep discovery isolated. Benchmarks see no peers, paired tests see one.
 if [[ ${DASHTEXT_BENCH_SYNC:-} == 1 ]]; then
@@ -203,7 +260,10 @@ fi
 "$bin" new --tags garden "Saturday"
 "$bin" new --tags "trip,travel" "Sunday"
 if [[ ${DASHTEXT_BENCHMARK:-} == 1 ]]; then
-    python3 tools/benchmark-desktop.py "$bin"
+    # A hardware adapter can fail surface setup and fall back to software.
+    # Record GPUI’s final selection for every new process.
+    RUST_LOG=${RUST_LOG:-warn,dashtext=info,gpui_wgpu::wgpu_context=info} \
+        python3 tools/benchmark-desktop.py "$bin"
     exit
 fi
 if [[ ${DASHTEXT_TEST_THEMES:-} == 1 ]]; then

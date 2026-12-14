@@ -479,6 +479,7 @@ Dashtext draws with the GPU through Vulkan. Without a Vulkan driver (in many VMs
 
 - Run `vkcube` (from `vulkan-tools`) to check that Vulkan works.
 - On machines with two GPUs, choose one with `DRI_PRIME=1`, or with `ZED_DEVICE_ID=0x…` using the device ID shown by `lspci -nn | grep VGA`. Dashtext uses Zed's renderer, so Zed's [GPU troubleshooting](https://zed.dev/docs/linux#zed-fails-to-open-windows) applies too.
+- If only the first capture is slow on Linux, run `VK_LOADER_DEBUG=driver dashtext capture` from a terminal with Dashtext closed. Look for a driver that repeatedly fails to load. On an AMD-only machine with an unused NVIDIA manifest, compare a fresh launch with `VK_LOADER_DRIVERS_DISABLE=nvidia_icd.json dashtext capture`. This affects just that launch. Skip this check if you use an NVIDIA GPU.
 - Debug builds are much slower than `cargo build --release`.
 
 ### Building runs out of memory
@@ -496,7 +497,7 @@ Dashtext helps you capture text quickly, work through your Inbox and send drafts
 
 ## Roadmap
 
-The next release focuses on [editing text from other apps](resources/actions.md#edit-text-from-another-app), named writing profiles and comparing suggestions before applying edits. Native desktop testing covers focus, menus and shortcuts. Distribution work covers AUR packaging, standalone Flatpak upgrades, Flathub and signed browser extensions.
+With [cross-app AI editing](resources/actions.md#edit-text-from-another-app), writing profiles and suggestion comparison available in 0.12.0, the next priority is reliability. We’re testing whether edits preserve facts and Markdown, checking keyboard focus after drafts change elsewhere and measuring Quick Capture startup on different graphics drivers. Distribution work covers AUR packaging, standalone Flatpak upgrades, Flathub and signed browser extensions.
 
 The CLI and portable skill cover local agent workflows. We’ll consider MCP if an agent needs a connection without shell access.
 
@@ -588,7 +589,9 @@ HEDDLY_TEST_BIN="$(command -v heddly)" cargo test -p dashtext -- --ignored share
 
 ### Desktop verification
 
-`tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to Quick Capture focus, checks the first keystroke on each launch, and records windowless memory (RSS and PSS) and five seconds of idle CPU. The virtual keyboard connects before launch and types as soon as Sway reports focus. Set `DASHTEXT_BENCH_KEY_DELAY_MS=150` to test delayed input. The delay is excluded from focus timings. On a connected Tailscale device, use `DASHTEXT_BENCH_SYNC=1 just benchmark-desktop` to include discovery. The benchmark hides all peers so it cannot exchange drafts. Add `DASHTEXT_BENCH_WRITER=1` to hold a database write lock until Quick Capture receives focus on subsequent launches. Software rendering results can differ from a hardware session.
+`tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to Quick Capture focus, checks the first keystroke on each launch, and records windowless memory (RSS and PSS) and five seconds of idle CPU. The virtual keyboard connects before launch and types as soon as Sway reports focus. Set `DASHTEXT_BENCH_KEY_DELAY_MS=150` to test delayed input. The delay is excluded from focus timings. On a connected Tailscale device, use `DASHTEXT_BENCH_SYNC=1 just benchmark-desktop` to include discovery. The benchmark hides all peers so it cannot exchange drafts. Add `DASHTEXT_BENCH_WRITER=1` to hold a database write lock until Quick Capture receives focus on subsequent launches.
+
+Look for GPUI’s **Selected GPU** line in each run. A headless compositor can fall back to software even when a hardware adapter is listed. Unset `RUST_LOG` to use the benchmark’s default diagnostics. To try a GPU-backed headless compositor, use `DASHTEXT_BENCH_DRM_DEVICE=/dev/dri/renderD128 just benchmark-desktop` with the render node for your GPU.
 
 To refresh the two desktop screenshots from synthetic drafts, run `DASHTEXT_SCREENSHOTS="$PWD/assets" just test-wayland` with a built binary and Omarchy’s Tokyo Night theme installed. This mode writes the screenshots and skips the interaction tests.
 
@@ -599,6 +602,16 @@ Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10
 On Linux, build with `just build --profile release-fast --locked` and run `just test-wayland`. Run `just test-agent` to check the bundled skill, concurrent edits and interrupted input in a disposable library. To check a packaged build, pass its extracted binary as the argument to `just test-wayland`. The test needs Sway, wtype, the SQLite CLI and a Vulkan driver. Mesa lavapipe works on machines without a GPU.
 
 The test creates its own headless compositor, home directory, library and runtime sockets. It checks keyboard search in a narrow tile, forces database write failures, retries a save, recovers erased text from Trash and verifies that a flagged capture with a keyboard-completed tag survives a restart. The temporary directory is removed when the test exits.
+
+### Check AI editing with a local model
+
+To exercise the real action picker with synthetic drafts, start a trusted, offline OpenAI-compatible server and substitute its loopback port and model name below. The last argument is the number of seconds to wait for each reply. Allow enough time for the first request to load the model.
+
+```sh
+tools/test-wayland target/release-fast/dashtext --local-ai 11434 my-model 30
+```
+
+The test uses a private Wayland clipboard and disposable library. It checks that Copy leaves the original untouched and looks for key details in each edit. Read the printed replies too. Check that dictation keeps the corrected day, the summary distinguishes resolved questions from open ones, and the shorter Markdown keeps completed tasks in the past tense. A loopback server can still forward requests, so check its configuration before running the test.
 
 ## License
 
