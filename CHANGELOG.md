@@ -18,12 +18,15 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.12.0 — 2026-12-14
+
 - Edit an unsaved Quick Capture with Ctrl+J or Cmd+J. Copy the result or replace text without saving a draft.
 - Capture from Clipboard selects just the new text when an unfinished capture is open.
 - Open AI review from the clipboard, Wayland selection, files or stdin with `dashtext capture --ai` and an input option. The Omarchy menu offers selection and clipboard review.
 - Save a writing profile with F8, switch with F9 and include it once with Shift+F8.
 - Compare suggestions with P and N. Each retains your choices while review is open.
 - Check the selected CLI with F7 using a fixed sample. Find editing shortcuts in the keyboard guide.
+- Speed up narrowing searches, filtered list updates and large JSON listings. Jump to the first or last draft in Process Inbox with Home or End.
 
 ## 0.11.0 — 2026-12-13
 

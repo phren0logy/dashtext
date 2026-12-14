@@ -1,7 +1,7 @@
 # Local checkout build. Run via "just package-arch" from the project root.
 pkgname=dashtext-omarchy
 conflicts=('dashtext')
-pkgver=0.11.0
+pkgver=0.12.0
 provides=("dashtext=$pkgver")
 pkgrel=1
 pkgdesc='Quick capture and a Markdown inbox with optional Omarchy integration'

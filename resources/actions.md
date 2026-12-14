@@ -6,12 +6,12 @@ Open a saved draft and press **Ctrl+Shift+P** on Linux and Windows or **Cmd+Shif
 
 Open a saved draft and select the passage you want to edit. Press **Ctrl+J** (**Cmd+J** on Mac). With no selection, Dashtext uses the whole draft.
 
-Run `dashtext capture --help` to check your build. If it lists `--ai`, you can also edit unsaved captures, compare suggestions, use writing profiles and test CLI providers. These features came after the 0.11.0 release. Flatpak supports saving instructions but cannot generate replies.
+In native builds you can edit unsaved captures, compare suggestions, use writing profiles and test CLI providers. Flatpak supports saving instructions but cannot generate replies.
 
 1. Press **F6** to choose a provider. Check the destination, text scope and byte count. Dashtext remembers the provider on this device.
 2. Pick a preset or type an instruction. **Generate** sends the selected text and instruction once. Dashtext never switches providers on failure. **Esc** stops waiting but cannot recall a request.
 3. Use **←** and **→** to review changes. **Space** rejects or restores the current change. All changes start included. Rewrites with more than 512 changes appear as a single edit.
-4. Press **R** to refine the instruction. Each attempt starts from the original text. In newer builds, **Esc** during refinement returns to review. **P** and **N** cycle through the last eight suggestions, preserving your choices for each. Switching suggestions resets the destination to **Copy**.
+4. Press **R** to refine the instruction. Each attempt starts from the original text. **Esc** during refinement returns to review. **P** and **N** cycle through the last eight suggestions, preserving your choices for each. Switching suggestions resets the destination to **Copy**.
 5. Press **Enter** to copy by default. To choose a destination, press **1** to replace, **2** to copy, **3** to append or **4** to create an Inbox draft, then **Enter**. Quick Capture offers only Replace and Copy. **Esc** closes review and clears the alternatives.
 
 The limit is 64 KiB each for input and reply, and 4 KiB for the instruction. Empty replies are rejected. If the source changes during review, Dashtext blocks edits and keeps the suggestion open. Press **2** then **Enter** to copy it, or **Esc** to start again with the newer text. Dashtext keeps prompts and replies out of the action log. Saved edits follow normal history and sync settings.
