@@ -170,6 +170,16 @@ mod tests {
     }
 
     #[test]
+    fn keep_a_completed_task_while_accepting_a_wording_change() {
+        let old = "- [x] I reviewed [plan](./plan.md)\r\n\r\nUse `foo` very carefully.\r\n";
+        let new = "- [x] Review [plan](./plan.md)\r\n\r\nUse `foo` carefully.\r\n";
+        let edits = Edits::new(old, new);
+        assert_eq!(edits.len(), 2);
+        edits.toggle();
+        assert_eq!(edits.compose(old, new).0, old.replace("very ", ""));
+    }
+
+    #[test]
     fn deletion_insertion_and_no_change_round_trip() {
         for (old, new) in [
             ("one\ntwo", "one"),

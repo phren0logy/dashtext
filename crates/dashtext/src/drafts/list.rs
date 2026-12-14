@@ -68,12 +68,13 @@ struct Row {
     date: SharedString,
     labels: Vec<SharedString>,
     more_labels: Option<SharedString>,
-    /// Lowercased content, so search does not fold every draft per keystroke.
-    search_text: String,
+    /// Only keep a second copy when lowercasing actually changes the text.
+    lowercase: Option<Box<str>>,
 }
 
 impl Row {
     fn new(draft: Draft) -> Self {
+        let lowercase = draft.content().to_lowercase();
         let label_count = draft.tags().len() + usize::from(draft.source().is_some());
         Self {
             labels: draft
@@ -93,9 +94,15 @@ impl Row {
             title: draft.title().to_owned().into(),
             preview: draft.preview(PREVIEW_CHARS).into(),
             date: time_format::short(draft.modified_at()).into(),
-            search_text: draft.content().to_lowercase(),
+            lowercase: (lowercase != draft.content()).then(|| lowercase.into_boxed_str()),
             draft,
         }
+    }
+
+    fn search_text(&self) -> &str {
+        self.lowercase
+            .as_deref()
+            .unwrap_or_else(|| self.draft.content())
     }
 
     fn display_title(&self) -> SharedString {
@@ -255,8 +262,8 @@ impl DraftList {
     }
 
     fn matches_row(&self, row: &Row) -> bool {
-        self.query.matches_draft(&row.draft, &row.search_text)
-            && self.saved.matches_draft(&row.draft, &row.search_text)
+        self.query.matches_draft(&row.draft, row.search_text())
+            && self.saved.matches_draft(&row.draft, row.search_text())
     }
 
     fn row_at(&self, ix: IndexPath) -> Option<&Row> {
@@ -309,7 +316,7 @@ impl DraftList {
             self.matches.retain(|&ix| {
                 self.rows
                     .get(ix)
-                    .is_some_and(|row| self.query.matches_draft(&row.draft, &row.search_text))
+                    .is_some_and(|row| self.query.matches_draft(&row.draft, row.search_text()))
             });
         } else {
             self.rematch();
@@ -554,6 +561,21 @@ mod tests {
     use dashtext_core::Store;
 
     use super::*;
+
+    #[test]
+    fn search_reuses_unchanged_text_and_caches_unicode_lowercase() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Store::open(&dir.path().join("library.db")).expect("library");
+        for text in ["café 猫", "CAFÉ", "ΟΣ", "İstanbul"] {
+            let row = Row::new(
+                store
+                    .create_draft(text, Folder::Inbox, false)
+                    .expect("draft"),
+            );
+            assert_eq!(row.search_text(), text.to_lowercase());
+            assert_eq!(row.lowercase.is_none(), text == "café 猫");
+        }
+    }
 
     #[test]
     fn visible_labels_are_bounded_but_accessible_name_includes_every_tag() {

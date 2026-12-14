@@ -70,9 +70,17 @@ impl Navigation {
                 .replace("%1", &(edits.current() + 1).to_string())
                 .replace("%2", &edits.len().to_string());
             controls = controls
-                .child(self.button("left", "←").tooltip(tr("Previous change")))
+                .child(
+                    self.button("left", "←")
+                        .accessibility_label(tr("Previous change"))
+                        .tooltip(tr("Previous change")),
+                )
                 .child(counter)
-                .child(self.button("right", "→").tooltip(tr("Next change")))
+                .child(
+                    self.button("right", "→")
+                        .accessibility_label(tr("Next change"))
+                        .tooltip(tr("Next change")),
+                )
                 .child(self.button(
                     "space",
                     if edits.included() {
@@ -93,13 +101,21 @@ impl Navigation {
         }
         if self.history.entries.len() > 1 {
             controls = controls
-                .child(self.button("p", "P ‹").tooltip(tr("Previous suggestion")))
+                .child(
+                    self.button("p", "P ‹")
+                        .accessibility_label(tr("Previous suggestion"))
+                        .tooltip(tr("Previous suggestion")),
+                )
                 .child(format!(
                     "{}/{}",
                     self.history.current.get() + 1,
                     self.history.entries.len()
                 ))
-                .child(self.button("n", "› N").tooltip(tr("Next suggestion")));
+                .child(
+                    self.button("n", "› N")
+                        .accessibility_label(tr("Next suggestion"))
+                        .tooltip(tr("Next suggestion")),
+                );
         }
         if output.refine.is_some() {
             controls = controls.child(self.button("r", tr("Refine · R")));

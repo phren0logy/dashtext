@@ -7,7 +7,9 @@ fn presets() -> [(&'static str, &'static str, &'static str); 10] {
         (
             "ai-tighten",
             tr("Tighten"),
-            tr("Make this concise. Preserve facts, tone and formatting."),
+            tr(
+                "Shorten without changing the facts, speaker or tone. Keep completed work distinct from plans and requests. Preserve negations, dates, amounts, Markdown links, checkboxes and code.",
+            ),
         ),
         (
             "ai-tasks",
@@ -19,12 +21,16 @@ fn presets() -> [(&'static str, &'static str, &'static str); 10] {
         (
             "ai-summary",
             tr("Summarize"),
-            tr("Summarize the main points and list unresolved questions."),
+            tr(
+                "Summarize the main points. Distinguish decisions from proposals. List only questions left unanswered in the text.",
+            ),
         ),
         (
             "ai-dictation",
             tr("Clean Dictation"),
-            tr("Fix punctuation and obvious transcription errors. Keep my wording and tone."),
+            tr(
+                "Fix punctuation and obvious transcription errors. Keep my wording, tone and negations. Respect explicit corrections. Do not guess names, dates or numbers.",
+            ),
         ),
         (
             "ai-handoff",

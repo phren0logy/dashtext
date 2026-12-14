@@ -4,6 +4,10 @@ Open a saved draft and press **Ctrl+Shift+P** on Linux and Windows or **Cmd+Shif
 
 ## Edit with AI
 
+AI editing is optional. You choose and connect a server or CLI on each device. Capture, search, manual editing and built-in text filters work without one.
+
+**Tighten** asks the provider to keep completed work distinct from plans and requests. Check the wording before you replace text. For example, if “I reviewed the plan” becomes “Review the plan”, press **Space** on that change to keep the original sentence while accepting other edits. Check dates, amounts, link destinations and task boxes too.
+
 Open a saved draft and select the passage you want to edit. Press **Ctrl+J** (**Cmd+J** on Mac). With no selection, Dashtext uses the whole draft.
 
 In native builds you can edit unsaved captures, compare suggestions, use writing profiles and test CLI providers. Flatpak supports saving instructions but cannot generate replies.
