@@ -8,7 +8,7 @@ Dashtext is an open-source quick-capture window and Markdown inbox inspired by [
 
 ## Scope review
 
-Use the [project boundaries](README.md#project-scope) when proposing, implementing or reviewing a change. Name the capture, editing, retrieval or action workflow it improves. Use Drafts as a reference for familiar capture workflows. Prioritize AI-assisted text processing over expanding the visual action editor. Explain the concrete benefit for local data ownership, keyboard use or desktop integration. Defer speculative features.
+Use the [project boundaries](README.md#project-scope) when proposing, implementing or reviewing a change. Name the capture, editing, retrieval or action workflow it improves. Use Drafts as a reference for familiar capture workflows. Prioritize everyday Markdown editing and responsiveness. Keep Quick Capture lightweight. Measure changes to typing, scrolling, preview and autosave on short notes and large drafts. Treat inline review controls, additional code grammars and language servers as research only unless explicitly requested. Keep full code-editor tooling out of scope. For action workflows, prioritize AI-assisted text processing over expanding the visual action editor. Explain the concrete benefit for local data ownership, keyboard use or desktop integration. Defer speculative features.
 
 Prefer an existing command, action or public integration API. Keep system tag UI and inference in Heddly, shared transport and peer checks in tailnet-sync, and desktop wiring in the optional integration. Change shared behavior in its owning repository and update the tested dependency here. Add a new abstraction only for a demonstrated need.
 

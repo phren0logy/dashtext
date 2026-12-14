@@ -494,7 +494,7 @@ The release profile uses thin LTO with a single codegen unit. On small machines,
 
 ## Project scope
 
-Dashtext helps you capture text quickly, work through your Inbox and send drafts where they belong. Drafts inspired the capture workflow. Our focus is keyboard-driven editing with optional AI assistance. You choose the text and instruction, review the suggestion and decide where it goes. Capture, search and built-in transformations work without a model.
+Dashtext helps you capture text quickly, work through your Inbox and send drafts where they belong. Drafts inspired the capture workflow. Our focus is fast, keyboard-driven Markdown editing with optional AI assistance. You choose the text and instruction, review the suggestion and decide where it goes. Capture, search and built-in transformations work without a model.
 
 - **Dashtext** owns editing, local tags, search, actions, history, recovery and how draft changes merge.
 - **Heddly** owns system tags, the shared picker, recommendations and provider consent. Local tags work without it.
@@ -503,7 +503,11 @@ Dashtext helps you capture text quickly, work through your Inbox and send drafts
 
 ## Roadmap
 
-With [cross-app AI editing](resources/actions.md#edit-text-from-another-app), writing profiles and suggestion comparison available in 0.12.0, the next priority is reliability. We’re testing whether edits preserve facts and Markdown, checking keyboard focus after drafts change elsewhere and measuring Quick Capture startup on different graphics drivers. Distribution work covers AUR packaging, standalone Flatpak upgrades, Flathub and signed browser extensions.
+The next priority is everyday Markdown writing. Lists, checkboxes, indentation and undo should behave predictably. Switching between editing and preview should preserve your place. We’ll measure typing, scrolling, preview and autosave on short notes and long drafts, along with Quick Capture startup and first-keystroke reliability.
+
+Inline change controls, additional code highlighting and language-server diagnostics are exploratory ideas only. Dashtext’s scope is writing and processing text. Full code-editor tooling is outside that scope.
+
+Distribution work covers AUR packaging, standalone Flatpak upgrades, Flathub and signed browser extensions.
 
 The CLI and portable skill cover local agent workflows. We’ll consider MCP if an agent needs a connection without shell access.
 
