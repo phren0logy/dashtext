@@ -229,18 +229,22 @@ struct Edit {
 
 fn inline(source: &str, mut range: Range<usize>, marker: &str) -> Edit {
     let selected = &source[range.clone()];
+    let ticks;
+    let (open, close) = if marker == "`" && !selected.is_empty() {
+        ticks = code_markers(selected, &source[..range.start], &source[range.end..]);
+        (ticks.0.as_str(), ticks.1.as_str())
+    } else {
+        (marker, marker)
+    };
     let (replacement, offset) =
-        if source[..range.start].ends_with(marker) && source[range.end..].starts_with(marker) {
-            range.start -= marker.len();
-            range.end += marker.len();
+        if source[..range.start].ends_with(open) && source[range.end..].starts_with(close) {
+            range.start -= open.len();
+            range.end += close.len();
             (selected.to_owned(), 0)
-        } else if let Some(inner) = selected
-            .strip_prefix(marker)
-            .and_then(|s| s.strip_suffix(marker))
-        {
+        } else if let Some(inner) = unwrap_span(selected, marker) {
             (inner.to_owned(), 0)
         } else {
-            (format!("{marker}{selected}{marker}"), marker.len())
+            (format!("{open}{selected}{close}"), open.len())
         };
     let selection = range.start + offset..range.start + replacement.len() - offset;
     Edit {
@@ -248,6 +252,50 @@ fn inline(source: &str, mut range: Range<usize>, marker: &str) -> Edit {
         replacement,
         selection,
     }
+}
+
+// Use a longer delimiter than any literal backticks. When toggling an
+// existing span, match its full delimiter even if it is longer than needed.
+fn code_markers(text: &str, before: &str, after: &str) -> (String, String) {
+    let minimum = text.split(|ch| ch != '`').map(str::len).max().unwrap_or(0) + 1;
+    // Markdown strips one symmetric padding space unless the span is all spaces.
+    let pad = text.starts_with('`')
+        || text.ends_with('`')
+        || (text.starts_with(' ') && text.ends_with(' ') && !text.trim_matches(' ').is_empty());
+    let space = if pad { " " } else { "" };
+    let left = before.strip_suffix(space).unwrap_or_default();
+    let right = after.strip_prefix(space).unwrap_or_default();
+    let opening = left.len() - left.trim_end_matches('`').len();
+    let closing = right.len() - right.trim_start_matches('`').len();
+    let width = if opening == closing {
+        opening.max(minimum)
+    } else {
+        minimum
+    };
+    let delimiter = "`".repeat(width);
+    (format!("{delimiter}{space}"), format!("{space}{delimiter}"))
+}
+
+fn unwrap_span<'a>(text: &'a str, marker: &str) -> Option<&'a str> {
+    if marker != "`" {
+        return text.strip_prefix(marker)?.strip_suffix(marker);
+    }
+    let width = text.len() - text.trim_start_matches('`').len();
+    if width == 0 || width != text.len() - text.trim_end_matches('`').len() {
+        return None;
+    }
+    let inner = text.get(width..text.len() - width)?;
+    if inner.split(|ch| ch != '`').any(|run| run.len() == width) {
+        return None; // Multiple separate spans.
+    }
+    Some(if inner.trim_matches(' ').is_empty() {
+        inner
+    } else {
+        inner
+            .strip_prefix(' ')
+            .and_then(|s| s.strip_suffix(' '))
+            .unwrap_or(inner)
+    })
 }
 
 /// Exclude a trailing newline so selecting a whole line doesn't affect the next.
@@ -526,6 +574,44 @@ mod tests {
             render_edit(source, inline(source, 4..4, "_")),
             ("🧐__ café".into(), 5..5)
         );
+    }
+
+    #[test]
+    fn inline_code_keeps_literal_ticks_and_significant_spaces() {
+        for text in ["café `x`", "`", "a``b", " café ", "   ", "`a` and `b`"] {
+            let range = 0..text.len();
+            let (wrapped, selected) = render_edit(text, inline(text, range.clone(), "`"));
+            assert_eq!(&wrapped[selected.clone()], text);
+            assert_eq!(
+                markdown::to_html(&wrapped),
+                format!("<p><code>{text}</code></p>")
+            );
+            for selection in [selected, 0..wrapped.len()] {
+                assert_eq!(
+                    render_edit(&wrapped, inline(&wrapped, selection, "`")),
+                    (text.to_owned(), range.clone())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn inline_code_unwraps_the_full_surrounding_delimiter() {
+        let source = "See ``abc``.";
+        assert_eq!(
+            render_edit(source, inline(source, 6..9, "`")),
+            ("See abc.".into(), 4..7)
+        );
+    }
+
+    #[gpui_kit::test]
+    fn inline_code_with_literal_ticks_is_one_undo_step(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _) = open(cx);
+        keys(cx, window, &["text:Use `x`", "secondary-a", "secondary-e"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["`` Use `x` ``"]);
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["Use `x`"]);
     }
 
     #[test]

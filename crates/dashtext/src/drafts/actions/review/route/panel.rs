@@ -32,8 +32,11 @@ impl Navigation {
                 self.history.step(key == "n");
                 self.selected.set(Route::Copy);
             }
-            "left" | "right" if edits.len() > 0 => {
-                edits.step(key == "right");
+            "left" | "right" | "shift-space" if edits.len() > 0 => {
+                if key == "shift-space" {
+                    edits.toggle();
+                }
+                edits.step(key != "left");
                 // The layout belongs to the painted result receiving this event.
                 if let Some(&index) = self.positions.get(edits.current())
                     && let Some(position) = self.layout.position_for_index(index)
@@ -125,11 +128,16 @@ impl Navigation {
             .child(controls)
             .capture_key_down(move |event, w, cx| {
                 let key = &event.keystroke;
-                if key.modifiers.modified() || event.prefer_character_input {
+                if event.prefer_character_input {
                     return;
                 }
-                if (event.is_held && matches!(key.key.as_str(), "r" | "space"))
-                    || nav.handle(&key.key, w, cx)
+                let command = match key.key.as_str() {
+                    "space" if key.modifiers == gpui_kit::Modifiers::shift() => "shift-space",
+                    plain if !key.modifiers.modified() => plain,
+                    _ => return,
+                };
+                if (event.is_held && matches!(command, "r" | "space" | "shift-space"))
+                    || nav.handle(command, w, cx)
                 {
                     w.prevent_default();
                     cx.stop_propagation();

@@ -18,6 +18,10 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Reduce temporary memory use when mapping Harper suggestions to long drafts. Both proofreading modes still check the full text.
+- Press Shift+Space in AI review to reject or restore the current change and move to the next. Enter still confirms the destination.
+- Format selections containing backticks or surrounding spaces as inline Markdown code without losing the original text.
+
 ## 0.13.0 — 2026-12-14
 
 - Toggle a live, read-only Markdown preview beside the editable text with the eye button, Ctrl+P or Command+P. The editor’s Shift+Ctrl+M or Shift+Command+M shortcut opens the same pane.

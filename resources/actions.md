@@ -14,7 +14,7 @@ In native builds you can edit unsaved captures, compare suggestions, use writing
 
 1. Press **F6** to choose a provider. Check the destination, text scope and byte count. Dashtext remembers the provider on this device.
 2. Pick a preset or type an instruction. **Generate** sends the selected text and instruction once. Dashtext never switches providers on failure. **Esc** stops waiting but cannot recall a request.
-3. Use **←** and **→** to review changes. **Space** rejects or restores the current change. All changes start included. The result shows how many you kept. Rewrites with more than 512 changes appear as a single edit.
+3. Use **←** and **→** to review changes. **Space** rejects or restores the current change. **Shift+Space** does the same and moves to the next change. All changes start included. The result shows how many you kept. Rewrites with more than 512 changes appear as a single edit.
 4. Press **R** to refine the instruction. Each attempt starts from the original text. **Esc** during refinement returns to review. **P** and **N** cycle through the last eight suggestions, preserving your choices for each. Switching suggestions resets the destination to **Copy**.
 5. The confirmation button names the selected destination. Release **Enter** after generating a suggestion, then press it again to confirm. The default is **Copy**. To choose a destination, press **1** to replace, **2** to copy, **3** to append or **4** to create an Inbox draft, then **Enter**. Quick Capture offers only Replace and Copy. **Esc** closes review and clears the alternatives.
 

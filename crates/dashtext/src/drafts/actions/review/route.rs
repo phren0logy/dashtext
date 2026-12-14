@@ -535,20 +535,22 @@ mod tests {
             }
         };
         begin(cx);
-        // Holding the key that generated the suggestion cannot confirm it.
+        // Key repeat must neither confirm nor change the staged choices.
         cx.update_window(window.into(), |_, w, c| {
             use gpui_kit::InputEvent as _;
             w.render_frame(c);
-            w.dispatch_event(
-                gpui_kit::KeyDownEvent {
-                    keystroke: gpui_kit::Keystroke::parse("enter").expect("key"),
-                    is_held: true,
-                    prefer_character_input: false,
-                }
-                .to_platform_input(),
-                c,
-            );
-            assert!(w.has_active_dialog(c));
+            for key in ["enter", "shift-space"] {
+                w.dispatch_event(
+                    gpui_kit::KeyDownEvent {
+                        keystroke: gpui_kit::Keystroke::parse(key).expect("key"),
+                        is_held: true,
+                        prefer_character_input: false,
+                    }
+                    .to_platform_input(),
+                    c,
+                );
+                assert!(w.has_active_dialog(c));
+            }
         })
         .expect("review");
         press(cx, &["space", "enter"]);
@@ -556,6 +558,14 @@ mod tests {
             cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()))
                 .as_deref(),
             Some("red and small")
+        );
+        begin(cx);
+        // Reject the first change and advance, then reject the second in place.
+        press(cx, &["shift-space", "space", "enter"]);
+        assert_eq!(
+            cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()))
+                .as_deref(),
+            Some("red and big")
         );
         begin(cx);
         press(cx, &["right", "space", "1", "r"]);

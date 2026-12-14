@@ -128,18 +128,24 @@ fn check(group: &mut LintGroup, text: &str) -> Vec<Finding> {
     let mut lints = group.lint(&doc);
     remove_overlaps(&mut lints);
     lints.sort_by_key(|l| l.span.start);
-    // Harper counts Unicode scalars. Editor selections use UTF-8 bytes.
-    let offsets: Vec<_> = text
-        .char_indices()
-        .map(|(i, _)| i)
-        .chain([text.len()])
-        .collect();
+    // Sorted, nonoverlapping spans let us convert Harper's scalar offsets to
+    // UTF-8 bytes in one pass without allocating an index for the entire draft.
+    let mut chars = text.chars();
+    let mut scalar = 0;
+    let mut byte_at = |index: usize| {
+        let count = index.checked_sub(scalar)?;
+        if count > 0 {
+            chars.nth(count - 1)?;
+            scalar = index;
+        }
+        Some(text.len() - chars.as_str().len())
+    };
     let mut line = 1;
     let mut previous = 0;
     lints
         .into_iter()
         .filter_map(|lint| {
-            let range = *offsets.get(lint.span.start)?..*offsets.get(lint.span.end)?;
+            let range = byte_at(lint.span.start)?..byte_at(lint.span.end)?;
             let original = text.get(range.clone())?;
             line += text
                 .get(previous..range.start)?
@@ -644,7 +650,7 @@ mod tests {
 
     #[test]
     fn harper_ranges_are_utf8_and_skip_markdown_code() {
-        let text = "🐙 café.\n\nWe will definately go to Zorpfloxia.\n\n`problmcode`\n\n```rust\nlet problmfence = 1;\n```\n";
+        let text = "🐙 café.\n\nWe will definately go to Zorpfloxia.\n\n`problmcode`\n\n```rust\nlet problmfence = 1;\n```\n\n🐙 café. We will definately";
         let (reply, rx) = async_channel::bounded(1);
         let tx = worker().expect("worker");
         tx.try_send(Job {
@@ -656,7 +662,10 @@ mod tests {
         assert!(results.iter().any(|f| f.line == 3
             && &text[f.range.clone()] == "definately"
             && f.replacement.as_deref() == Some("definitely")));
-        assert!(results.iter().all(|f| f.line <= 3));
+        assert!(results.iter().all(|f| f.line <= 3 || f.line == 11));
+        assert!(results.iter().any(|f| f.line == 11
+            && f.range.end == text.len()
+            && &text[f.range.clone()] == "definately"));
         assert!(
             results
                 .iter()

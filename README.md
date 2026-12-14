@@ -347,6 +347,7 @@ The [AI editing guide](resources/actions.md#edit-with-ai) lists which shortcuts 
 | Switch provider / check server or CLI | `F6` / `F7` |
 | Edit writing profile / switch profile / include once | `F8` / `F9` / `Shift+F8` |
 | Review changes / reject or restore / refine | `←` and `→` / `Space` / `R` |
+| Reject or restore and advance | `Shift+Space` |
 | Previous / next suggestion during review | `P` / `N` |
 | Process Inbox / undo last move | `Ctrl+Alt+I` / `Ctrl+Alt+Z` |
 | Append / prepend in Quick Capture | `Ctrl+Shift+A` / `Ctrl+Shift+P` |

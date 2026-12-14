@@ -116,6 +116,7 @@ fn add_context_keys(result: &mut Vec<Row>, cx: &App) {
         (tr("Previous change"), "←"),
         (tr("Next change"), "→"),
         (tr("Reject or accept change"), "Space"),
+        (tr("Toggle change and advance"), "Shift+Space"),
         (tr("Refine instruction"), "R"),
         (tr("Previous suggestion"), "P"),
         (tr("Next suggestion"), "N"),
@@ -476,6 +477,11 @@ mod tests {
                     (tr("Search"), tr("Clear search, then return to editor"), esc),
                     (tr("Edit with AI…"), tr("Include once"), "Shift+F8"),
                     (tr("Review AI edit"), tr("Refine instruction"), "R"),
+                    (
+                        tr("Review AI edit"),
+                        tr("Toggle change and advance"),
+                        "Shift+Space",
+                    ),
                 ] {
                     assert!(
                         rows.iter()
