@@ -795,7 +795,8 @@ impl DraftsWindow {
 
     pub(crate) fn focus_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.save_pending(cx) {
-            self.editor.update(cx, DraftEditor::leave_writing_mode);
+            self.editor
+                .update(cx, |editor, cx| editor.leave_writing_mode(window, cx));
             self.editor_only = false;
             self.library_focused = true;
             self.list.focus_handle(cx).focus(window, cx);

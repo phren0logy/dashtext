@@ -418,7 +418,10 @@ unset app
 # Check list continuation with real keyboard input and an autosave.
 launch
 press -M ctrl -k n -m ctrl
-press -d 20 '1. [x] First' -k Return 'Second' -k Return -k Return 'Done'
+press -d 20 '1. [x] First' -k Return -k Tab 'Second'
+expect "SELECT count(*) FROM drafts WHERE content='1. [x] First
+  2. [ ] Second'" 1
+press -M shift -k Tab -m shift -k Return -k Return 'Done'
 expect "SELECT count(*) FROM drafts WHERE content='1. [x] First
 2. [ ] Second
 Done'" 1

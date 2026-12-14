@@ -1,5 +1,7 @@
 #[path = "outline.rs"]
 mod outline;
+#[cfg(test)]
+mod stability;
 #[path = "writing.rs"]
 mod writing;
 
@@ -387,6 +389,55 @@ impl DraftEditor {
         self.saved_text = loaded;
         self.error = None;
         cx.notify();
+    }
+
+    // GPUI keeps the previous pixel offset when paragraphs rewrap. Preserve
+    // a visible caret's screen position without rebuilding its selection.
+    fn writing_layout_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        let input = self.input.read(cx);
+        let Some((caret, _)) = input.cursor_layout() else {
+            return;
+        };
+        let viewport = input.input_bounds();
+        let offset = input.scroll_offset();
+        let y = caret.center().y + offset.y - viewport.origin.y;
+        if y < gpui_kit::Pixels::default() || y >= viewport.size.height {
+            return;
+        }
+        let cursor = input.cursor();
+        let id = self.draft_id();
+        let anchor = move |this: &mut Self, cx: &mut Context<Self>, expected| {
+            let state = this.input.read(cx);
+            let bounds = state.input_bounds();
+            if this.draft_id() != id
+                || state.cursor() != cursor
+                || bounds.size.width == viewport.size.width
+                || state.scroll_offset() != expected
+            {
+                return None;
+            }
+            let (caret, _) = state.cursor_layout()?;
+            let mut target = expected;
+            target.y = y + bounds.origin.y - caret.center().y;
+            if target == expected {
+                return None;
+            }
+            this.input
+                .update(cx, |input, cx| input.set_scroll_offset(target, cx));
+            Some(target)
+        };
+        // GPUI runs frame callbacks before drawing. Wait for the new width,
+        // then refine once if a wrapped row initially lay outside the layout.
+        cx.on_next_frame(window, move |_, w, c| {
+            c.on_next_frame(w, move |this, w, c| {
+                if let Some(target) = anchor(this, c, offset) {
+                    c.on_next_frame(w, move |this, _, c| {
+                        anchor(this, c, target);
+                    });
+                }
+            });
+        });
     }
 
     fn refresh_summary(&mut self, text: &SharedString) {

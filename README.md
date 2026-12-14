@@ -133,7 +133,7 @@ Press `Ctrl+Alt+N` to save the current search as a workspace. Dashtext combines 
 
 ### Writing
 
-Press `Enter` at the end of a Markdown list item to continue it. Numbers advance and new tasks start unchecked. Press `Enter` on an empty item to leave the list, or `Shift+Enter` for a plain line break.
+Press `Enter` at the end of a Markdown list item to continue it. Numbers advance and new tasks start unchecked. With the caret in a list item, press `Tab` to indent that line or `Shift+Tab` to outdent it. Press `Enter` on an empty item to leave the list, or `Shift+Enter` for a plain line break.
 
 In a Markdown table, press `Tab` or `Shift+Tab` to move between cells. Tab in the last cell adds a row.
 
@@ -606,6 +606,8 @@ HEDDLY_TEST_BIN="$(command -v heddly)" cargo test -p dashtext -- --ignored share
 Look for GPUI’s **Selected GPU** line in each run. A headless compositor can fall back to software even when a hardware adapter is listed. Unset `RUST_LOG` to use the benchmark’s default diagnostics. To try a GPU-backed headless compositor, use `DASHTEXT_BENCH_DRM_DEVICE=/dev/dri/renderD128 just benchmark-desktop` with the render node for your GPU.
 
 To refresh the two desktop screenshots from synthetic drafts, run `DASHTEXT_SCREENSHOTS="$PWD/assets" just test-wayland` with a built binary and Omarchy’s Tokyo Night theme installed. This mode writes the screenshots and skips the interaction tests.
+
+Run `cargo test --profile release-fast --locked --all-features -p dashtext markdown_editor_benchmark -- --ignored --nocapture` to compare editing short and long Markdown notes. The test separates edits in the middle of a document from appends, which GPUI can parse incrementally. It measures simulated input and layout, Page Up, and two different save timings. `settled` includes background preview parsing after the autosave timer fires. `save` measures the synchronous save call on a separate edit. Neither measures physical screen presentation.
 
 Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10,000 and 100,000 synthetic drafts. It times common commands and checks concurrent saves, interrupted writes and backup recovery. Add `--baseline PATH` to alternate runs with another binary and compare medians. By default the comparison warns when a slowdown exceeds both 30% and 5 ms. Pass `--tolerance-percent 30 --floor-ms 5` to fail the check on those thresholds. Repeat on an idle machine before drawing conclusions. Run `cargo test -p dashtext narrowing_search_benchmark -- --ignored --nocapture` to compare full and incremental filtering for broad and selective queries in a synthetic 10,001-draft Inbox. This measures list filtering only.
 

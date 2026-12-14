@@ -14,8 +14,10 @@ use gpui_kit::MouseButton;
 use gpui_kit::MouseUpEvent;
 use gpui_kit::Window;
 use gpui_kit::component::input::Enter;
+use gpui_kit::component::input::Indent;
 use gpui_kit::component::input::IndentInline;
 use gpui_kit::component::input::OutdentInline;
+use gpui_kit::component::input::Rope;
 use gpui_kit::component::input::RopeExt as _;
 use gpui_kit::component::v_flex;
 
@@ -32,11 +34,11 @@ impl DraftEditor {
         self.preview.is_some()
     }
 
-    pub fn leave_writing_mode(&mut self, cx: &mut Context<Self>) {
+    pub fn leave_writing_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.focused_writing || self.split_preview() {
             self.focused_writing = false;
             self.preview = None;
-            cx.notify();
+            self.writing_layout_changed(window, cx);
         }
     }
 
@@ -46,10 +48,10 @@ impl DraftEditor {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::click_task))
             .capture_action(cx.listener(Self::continue_list))
             .capture_action(cx.listener(|this, _: &IndentInline, w, c| {
-                this.table_cell(true, w, c);
+                this.markdown_tab(true, w, c);
             }))
             .capture_action(cx.listener(|this, _: &OutdentInline, w, c| {
-                this.table_cell(false, w, c);
+                this.markdown_tab(false, w, c);
             }))
             .on_action(cx.listener(|this, _: &commands::MarkdownBold, w, c| {
                 this.format(Format::Inline("**"), w, c);
@@ -78,19 +80,19 @@ impl DraftEditor {
                     input.set_searchable(false, c);
                 });
             }))
-            .on_action(cx.listener(|this, _: &commands::ToggleSplitPreview, _, c| {
+            .on_action(cx.listener(|this, _: &commands::ToggleSplitPreview, w, c| {
                 this.preview = this.preview.is_none().then(|| this.input.read(c).value());
                 this.focused_writing = false;
-                c.notify();
+                this.writing_layout_changed(w, c);
             }))
-            .on_action(cx.listener(|this, _: &commands::ToggleFocusMode, _, c| {
+            .on_action(cx.listener(|this, _: &commands::ToggleFocusMode, w, c| {
                 this.focused_writing = !this.focused_writing;
                 this.preview = None;
-                c.notify();
+                this.writing_layout_changed(w, c);
             }))
     }
 
-    fn table_cell(&self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn markdown_tab(&self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.input.focus_handle(cx).is_focused(window)
             || self.draft().is_some_and(|d| d.folder() == Folder::Trash)
         {
@@ -101,21 +103,25 @@ impl DraftEditor {
             let text = input.text();
             let row = text.offset_to_point(selection.start).row;
             let line = text.line_start_offset(row)..text.line_end_offset(row);
-            if selection.end > line.end
-                || !text.slice(line).bytes().any(|b| b == b'|')
-                || input.marked_text_range(window, c).is_some()
+            if selection.end > line.end || input.marked_text_range(window, c).is_some() {
+                return;
+            }
+            if text.slice(line.clone()).bytes().any(|b| b == b'|')
+                && let Some(step) = table::navigate(&input.value(), selection.clone(), forward)
             {
-                return;
+                c.stop_propagation();
+                if let Some((end, row)) = step.insert {
+                    input.set_selected_range(end..end, c);
+                    input.replace(row, window, c);
+                }
+                input.set_selected_range(step.selection, c);
+            } else if forward && selection.is_empty() && list_continuation(text, line).is_some() {
+                // Native inline Tab inserts spaces at the caret, even after a
+                // fresh list marker. Use the editor's block edit for lists so
+                // undo restores the caret. Shift+Tab already outdents the row.
+                c.stop_propagation();
+                window.dispatch_action(Box::new(Indent), c);
             }
-            let Some(step) = table::navigate(&input.value(), selection, forward) else {
-                return;
-            };
-            c.stop_propagation();
-            if let Some((end, row)) = step.insert {
-                input.set_selected_range(end..end, c);
-                input.replace(row, window, c);
-            }
-            input.set_selected_range(step.selection, c);
         });
     }
 
@@ -142,18 +148,9 @@ impl DraftEditor {
                 return;
             }
             let start = text.line_start_offset(row);
-            let current = text.slice(start..cursor);
-            // A paragraph can be many kilobytes long. Check the first
-            // non-indent byte before allocating even the current line.
-            let marker = current.bytes().find(|b| !matches!(b, b' ' | b'\t'));
-            if !matches!(marker, Some(b'-' | b'+' | b'*' | b'0'..=b'9')) {
+            let Some(next) = list_continuation(text, start..cursor) else {
                 return;
-            }
-            let line = current.to_string();
-            let Some(next) = next_item(&line) else { return };
-            if !list_context(&text.slice(..start).to_string(), &line) {
-                return;
-            }
+            };
             c.stop_propagation();
             if next.is_empty() {
                 input.set_selected_range(start..cursor, c);
@@ -285,6 +282,19 @@ fn task_offset(line: &str) -> Option<usize> {
         .or_else(|| task.strip_prefix("[x]"))
         .or_else(|| task.strip_prefix("[X]"))?;
     (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(line.len() - task.len())
+}
+
+fn list_continuation(text: &Rope, range: Range<usize>) -> Option<String> {
+    let current = text.slice(range.clone());
+    // A paragraph can be many kilobytes long. Check the first
+    // non-indent byte before allocating even the current line.
+    let marker = current.bytes().find(|b| !matches!(b, b' ' | b'\t'));
+    if !matches!(marker, Some(b'-' | b'+' | b'*' | b'0'..=b'9')) {
+        return None;
+    }
+    let line = current.to_string();
+    let next = next_item(&line)?;
+    list_context(&text.slice(..range.start).to_string(), &line).then_some(next)
 }
 
 // Return an empty replacement to remove an empty item and leave the list.
@@ -679,6 +689,46 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn tab_indents_list_item_and_undo_restores_the_caret(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let source = "- [x] café 🍵\n- [ ] ";
+        keys(cx, window, &["text:- [x] café 🍵", "enter", "tab"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["- [x] café 🍵\n  - [ ] "]
+        );
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [source]);
+        assert_eq!(
+            cx.update(|c| editor.read(c).input.read(c).selected_range()),
+            source.len()..source.len()
+        );
+        keys(cx, window, &["tab", "text:茶", "shift-tab"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [format!("{source}茶")]
+        );
+    }
+
+    #[gpui_kit::test]
+    fn tab_keeps_native_inline_spacing_outside_lists(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _) = open(cx);
+        for source in ["Notes", "```md\n- [ ] example", "    - example", "- - -"] {
+            keys(
+                cx,
+                window,
+                &["secondary-a", &format!("text:{source}"), "tab", "text:x"],
+            );
+            assert_eq!(
+                test_support::contents(cx, Scope::Inbox),
+                [format!("{source}  x")]
+            );
+        }
+    }
+
+    #[gpui_kit::test]
     fn list_enter_continues_exits_and_undoes_as_one_edit(cx: &mut TestAppContext) {
         let _dir = test_support::init(cx, &[]);
         let (window, _) = open(cx);
@@ -944,7 +994,21 @@ mod tests {
             })
             .expect("seed draft");
             keys(cx, window, &[]);
-            for preview in [false, true] {
+            // Page Up moves the caret. Position it explicitly for each case so
+            // the preview's incremental append path is measured separately.
+            for (preview, append) in [(false, false), (true, false), (true, true)] {
+                let mut expected = test_support::contents(cx, Scope::Inbox).remove(0);
+                let at = if append {
+                    expected.len()
+                } else {
+                    text.len() / 2
+                };
+                cx.update(|c| {
+                    editor.read(c).input.clone().update(c, |input, c| {
+                        input.set_selected_range(at..at, c);
+                    });
+                });
+                expected.insert_str(at, "xxxxxxxxxxx");
                 if preview {
                     keys(cx, window, &["secondary-shift-m"]);
                 }
@@ -963,7 +1027,21 @@ mod tests {
                 let start = Instant::now();
                 cx.executor().advance_clock(Duration::from_secs(1));
                 cx.run_until_parked();
-                let save = start.elapsed();
+                let settled = start.elapsed();
+                assert_eq!(test_support::contents(cx, Scope::Inbox), [expected]);
+                // The deterministic executor also drains the background Markdown
+                // parser. Time the synchronous save body on another edit separately.
+                cx.update_window(window.into(), |_, w, c| w.input("y", c))
+                    .expect("edit before explicit save");
+                cx.run_until_parked();
+                let save = cx.update(|c| {
+                    editor.update(c, |editor, c| {
+                        let start = Instant::now();
+                        editor.save(c);
+                        start.elapsed()
+                    })
+                });
+                cx.run_until_parked();
                 let start = Instant::now();
                 cx.update_window(window.into(), |_, w, c| {
                     w.press("pageup", c);
@@ -972,12 +1050,11 @@ mod tests {
                 .expect("scroll");
                 cx.run_until_parked();
                 eprintln!(
-                    "{} bytes preview={preview} type={:?} autosave={save:?} pageup={:?}",
+                    "{} bytes preview={preview} append={append} type={:?} settled={settled:?} save={save:?} pageup={:?}",
                     text.len(),
                     typing[5],
                     start.elapsed()
                 );
-                assert!(test_support::contents(cx, Scope::Inbox)[0].contains("xxxxxxxxxxx"));
                 if preview {
                     keys(cx, window, &["secondary-shift-m"]);
                 }
