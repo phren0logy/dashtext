@@ -105,7 +105,7 @@ echo "from a pipe" | dashtext new --flag
 
 On Linux, `dashtext clipboard` uses `wl-paste` from `wl-clipboard`. It reads text only when invoked, keeps whitespace and line breaks, and rejects empty or non-text clipboards. Add `--flag` to flag the draft. Like `dashtext new`, it prints the draft ID without opening a window.
 
-Dashtext remembers your cursor in each draft. On Linux and Windows, choose **Settings → Last window → Stay ready** to keep the process available after closing the last window. Use **File → Quit** to exit completely. The default is to quit on close.
+Dashtext remembers your cursor in each draft. On Linux and Windows, choose **Settings → Last window → Stay ready** to reopen Quick Capture faster. Dashtext stays in memory after you close the last window. Use **File → Quit** to exit completely. The default is to quit on close.
 
 Quick Capture suggests **Paste** when empty, **+ #link** for a web URL, **Make checklist** for bullet lists and **+ #checklist** for Markdown tasks. Suggestions only act when you choose them. Drop up to 16 regular UTF-8 `.txt`, `.md` or `.markdown` files totaling up to 1 MiB onto either window to review them together before saving. Drop selected text or web links on the Omarchy bar widget to save directly to Inbox.
 
@@ -437,7 +437,7 @@ open --env DASHTEXT_SYNC_OFF=1 target/mac/Dashtext.app
 
 The packager creates an ad-hoc signed app for local testing. It refuses to replace an existing bundle. Choose a fresh output directory for another build. This app uses your regular Mac library. [Back up](#back-up-and-recover-a-library) before testing with existing drafts.
 
-Press **Command+Shift+N** in Dashtext to open Quick Capture. **Command+Enter** saves. **Esc** keeps unfinished text. Use **Command+,** for Settings and **Command+Q** to quit. To open capture from a shortcut while the app is running, run `target/mac/Dashtext.app/Contents/MacOS/dashtext capture` using its absolute path.
+Press **Command+Shift+N** in Dashtext to open Quick Capture. **Command+Enter** saves. Use **Esc** to dismiss Quick Capture and keep unfinished text. On this Mac build, **Close Window** can close the Inbox behind the panel or be unavailable when the panel is alone. Use **Command+,** for Settings and **Command+Q** to quit. To open capture from a shortcut while the app is running, run `target/mac/Dashtext.app/Contents/MacOS/dashtext capture` using its absolute path.
 
 Right-click the Dock icon for **Quick Capture**, **Capture from Clipboard** or **Search**. Clipboard capture appends to any unfinished text and waits for you to save. The same commands are available in the File and View menus. Click the Dock icon to reopen the drafts window. Dashtext follows the system accent and Reduce Motion preference.
 
@@ -590,7 +590,7 @@ HEDDLY_TEST_BIN="$(command -v heddly)" cargo test -p dashtext -- --ignored share
 
 To refresh the two desktop screenshots from synthetic drafts, run `DASHTEXT_SCREENSHOTS="$PWD/assets" just test-wayland` with a built binary and Omarchy’s Tokyo Night theme installed. This mode writes the screenshots and skips the interaction tests.
 
-Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10,000 and 100,000 synthetic drafts. It times common commands and checks concurrent saves, interrupted writes and backup recovery. Add `--baseline PATH` to alternate runs with another binary and compare medians. By default the comparison warns when a slowdown exceeds both 30% and 5 ms. Pass `--tolerance-percent 30 --floor-ms 5` to fail the check on those thresholds. Repeat on an idle machine before drawing conclusions. Run `cargo test -p dashtext narrowing_search_benchmark -- --ignored --nocapture` to time five searches as you type in a synthetic 10,000-draft Inbox. This measures list filtering only.
+Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10,000 and 100,000 synthetic drafts. It times common commands and checks concurrent saves, interrupted writes and backup recovery. Add `--baseline PATH` to alternate runs with another binary and compare medians. By default the comparison warns when a slowdown exceeds both 30% and 5 ms. Pass `--tolerance-percent 30 --floor-ms 5` to fail the check on those thresholds. Repeat on an idle machine before drawing conclusions. Run `cargo test -p dashtext narrowing_search_benchmark -- --ignored --nocapture` to compare full and incremental filtering for broad and selective queries in a synthetic 10,001-draft Inbox. This measures list filtering only.
 
 ### Headless Wayland test
 

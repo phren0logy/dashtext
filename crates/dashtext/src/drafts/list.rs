@@ -704,15 +704,31 @@ mod tests {
                 .drafts(workspace.scope(), workspace.sort())
                 .expect("rows"),
         );
-        let start = std::time::Instant::now();
-        for _ in 0..5 {
-            list.search("");
-            for end in 1..="matching".len() {
-                list.search(&"matching"[..end]);
+        // Time both extremes. A selective first letter should save work,
+        // while a broad prefix still visits essentially the whole list.
+        for (word, count) in [("matching", 1), ("other", 10_000)] {
+            for incremental in [false, true] {
+                let start = std::time::Instant::now();
+                for _ in 0..5 {
+                    list.search("");
+                    for end in 1..=word.len() {
+                        let prefix = &word[..end];
+                        if incremental {
+                            list.search(prefix);
+                        } else {
+                            prefix.clone_into(&mut list.search_text);
+                            list.query = SearchQuery::parse(prefix);
+                            list.rematch();
+                        }
+                    }
+                }
+                eprintln!(
+                    "Five searches for {word}, incremental={incremental}: {:?}",
+                    start.elapsed()
+                );
+                assert_eq!(list.len(), count);
             }
         }
-        eprintln!("Five narrowing searches: {:?}", start.elapsed());
-        assert_eq!(list.len(), 1);
     }
 
     #[test]
