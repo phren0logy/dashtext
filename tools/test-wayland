@@ -656,6 +656,9 @@ data = json.loads(sys.stdin.read().splitlines()[-1])
 if data == {"instruction": "Return the source unchanged.", "source": "OK"}:
     Path(__file__).with_suffix(".checked").touch()
     print("OK")
+elif data["source"] == "  Wednesday β  ":
+    assert "Shorten." in data["instruction"]
+    print("Wed β", end="")
 else:
     assert data["source"] == "  Tuesday β  ", data
     assert "Shorten." in data["instruction"]
@@ -693,6 +696,21 @@ PYTHON
         press -M ctrl -k q -m ctrl
         wait "$app"
         unset app
+        # With no resident process or other window, Copy must hand off the
+        # clipboard before Quick Capture exits. Read it only after exit.
+        sql "UPDATE settings SET value=json_set(value,'$.resident',json('false')) WHERE key='preferences'"
+        printf '  Wednesday β  ' | wl-copy
+        timeout 15 "$bin" capture --ai --clipboard >"$sandbox/cold.log" 2>&1 &
+        app=$!
+        wait_capture_focus yes
+        press -k Return # Append to the unfinished capture.
+        press -d 15 'Shorten.' -k Return
+        press -k Return
+        wait "$app"
+        unset app
+        [[ $(timeout 3 wl-paste --no-newline) == 'Wed β' ]]
+        expect 'SELECT count(*) FROM drafts' "$before"
+        echo 'Cold Quick Capture clipboard survived exit.'
         echo 'Quick Capture reviewed only the clipboard selection and included writing preferences once.'
     fi
 fi

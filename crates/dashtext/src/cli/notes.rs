@@ -101,7 +101,7 @@ impl Command {
             Self::Get(Target { id, json }) => {
                 let draft = store.draft(id)?.ok_or(StoreError::DraftNotFound(id))?;
                 if json {
-                    let mut data = metadata(&draft, &store.pins()?);
+                    let mut data = serde_json::to_value(metadata(&draft, &store.pins()?))?;
                     data["content"] = json!(draft.content());
                     data["content_hash"] = json!(draft.content_hash());
                     println!("{data}");
@@ -169,21 +169,32 @@ fn saved(paths: &Paths, draft: &Draft, json: bool) {
     }
 }
 
-fn metadata(draft: &Draft, pins: &HashSet<DraftId>) -> serde_json::Value {
+#[derive(serde::Serialize)]
+struct Metadata<'a> {
+    id: String,
+    title: &'a str,
+    folder: &'static str,
+    tags: &'a [String],
+    flagged: bool,
+    modified_at: i64,
+    pinned: bool,
+}
+
+fn metadata<'a>(draft: &'a Draft, pins: &HashSet<DraftId>) -> Metadata<'a> {
     let folder = match draft.folder() {
         Folder::Inbox => "inbox",
         Folder::Archive => "archive",
         Folder::Trash => "trash",
     };
-    json!({
-        "id":draft.id().to_string(),
-        "title":draft.title(),
-        "folder":folder,
-        "tags":draft.tags(),
-        "flagged":draft.is_flagged(),
-        "modified_at":draft.modified_at().as_millis(),
-        "pinned":pins.contains(&draft.id())
-    })
+    Metadata {
+        id: draft.id().to_string(),
+        title: draft.title(),
+        folder,
+        tags: draft.tags(),
+        flagged: draft.is_flagged(),
+        modified_at: draft.modified_at().as_millis(),
+        pinned: pins.contains(&draft.id()),
+    }
 }
 
 pub(super) fn print_rows(
@@ -192,8 +203,13 @@ pub(super) fn print_rows(
     json: bool,
 ) -> anyhow::Result<()> {
     if json {
-        let data: Vec<_> = rows.iter().map(|draft| metadata(draft, pins)).collect();
-        println!("{}", serde_json::to_string(&data)?);
+        let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+        serde::Serializer::collect_seq(
+            &mut serde_json::Serializer::new(&mut out),
+            rows.iter().map(|draft| metadata(draft, pins)),
+        )?;
+        writeln!(out)?;
+        out.flush()?;
     } else {
         for draft in rows {
             println!(

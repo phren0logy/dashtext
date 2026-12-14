@@ -196,19 +196,67 @@ impl DraftList {
     /// Applies one draft's new state: updates its row, inserts it where
     /// `sort` places it, or drops it once it no longer belongs to the scope.
     pub fn apply(&mut self, draft: Draft, sort: Sort) {
-        self.rows.retain(|row| row.draft.id() != draft.id());
-        if self.scope.contains(&draft) {
-            let at = self
-                .rows
-                .partition_point(|row| sort.compare(&row.draft, &draft) == Ordering::Less);
-            self.rows.insert(at, Row::new(draft));
+        if !self.scope.contains(&draft) {
+            self.remove(draft.id());
+            return;
         }
-        self.rematch();
+
+        let old = self
+            .rows
+            .iter()
+            .position(|row| row.draft.id() == draft.id());
+        let mut at = self
+            .rows
+            .partition_point(|row| sort.compare(&row.draft, &draft) == Ordering::Less);
+        // The insertion point was calculated with the previous row still present.
+        if old.is_some_and(|ix| ix < at) {
+            at -= 1;
+        }
+        let row = Row::new(draft);
+        let visible = !self.has_query() || self.matches_row(&row);
+        if old == Some(at)
+            && let Some(slot) = self.rows.get_mut(at)
+        {
+            *slot = row;
+        } else {
+            if let Some(ix) = old {
+                self.remove_at(ix);
+            }
+            self.rows.insert(at, row);
+            let start = self.matches.partition_point(|&ix| ix < at);
+            for ix in self.matches.iter_mut().skip(start) {
+                *ix += 1;
+            }
+        }
+        match (self.matches.binary_search(&at), visible) {
+            (Ok(ix), false) => {
+                self.matches.remove(ix);
+            }
+            (Err(ix), true) => self.matches.insert(ix, at),
+            _ => {}
+        }
     }
 
     pub fn remove(&mut self, id: DraftId) {
-        self.rows.retain(|row| row.draft.id() != id);
-        self.rematch();
+        if let Some(ix) = self.rows.iter().position(|row| row.draft.id() == id) {
+            self.remove_at(ix);
+        }
+    }
+
+    fn remove_at(&mut self, at: usize) {
+        self.rows.remove(at);
+        let start = self.matches.partition_point(|&ix| ix < at);
+        if self.matches.get(start) == Some(&at) {
+            self.matches.remove(start);
+        }
+        for ix in self.matches.iter_mut().skip(start) {
+            *ix -= 1;
+        }
+    }
+
+    fn matches_row(&self, row: &Row) -> bool {
+        self.query.matches_draft(&row.draft, &row.search_text)
+            && self.saved.matches_draft(&row.draft, &row.search_text)
     }
 
     fn row_at(&self, ix: IndexPath) -> Option<&Row> {
@@ -257,10 +305,7 @@ impl DraftList {
             .rows
             .iter()
             .enumerate()
-            .filter(|(_, row)| {
-                self.query.matches_draft(&row.draft, &row.search_text)
-                    && self.saved.matches_draft(&row.draft, &row.search_text)
-            })
+            .filter(|(_, row)| self.matches_row(row))
             .map(|(ix, _)| ix)
             .collect();
     }
@@ -528,5 +573,75 @@ mod tests {
                 .starts_with("Empty draft, modified ")
         );
         assert!(row.more_labels.is_none());
+    }
+    #[test]
+    fn incremental_updates_match_a_fresh_filtered_list() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Store::open(&dir.path().join("library.db")).expect("library");
+        let mut workspace = Workspace::new("Reading");
+        workspace.set_filter("tag:book");
+        let sort = workspace.sort();
+        let mut list = DraftList::new(&workspace, vec![]);
+        list.query = SearchQuery::parse("café");
+        let mut check = |draft: Draft| {
+            list.apply(draft, sort);
+            let mut fresh = DraftList::new(
+                &workspace,
+                store.drafts(workspace.scope(), sort).expect("rows"),
+            );
+            fresh.query = list.query.clone();
+            fresh.rematch();
+            assert_eq!(list.matches, fresh.matches);
+            assert_eq!(list.visible_drafts(), fresh.visible_drafts());
+        };
+        let mut ids = Vec::new();
+        for title in ["Café", "Other", "CAFÉ", "Café again"] {
+            let draft = store
+                .create_tagged(title, Folder::Inbox, false, "book")
+                .expect("create");
+            ids.push(draft.id());
+            check(draft);
+        }
+        for id in ids.iter().rev() {
+            check(store.set_tags(*id, "other").expect("hide"));
+            check(store.set_tags(*id, "book").expect("show"));
+            check(store.move_to(*id, Folder::Trash).expect("hide in trash"));
+            check(store.move_to(*id, Folder::Inbox).expect("restore"));
+        }
+        for id in ids {
+            list.remove(id);
+            list.remove(id);
+            let expected = list.matches.clone();
+            list.rematch();
+            assert_eq!(expected, list.matches);
+        }
+    }
+
+    #[test]
+    #[ignore = "manual large-library benchmark"]
+    fn filtered_autosave_benchmark() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Store::open(&dir.path().join("library.db")).expect("library");
+        let workspace = Workspace::new("Test");
+        let text = "Other text ".repeat(64);
+        store
+            .populate_empty_inbox(&vec![text.as_str(); 10_000])
+            .expect("seed");
+        let rows = store
+            .drafts(workspace.scope(), workspace.sort())
+            .expect("rows");
+        let draft = store
+            .create_draft("Matching text", Folder::Inbox, false)
+            .expect("draft");
+        let mut list = DraftList::new(&workspace, rows);
+        list.query = SearchQuery::parse("matching");
+        list.rematch();
+        list.apply(draft.clone(), workspace.sort());
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            list.apply(draft.clone(), workspace.sort());
+        }
+        eprintln!("100 filtered updates: {:?}", start.elapsed());
+        assert_eq!(list.len(), 1);
     }
 }
