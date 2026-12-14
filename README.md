@@ -144,9 +144,16 @@ Use the Format menu while the editor has focus. Click the brackets in a Markdown
 Choose **Settings → Spelling and grammar (English)** to control [Harper](https://github.com/Automattic/harper), an offline American English checker.
 
 - **On demand** (default) starts a check with **Format → Check Writing…** or `F7`. Select text first to see only suggestions within that selection. Harper reads the draft locally for Markdown context.
-- **Always** checks the open draft in the background after a 900 ms pause. Click the suggestion count in the status bar or press `F7` to review. Nothing changes automatically.
+- **Always** checks the open draft in the background after a 900 ms pause. Click the suggestion count in the status bar or press `F7` to review. If a check is running, F7 uses its result. Nothing changes automatically.
 
-Suggestions are underlined in the editor. In the review, use the arrow keys to choose a suggestion. Press `Enter` to apply the correction or select text that needs manual attention. Press `I` to ignore one occurrence for this check. For spelling suggestions, `D` adds the word to this library’s personal dictionary. This ignores spelling across letter cases and leaves grammar checks active. Esc closes the review. Ordinary Undo reverses a correction. Editing invalidates old suggestions. Checks support drafts up to 1 MiB. Quick Capture never runs Harper.
+Always keeps Harper loaded and checks the full draft. On long notes this can take several seconds after you stop typing. Choose On demand to reduce memory and CPU use. Both modes support drafts up to 1 MiB. Quick Capture never runs Harper.
+
+Suggestions are underlined in the editor. In the review, use the arrow keys to choose a suggestion.
+
+- `Enter` applies the correction or selects text that needs manual attention. Undo reverses a correction.
+- `I` ignores one occurrence for this check.
+- `D` adds a spelling word to this library’s personal dictionary. The dictionary ignores capitalization and leaves grammar checks active.
+- `Esc` returns to the draft. Editing clears outdated suggestions.
 
 Click the eye button or press `Ctrl+P` (`Command+P` on Mac) to toggle Markdown Preview. Keep typing in the source on the left. The rendered text on the right is selectable and read-only. The editor shortcut `Ctrl+Shift+M` toggles the same pane. For drafts larger than 32 KiB, the preview and word count refresh after a 400 ms pause or every two seconds during continuous typing. Shorter notes update as you type.
 
