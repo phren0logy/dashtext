@@ -52,7 +52,9 @@ Use `capture`, `inbox`, `scratchpad`, `search`, `clipboard` or `selection`. Comb
 
 ## Omarchy menu and search
 
-Use `dashtext omarchy menu install` to add a Dashtext submenu to the main Omarchy menu. Open it with `omarchy menu summon dashtext` or browse to Dashtext. Choose **Edit selection with AI…** or **Edit clipboard with AI…** to review text without saving it to Inbox. Check the selection and provider, then press Generate. Press Enter to copy the result, then paste it yourself. The existing capture shortcuts still save immediately. The installer preserves other entries and comments in `~/.config/omarchy/extensions/omarchy-menu.jsonc`. Run `dashtext omarchy menu remove` separately to undo it. Local changes to the managed block stop installation or removal.
+Run `dashtext omarchy menu install` to add or refresh the Dashtext submenu. Open it with `omarchy menu summon dashtext`. The installer preserves unrelated entries and comments in `~/.config/omarchy/extensions/omarchy-menu.jsonc`. Local changes to the managed block stop installation or removal. Run `dashtext omarchy menu remove` to undo it.
+
+If `dashtext capture --help` lists `--ai`, choose **Edit selection with AI…** or **Edit clipboard with AI…**. Check the selection and provider, then press **Generate**. Press **Enter** to copy the result and paste it yourself. The existing clipboard and selection shortcuts still save immediately.
 
 Clipboard and selection capture use wl-clipboard and libnotify. The selection shortcut reads the Wayland primary selection on demand and leaves the clipboard alone. The launcher shows pinned drafts first, followed by recent drafts. Search excludes Trash. Numbered rows distinguish identical titles. By default Dashtext uses the Omarchy menu when available and falls back to [Walker's dmenu mode](https://github.com/abenz1267/walker). Run either picker directly with the commands below.
 

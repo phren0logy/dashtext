@@ -6,6 +6,21 @@ Use `dashtext capture --stdin` for a pipe or `dashtext capture --files one.md tw
 
 A running instance acknowledges delivery before you decide what to save. A new process can stay open with the app. Keep your source until you confirm the result. Unfinished captures can be stored locally for recovery. Saved drafts follow your sync settings. Clipboard managers may keep copied text.
 
+## Review with AI
+
+If `dashtext capture --help` lists `--ai`, add it to any one input option.
+
+| Input | Command |
+| --- | --- |
+| Copied text | `dashtext capture --ai --clipboard` |
+| Wayland selection | `dashtext capture --ai --primary` |
+| Text file | `dashtext capture --ai --files notes.md` |
+| Pipe | `git diff --stat \| dashtext capture --ai --stdin` |
+
+On Wayland, install `wl-clipboard` for clipboard and selection input. The shorter `dashtext clipboard` command saves immediately to Inbox.
+
+[Review the selection and provider](../actions.md#edit-text-from-another-app) before choosing **Generate**. The edit limit is 64 KiB. Press **Enter** to copy the result and paste it back yourself.
+
 ## macOS
 
 Use [Services](mac/README.md) to send selected text to the Inbox or review it in Quick Capture.

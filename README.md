@@ -25,6 +25,10 @@ Dashtext is an open-source desktop app for quick capture and keyboard-driven tex
 - Open the action picker and enter `@ai` to organize notes, find commitments or save your own instructions.
 - Combine text filters and preview the result offline, including in the Flatpak.
 
+### In development after 0.11.0
+
+[Edit text from another app](#capture-from-other-apps) without saving a draft. Compare suggestions, reuse a writing profile and copy the result back. Run `dashtext capture --help` and look for `--ai` to check your build.
+
 ### New in 0.10.0
 
 - [Review text and files](#capture-from-other-apps) before saving. Copy a selection or the whole draft from the Edit menu.
@@ -167,21 +171,24 @@ For backups while the app is closed, the Arch package also includes an independe
 
 ### Capture from other apps
 
-Choose **File → Capture from Clipboard…** to review text before saving. In native builds after 0.11.0, Dashtext selects the newly added text so you can press **Ctrl+J** (**Cmd+J** on Mac) to edit just that part. Check the scope, type your instruction and press **Generate**. Press **Enter** to copy the result back to the clipboard. Your unfinished capture stays available, including the original clipboard text.
-
-**Edit → Copy Selection or Draft** copies the selected text or, with no selection, the entire current draft. Normal Copy still works as usual. Search for `@clipboard` in Run Action.
-
-To review text from another program or combine files, use Quick Capture. If you already have a capture in progress, choose **Append** or **Cancel**.
+Choose **File → Capture from Clipboard…** to review copied text. In newer builds, Dashtext selects the new text so you can press **Ctrl+J** (**Cmd+J** on Mac) to edit just that part. To send text or files from a terminal, use one of these commands.
 
 ```sh
-dashtext capture --ai --clipboard
-dashtext capture --ai --primary  # Wayland selection
 git diff --stat | dashtext capture --stdin
 dashtext capture --files notes.md "Meeting notes.txt"
-dashtext get "$id" | dashtext filter unique-lines | dashtext filter sort-lines | dashtext capture --stdin
 ```
 
-Review accepts up to 1 MiB of UTF-8. The filters also work independently, without opening a draft. See [sharing on Linux, macOS and Windows](resources/share/README.md) for setup and limits.
+Quick Capture accepts up to 1 MiB of UTF-8. **Ctrl+Enter** (**Cmd+Enter** on Mac) saves to Inbox. **Esc** keeps unfinished text for later. See [sharing on Linux, macOS and Windows](resources/share/README.md) for desktop shortcuts and file limits.
+
+**AI review in newer native builds.** If `dashtext capture --help` lists `--ai`, copy text and run `dashtext capture --ai --clipboard`. On Wayland, use `dashtext capture --ai --primary` to work directly on a selection. Both need `wl-clipboard` on Wayland. On Omarchy, choose **Dashtext → Edit selection with AI…** from the menu.
+
+Check the selected text and provider, type an instruction and press **Generate**. **Enter** copies the reviewed result. Paste it back yourself. The original input stays in local recovery. For more options, see [AI review](resources/actions.md#edit-with-ai).
+
+**Edit → Copy Selection or Draft** copies the selection or, with nothing selected, the entire draft. Search for `@clipboard` in Run Action. To preview filtered text without changing the original, pipe it back into Quick Capture.
+
+```sh
+dashtext get "$id" | dashtext filter unique-lines | dashtext filter sort-lines | dashtext capture --stdin
+```
 
 The [Chromium and Firefox extension](resources/browser/README.md) saves selected text or a page title. Review the text and source URL before saving. The extension removes common tracking parameters. Choose **Original** to restore them or clear the URL to leave it out.
 
@@ -303,7 +310,7 @@ Use the same letter on each desktop. On Mac, use **Command** for Ctrl and **Opti
 
 Press **F1** in the editor, Quick Capture or floating Scratchpad. Search by command, key or window name. Press **Esc** to return to your text. You can also choose **File → Keyboard shortcuts**.
 
-Quick Capture shows save and append keys as you type. The action picker shows assigned shortcuts beside each action. Its footer changes as you select an action or browse history.
+The [AI editing guide](resources/actions.md#edit-with-ai) lists which shortcuts require a newer build. Quick Capture shows save and append keys as you type. The action picker shows assigned shortcuts beside each action. Its footer changes as you select an action or browse history.
 
 | Command | Shortcut |
 | --- | --- |
@@ -311,7 +318,10 @@ Quick Capture shows save and append keys as you type. The action picker shows as
 | Quick Open / pin current draft | `Ctrl+O` / `Ctrl+Alt+P` |
 | Append capture to Today’s Note | `Ctrl+Alt+D` |
 | Edit with AI / save an instruction in the AI dialog | `Ctrl+J` / `Ctrl+Shift+S` |
-| Writing preferences / include once in the AI dialog | `F8` / `Shift+F8` |
+| Switch provider / check server or CLI | `F6` / `F7` |
+| Edit writing profile / switch profile / include once | `F8` / `F9` / `Shift+F8` |
+| Review changes / reject or restore / refine | `←` and `→` / `Space` / `R` |
+| Previous / next suggestion during review | `P` / `N` |
 | Process Inbox / undo last move | `Ctrl+Alt+I` / `Ctrl+Alt+Z` |
 | Append / prepend in Quick Capture | `Ctrl+Shift+A` / `Ctrl+Shift+P` |
 | Select Drafts | `Ctrl+Shift+U` |
