@@ -17,9 +17,15 @@ Dashtext is an open-source desktop app for quick capture and keyboard-driven tex
 > [!IMPORTANT]
 > **[Back up your library](#back-up-and-recover-a-library) before upgrading.** Native Linux, Mac and Windows builds [sync drafts](#draft-sync) by default between eligible devices on your Tailscale account. To start offline, quit Dashtext and run `DASHTEXT_SYNC_OFF=1 dashtext inbox`. Keep your pre-upgrade backup for rollback. The old Tauri 0.3 database cannot be imported directly.
 
-## What’s new in 0.10.0
+## What’s new in 0.11.0
 
 [Download the latest release](https://github.com/phren0logy/dashtext/releases/latest) · [Installation](#installation) · [Changelog](CHANGELOG.md) · [Agent guide](resources/agents.md)
+
+- Press **Ctrl+J** (**Cmd+J** on Mac) to [edit with AI](resources/actions.md#edit-with-ai) in native builds. Review each change before saving.
+- Open the action picker and enter `@ai` to organize notes, find commitments or save your own instructions.
+- Combine text filters and preview the result offline, including in the Flatpak.
+
+### New in 0.10.0
 
 - [Review text and files](#capture-from-other-apps) before saving. Copy a selection or the whole draft from the Edit menu.
 - Use macOS Services, Windows Send To or Linux Open With to send text to Dashtext.
@@ -51,7 +57,7 @@ Dashtext is an open-source desktop app for quick capture and keyboard-driven tex
 
 ## Features
 
-In native builds after 0.10.0, press **Ctrl+J** (**Cmd+J** on Mac) to [edit with AI](resources/actions.md#edit-with-ai). Use a local or Tailscale model server, Codex, Claude Code, LLM, AIChat or a trusted command to tighten a paragraph, extract tasks or follow your own instruction. Use **←** and **→** to review changes, **Space** to reject or restore a change and **R** to refine the instruction. Press **Enter** to copy the result. Open the action picker and type `@ai` to [reuse an instruction](resources/actions.md#reuse-an-instruction) or assign a shortcut.
+In native builds, press **Ctrl+J** (**Cmd+J** on Mac) to [edit with AI](resources/actions.md#edit-with-ai). Use a local or Tailscale model server, Codex, Claude Code, LLM, AIChat or a trusted command to tighten a paragraph, extract tasks or follow your own instruction. Use **←** and **→** to review changes, **Space** to reject or restore a change and **R** to refine the instruction. Press **Enter** to copy the result. Open the action picker and type `@ai` to [reuse an instruction](resources/actions.md#reuse-an-instruction) or assign a shortcut.
 
 ![The drafts window: sidebar with Inbox, Flagged, Archive, All and Trash, the draft list and the editor](assets/drafts-window.png)
 
@@ -363,7 +369,7 @@ To build locally on Omarchy or x86-64 Arch Linux, run these commands from this c
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-omarchy-0.10.0-1-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.11.0-1-x86_64.pkg.tar.zst
 ```
 
 If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.
@@ -374,7 +380,7 @@ The package includes the desktop entry, icon, examples and optional Omarchy inte
 
 ### Other Linux distributions
 
-[Download Dashtext 0.10.0 for Linux x86_64](https://github.com/phren0logy/dashtext/releases/download/v0.10.0/io.github.phren0logy.Dashtext.flatpak). With Flatpak installed, run these commands in your download folder.
+[Download Dashtext 0.11.0 for Linux x86_64](https://github.com/phren0logy/dashtext/releases/download/v0.11.0/io.github.phren0logy.Dashtext.flatpak). With Flatpak installed, run these commands in your download folder.
 
 ```sh
 flatpak install --user ./io.github.phren0logy.Dashtext.flatpak

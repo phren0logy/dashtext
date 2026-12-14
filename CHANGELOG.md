@@ -18,6 +18,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.11.0 — 2026-12-13
+
 - Review highlighted AI edits one change at a time. Use the arrow keys to navigate, Space to reject or restore a change and R to refine the instruction.
 - Check which AI commands are installed and press F7 to list server models without sending draft text.
 - Find unanswered questions and organize rough notes from the action picker. Find the Handoff now asks for explicit commitments only.

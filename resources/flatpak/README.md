@@ -1,6 +1,6 @@
 # Dashtext for Linux x86_64
 
-Download the [Flatpak](https://github.com/phren0logy/dashtext/releases/download/v0.10.0/io.github.phren0logy.Dashtext.flatpak) and [SHA256SUMS](https://github.com/phren0logy/dashtext/releases/download/v0.10.0/SHA256SUMS) from the same release. With Flatpak installed, run these commands in the download folder. Proceed only if the checksum passes.
+Download the [Flatpak](https://github.com/phren0logy/dashtext/releases/download/v0.11.0/io.github.phren0logy.Dashtext.flatpak) and [SHA256SUMS](https://github.com/phren0logy/dashtext/releases/download/v0.11.0/SHA256SUMS) from the same release. With Flatpak installed, run these commands in the download folder. Proceed only if the checksum passes.
 
 ```sh
 grep -F '  ./io.github.phren0logy.Dashtext.flatpak' SHA256SUMS | sha256sum -c -
@@ -52,10 +52,10 @@ To repeat the staging test against a complete trusted release directory from the
 
 ## Verify the published release
 
-From the matching checkout, point both checks at the complete local release directory. For v0.10.0 this downloads about 200 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
+From the matching checkout, point both checks at the complete local release directory. For v0.11.0 this downloads about 200 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
 
 ```sh
-release=target/release-arch/dashtext-omarchy-0.10.0
+release=target/release-arch/dashtext-omarchy-0.11.0
 DASHTEXT_RELEASE_DIR="$release" DASHTEXT_FLATHUB_DIR="$release" just test-release
 ```
 
@@ -63,7 +63,7 @@ The public check compares the GitHub asset list with every top-level file in the
 
 ## Flathub handoff
 
-Use the generated release JSON as the submission manifest. The checkout JSON uses a local source directory. Keep the vendored archive on the matching GitHub release. For 0.10.0 its SHA-256 is `e28d5bffef00ad78972e68090de36a728854bf4effad486d85e817499f224cb8`.
+Use the generated release JSON as the submission manifest. The checkout JSON uses a local source directory. Keep the vendored archive on the matching GitHub release. Verify its SHA-256 against the release checksums.
 
 With flatpak-builder-lint available, check the published archive and screenshot URLs in a fresh build directory before submitting. These commands do not submit anything.
 
@@ -77,7 +77,7 @@ flatpak-builder --sandbox --state-dir="$work/state" --repo="$work/repo" \
     "$work/app" "$manifest"
 flatpak-builder-lint repo "$work/repo"
 flatpak build-bundle "$work/repo" "$work/$id.flatpak" "$id"
-tools/test-flatpak --previous /path/to/previous.flatpak --expected-version 0.10.0 "$work/$id.flatpak"
+tools/test-flatpak --previous /path/to/previous.flatpak --expected-version 0.11.0 "$work/$id.flatpak"
 ```
 
 ## Test an installed bundle
