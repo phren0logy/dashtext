@@ -17,6 +17,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::h_flex;
 
 use super::*;
+use crate::drafts::actions::assist::Source;
 
 pub(in crate::drafts::actions) type Refine = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -29,7 +30,7 @@ enum Route {
 }
 
 struct ResultText {
-    snapshot: Snapshot,
+    source: Rc<Source>,
     range: Range<usize>,
     text: String,
     edits: Option<Edits>,
@@ -66,38 +67,38 @@ pub(in crate::drafts::actions) fn check_source(
 
 impl ResultText {
     fn original(&self) -> &str {
-        &self.snapshot.draft.content()[self.range.clone()]
+        &self.source.text()[self.range.clone()]
     }
 
-    fn apply_and_log(
-        &self,
-        route: Route,
-        this: &mut DraftsWindow,
-        window: &mut Window,
-        cx: &mut Context<DraftsWindow>,
-    ) -> anyhow::Result<()> {
-        let result = self.commit(route, this, window, cx);
-        if let Some(filename) = &self.filename
-            && let Err(err) = this.library.read(cx).record_action(
-                self.snapshot.draft.id(),
-                filename,
-                result.is_ok(),
-            )
-        {
-            log::warn!("Could not record action outcome: {err}");
+    fn apply_and_log(&self, route: Route, window: &mut Window, cx: &mut App) -> anyhow::Result<()> {
+        match &*self.source {
+            Source::Draft(owner, snapshot) => owner.update(cx, |this, cx| {
+                let result = self.commit(snapshot, route, this, window, cx);
+                if let Some(filename) = &self.filename
+                    && let Err(err) = this.library.read(cx).record_action(
+                        snapshot.draft.id(),
+                        filename,
+                        result.is_ok(),
+                    )
+                {
+                    log::warn!("Could not record action outcome: {err}");
+                }
+                result
+            })?,
+            Source::Capture(source) => {
+                source.check(cx)?;
+                let text = self.compose()?;
+                match route {
+                    Route::Copy => crate::drafts::navigation::copy_text(&text, window, cx),
+                    Route::Replace => source.replace(self.range.clone(), &text, window, cx)?,
+                    Route::Append | Route::New => anyhow::bail!("invalid capture destination"),
+                }
+                Ok(())
+            }
         }
-        result
     }
 
-    fn commit(
-        &self,
-        route: Route,
-        this: &mut DraftsWindow,
-        window: &mut Window,
-        cx: &mut Context<DraftsWindow>,
-    ) -> anyhow::Result<()> {
-        check_source(&self.snapshot, this, cx)?;
-        let draft = &self.snapshot.draft;
+    fn compose(&self) -> anyhow::Result<String> {
         let text = self.edits.as_ref().map_or_else(
             || self.text.clone(),
             |edits| edits.compose(self.original(), &self.text).0,
@@ -107,6 +108,20 @@ impl ResultText {
             "{}",
             tr("Empty draft")
         );
+        Ok(text)
+    }
+
+    fn commit(
+        &self,
+        snapshot: &Snapshot,
+        route: Route,
+        this: &mut DraftsWindow,
+        window: &mut Window,
+        cx: &mut Context<DraftsWindow>,
+    ) -> anyhow::Result<()> {
+        check_source(snapshot, this, cx)?;
+        let draft = &snapshot.draft;
+        let text = self.compose()?;
         let mut out = Outcome::default();
         match route {
             Route::Copy => {
@@ -158,10 +173,13 @@ fn destinations(
     keys: &gpui_kit::FocusHandle,
     scroll: ScrollHandle,
 ) -> Div {
-    let replace = if output.range == (0..output.snapshot.draft.content().len()) {
-        tr("Replace Draft")
-    } else {
+    let capture = matches!(*output.source, Source::Capture(_));
+    let replace = if output.range != (0..output.source.text().len()) {
         tr("Replace Selection")
+    } else if capture {
+        tr("Replace Capture")
+    } else {
+        tr("Replace Draft")
     };
     let choices = [
         ("1", Route::Replace, replace),
@@ -169,6 +187,7 @@ fn destinations(
         ("3", Route::Append, tr("Append to This Draft")),
         ("4", Route::New, tr("New Inbox Draft")),
     ];
+    let count = if capture { 2 } else { choices.len() };
     let key_choice = Rc::clone(selected);
     h_flex()
         .mt_2()
@@ -181,7 +200,7 @@ fn destinations(
             }
             if scroll_preview(&event.keystroke.key, &scroll, window) {
                 cx.stop_propagation();
-            } else if let Some((_, route, _)) = choices
+            } else if let Some((_, route, _)) = choices[..count]
                 .iter()
                 .find(|(key, _, _)| *key == event.keystroke.key)
             {
@@ -190,7 +209,7 @@ fn destinations(
                 window.refresh();
             }
         })
-        .children(choices.into_iter().map(|(key, route, label)| {
+        .children(choices.into_iter().take(count).map(|(key, route, label)| {
             let selected = Rc::clone(selected);
             Button::new(key)
                 .small()
@@ -213,25 +232,30 @@ pub(in crate::drafts::actions) fn show(
     window: &mut Window,
     cx: &mut App,
 ) {
-    open(script, owner, snapshot, (range, text), None, window, cx);
+    open(
+        script,
+        Rc::new(Source::Draft(owner, Box::new(snapshot))),
+        (range, text),
+        None,
+        window,
+        cx,
+    );
 }
 
 pub(in crate::drafts::actions) fn show_ai(
     script: Option<&Script>,
-    owner: WeakEntity<DraftsWindow>,
-    snapshot: Snapshot,
+    source: Rc<Source>,
     result: (Range<usize>, String),
     refine: Refine,
     window: &mut Window,
     cx: &mut App,
 ) {
-    open(script, owner, snapshot, result, Some(refine), window, cx);
+    open(script, source, result, Some(refine), window, cx);
 }
 
 fn open(
     script: Option<&Script>,
-    owner: WeakEntity<DraftsWindow>,
-    snapshot: Snapshot,
+    source: Rc<Source>,
     (range, text): (Range<usize>, String),
     refine: Option<Refine>,
     window: &mut Window,
@@ -244,10 +268,10 @@ fn open(
         tr("Preview")
     };
     let title = script.map_or_else(|| title.to_owned(), |s| format!("{title} · {}", s.name));
-    let edits = ai.then(|| Edits::new(&snapshot.draft.content()[range.clone()], &text));
+    let edits = ai.then(|| Edits::new(&source.text()[range.clone()], &text));
     let scroll = ScrollHandle::new();
     let output = Rc::new(ResultText {
-        snapshot,
+        source,
         range,
         text,
         edits,
@@ -268,31 +292,28 @@ fn open(
         let dialog = if let Some(edits) = &output.edits {
             let (comparison, controls) =
                 panel::compare(edits, &output, refine.clone(), scroll.clone(), w, cx);
+            let (dialog, height) = if matches!(*output.source, Source::Capture(_)) {
+                (dialog.py_2(), w.viewport_size().height * 0.32)
+            } else {
+                (dialog, w.viewport_size().height * 0.42)
+            };
             dialog
                 .w(w.rem_size() * 56.)
                 .max_w(w.viewport_size().width * 0.94)
-                .child(
-                    body.max_h(w.viewport_size().height * 0.42)
-                        .child(comparison),
-                )
+                .child(body.max_h(height).child(comparison))
                 .child(controls.child(routes))
         } else {
             dialog
                 .child(body.child(automation::excerpt(&output.text)))
                 .child(routes)
         };
-        let owner = owner.clone();
         let output = Rc::clone(&output);
         let selected = Rc::clone(&selected);
         dialog
             .title(title.clone())
             .footer(buttons(tr("Apply")))
             .on_ok(move |_, window, cx| {
-                let status = owner
-                    .update(cx, |this, cx| {
-                        output.apply_and_log(selected.get(), this, window, cx)
-                    })
-                    .and_then(std::convert::identity);
+                let status = output.apply_and_log(selected.get(), window, cx);
                 if let Err(err) = status {
                     window.push_notification(
                         Notification::error(format!("{} {err}", tr("Couldn’t apply the result."))),
@@ -315,6 +336,85 @@ mod tests {
     use crate::test_support;
 
     #[gpui_kit::test]
+    fn capture_review_preserves_recovery_and_never_saves_a_draft(cx: &mut TestAppContext) {
+        use crate::capture::CaptureWindow;
+        use crate::capture::assist::CaptureSource;
+        use crate::library::Library;
+
+        let _dir = test_support::init(cx, &[]);
+        let original = "β note  ";
+        cx.update(|c| {
+            Library::global(c)
+                .read(c)
+                .stash_capture(original, "work", true)
+                .expect("stash");
+        });
+        let (window, view) = test_support::open(cx, |w, c| c.new(|c| CaptureWindow::new(w, c)));
+        let review = |cx: &mut TestAppContext| {
+            cx.update_window(window.into(), |_, w, c| {
+                let source = view.update(c, |this, c| CaptureSource::new(this, c));
+                show_ai(
+                    None,
+                    Rc::new(Source::Capture(source)),
+                    (3..7, "draft".into()),
+                    Rc::new(|_, _| {}),
+                    w,
+                    c,
+                );
+            })
+            .expect("review");
+            cx.run_until_parked();
+        };
+        let press = |cx: &mut TestAppContext, key: &str| {
+            cx.update_window(window.into(), |_, w, c| w.press(key, c))
+                .expect("key");
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            cx.run_until_parked();
+        };
+        let buffer = |cx: &mut TestAppContext| {
+            cx.update(|c| Library::global(c).read(c).capture_buffer().expect("buffer"))
+        };
+        review(cx);
+        press(cx, "4");
+        press(cx, "enter");
+        assert_eq!(
+            cx.update(|c| c.read_from_clipboard().and_then(|i| i.text()))
+                .as_deref(),
+            Some("draft")
+        );
+        assert_eq!(buffer(cx), original);
+        review(cx);
+        press(cx, "1");
+        press(cx, "escape");
+        assert_eq!(buffer(cx), original);
+        review(cx);
+        press(cx, "1");
+        press(cx, "enter");
+        assert_eq!(buffer(cx), "β draft  ");
+        cx.update(|c| {
+            let library = Library::global(c);
+            assert_eq!(
+                library.read(c).setting("capture.tags").as_deref(),
+                Some("work")
+            );
+            assert_eq!(
+                library.read(c).setting("capture.flag").as_deref(),
+                Some("1")
+            );
+        });
+        review(cx);
+        cx.update_window(window.into(), |_, w, c| {
+            view.update(c, |this, c| this.append("more", w, c));
+        })
+        .expect("external edit");
+        press(cx, "1");
+        press(cx, "enter");
+        assert_eq!(buffer(cx), "β draft  \n\nmore");
+        assert!(test_support::contents(cx, Scope::Inbox).is_empty());
+    }
+
+    #[gpui_kit::test]
     fn choose_each_edit_before_copy_replace_or_refine(cx: &mut TestAppContext) {
         let dir = test_support::init(cx, &["Before: red and big. After."]);
         let (window, drafts) =
@@ -327,8 +427,7 @@ mod tests {
                     let source = snapshot(this, w, c).expect("snapshot");
                     show_ai(
                         None,
-                        c.weak_entity(),
-                        source,
+                        Rc::new(Source::Draft(c.weak_entity(), Box::new(source))),
                         (8..19, "blue and small".into()),
                         Rc::new(move |_, _| reopened.set(true)),
                         w,

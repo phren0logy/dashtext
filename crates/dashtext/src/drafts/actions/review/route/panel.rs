@@ -115,7 +115,8 @@ pub(super) fn compare(
     w: &Window,
     cx: &App,
 ) -> (Div, Div) {
-    let wide = w.viewport_size().width >= w.rem_size() * 42.;
+    // Keep both sides in view in a standard Quick Capture panel.
+    let wide = w.viewport_size().width >= w.rem_size() * 30.;
     let (result, spans) = edits.compose(output.original(), &output.text);
     let mark = |old: bool| {
         spans

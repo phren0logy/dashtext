@@ -487,5 +487,17 @@
   "Check the server URL and connection, or enter a model name manually.": "Check the server URL and connection, or enter a model name manually.",
   "CLI not found. Install it on PATH or choose another provider.": "CLI not found. Install it on PATH or choose another provider.",
   "Check the CLI installation, sign-in and model, then try again.": "Check the CLI installation, sign-in and model, then try again.",
-  "Check the executable path and permissions, then try again.": "Check the executable path and permissions, then try again."
+  "Check the executable path and permissions, then try again.": "Check the executable path and permissions, then try again.",
+  "Whole capture": "Whole capture",
+  "Replace Capture": "Replace Capture",
+  "Capture changed. Try again.": "Capture changed. Try again.",
+  "Writing preferences…": "Writing preferences…",
+  "Include once": "Include once",
+  "Included for this edit": "Included for this edit",
+  "Tone, spelling, terminology or formatting": "Tone, spelling, terminology or formatting",
+  "Saved on this device. Include once sends these preferences with your next edit. Save a blank field to clear them.": "Saved on this device. Include once sends these preferences with your next edit. Save a blank field to clear them.",
+  "Writing preferences changed. Open them again before continuing.": "Writing preferences changed. Open them again before continuing.",
+  "Use up to 2 KiB for writing preferences.": "Use up to 2 KiB for writing preferences.",
+  "Keep the instruction and writing preferences together under 4 KiB.": "Keep the instruction and writing preferences together under 4 KiB.",
+  "AI": "AI"
 }

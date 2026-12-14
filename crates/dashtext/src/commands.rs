@@ -154,6 +154,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-shift-p", RunAction, drafts),
         KeyBinding::new("secondary-alt-shift-p", TextActions, drafts),
         KeyBinding::new("secondary-j", AssistText, drafts),
+        KeyBinding::new("secondary-j", AssistText, capture),
         KeyBinding::new("secondary-alt-l", ActionLog, drafts),
         KeyBinding::new("secondary-alt-n", NewWorkspace, drafts),
         KeyBinding::new("secondary-shift-i", ImportFolder, drafts),

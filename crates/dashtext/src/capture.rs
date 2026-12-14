@@ -1,5 +1,6 @@
 //! The quick capture window: type, save to the inbox, get back to work.
 
+pub(crate) mod assist;
 pub(crate) mod drop_files;
 mod smart;
 
@@ -226,7 +227,13 @@ impl CaptureWindow {
                 .cancel_text(format!("{}  Esc", tr("Cancel")))
                 .show_cancel(true)
                 .on_ok(move |_, w, c| {
-                    _ = owner.update(c, |this, c| this.append(&text, w, c));
+                    // Let the confirmation close before restoring focus. Another
+                    // modal, such as AI review, may still be underneath.
+                    let owner = owner.clone();
+                    let text = std::rc::Rc::clone(&text);
+                    w.defer(c, move |w, c| {
+                        _ = owner.update(c, |this, c| this.append(&text, w, c));
+                    });
                     true
                 })
         });
@@ -483,6 +490,27 @@ impl CaptureWindow {
                     }),
             )
             .children(self.suggestion_button(cx))
+            .when(
+                !self.tags.focus_handle(cx).is_focused(window)
+                    && !self.input.read(cx).value().trim().is_empty(),
+                |header| {
+                    header.child(
+                        Button::new("capture-assist")
+                            .ghost()
+                            .small()
+                            .label(crate::guide::label(
+                                tr("AI"),
+                                &commands::AssistText,
+                                CAPTURE_CONTEXT,
+                                window,
+                            ))
+                            .tooltip(tr("Edit with AI…"))
+                            .on_click(|_, w, c| {
+                                w.dispatch_action(commands::AssistText.boxed_clone(), c);
+                            }),
+                    )
+                },
+            )
             .children(crate::guide::action(
                 tr("Keyboard shortcuts"),
                 &commands::KeyboardShortcuts,
@@ -734,6 +762,9 @@ impl Render for CaptureWindow {
         v_flex()
             .key_context(CAPTURE_CONTEXT)
             .on_action(crate::guide::open)
+            .on_action(cx.listener(|this, _: &commands::AssistText, w, c| {
+                this.assist(w, c);
+            }))
             .on_drop(drop_files::receive)
             .on_action(
                 cx.listener(|this, _: &commands::CaptureSuggestion, window, cx| {

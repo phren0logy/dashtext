@@ -167,7 +167,9 @@ For backups while the app is closed, the Arch package also includes an independe
 
 ### Capture from other apps
 
-Choose **File → Capture from Clipboard…** to review text before saving. It appends to any unfinished capture. **Edit → Copy Selection or Draft** copies the selected text or, with no selection, the entire current draft. Normal Copy still works as usual. Search for `@clipboard` in Run Action.
+Choose **File → Capture from Clipboard…** to review text before saving. In native builds after 0.11.0, Dashtext selects the newly added text so you can press **Ctrl+J** (**Cmd+J** on Mac) to edit just that part. Check the scope, type your instruction and press **Generate**. Press **Enter** to copy the result back to the clipboard. Your unfinished capture stays available, including the original clipboard text.
+
+**Edit → Copy Selection or Draft** copies the selected text or, with no selection, the entire current draft. Normal Copy still works as usual. Search for `@clipboard` in Run Action.
 
 To review text from another program or combine files, use Quick Capture. If you already have a capture in progress, choose **Append** or **Cancel**.
 
@@ -307,6 +309,7 @@ Quick Capture shows save and append keys as you type. The action picker shows as
 | Quick Open / pin current draft | `Ctrl+O` / `Ctrl+Alt+P` |
 | Append capture to Today’s Note | `Ctrl+Alt+D` |
 | Edit with AI / save an instruction in the AI dialog | `Ctrl+J` / `Ctrl+Shift+S` |
+| Writing preferences / include once in the AI dialog | `F8` / `Shift+F8` |
 | Process Inbox / undo last move | `Ctrl+Alt+I` / `Ctrl+Alt+Z` |
 | Append / prepend in Quick Capture | `Ctrl+Shift+A` / `Ctrl+Shift+P` |
 | Select Drafts | `Ctrl+Shift+U` |
@@ -479,7 +482,7 @@ Dashtext helps you capture text quickly, work through your Inbox and send drafts
 
 ## Roadmap
 
-The focus after 0.10 is keyboard review of AI edits, easier model setup and processing one Inbox draft at a time. Native desktop testing covers focus, menus and shortcuts. Distribution work covers AUR packaging, standalone Flatpak upgrades, Flathub and signed browser extensions.
+After 0.11, the focus is editing unsaved captures, reusing personal writing preferences and returning reviewed text to other apps. Native desktop testing covers focus, menus and shortcuts. Distribution work covers AUR packaging, standalone Flatpak upgrades, Flathub and signed browser extensions.
 
 The CLI and portable skill cover local agent workflows. We’ll consider MCP if an agent needs a connection without shell access.
 

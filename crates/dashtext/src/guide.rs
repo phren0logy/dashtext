@@ -152,6 +152,7 @@ fn rows(w: &Window, cx: &App) -> Vec<Row> {
     add(tr("Editor"), editor, tr("Focus list"), &commands::FocusList);
     for (label, command) in [
         (tr("Save to Inbox"), &commands::SaveCapture as &dyn Action),
+        (tr("Edit with AI…"), &commands::AssistText),
         (tr("Tags"), &commands::EditTags),
         (tr("Flag"), &commands::ToggleFlag),
         (tr("Append to Today’s Note"), &commands::CaptureToday),

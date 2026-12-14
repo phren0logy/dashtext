@@ -487,5 +487,17 @@
   "Check the server URL and connection, or enter a model name manually.": "Server-URL und Verbindung prüfen oder Modellnamen manuell eingeben.",
   "CLI not found. Install it on PATH or choose another provider.": "CLI nicht gefunden. Im PATH installieren oder anderen Anbieter wählen.",
   "Check the CLI installation, sign-in and model, then try again.": "CLI-Installation, Anmeldung und Modell prüfen und erneut versuchen.",
-  "Check the executable path and permissions, then try again.": "Programmpfad und Berechtigungen prüfen und erneut versuchen."
+  "Check the executable path and permissions, then try again.": "Programmpfad und Berechtigungen prüfen und erneut versuchen.",
+  "Whole capture": "Gesamte Erfassung",
+  "Replace Capture": "Erfassung ersetzen",
+  "Capture changed. Try again.": "Erfassung geändert. Bitte erneut versuchen.",
+  "Writing preferences…": "Schreibpräferenzen…",
+  "Include once": "Einmal mitsenden",
+  "Included for this edit": "Für diese Bearbeitung aktiviert",
+  "Tone, spelling, terminology or formatting": "Ton, Rechtschreibung, Fachbegriffe oder Formatierung",
+  "Saved on this device. Include once sends these preferences with your next edit. Save a blank field to clear them.": "Auf diesem Gerät gespeichert. „Einmal mitsenden“ gilt für die nächste Bearbeitung. Zum Löschen das leere Feld speichern.",
+  "Writing preferences changed. Open them again before continuing.": "Schreibpräferenzen geändert. Vor dem Fortfahren erneut öffnen.",
+  "Use up to 2 KiB for writing preferences.": "Maximal 2 KiB für Schreibpräferenzen.",
+  "Keep the instruction and writing preferences together under 4 KiB.": "Anweisung und Schreibpräferenzen dürfen zusammen höchstens 4 KiB enthalten.",
+  "AI": "KI"
 }

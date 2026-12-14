@@ -124,20 +124,32 @@ impl CaptureWindow {
             .and_then(|item| item.text())
             .filter(|text| !text.trim().is_empty())
         {
-            self.append(&text, window, cx);
+            self.append_text(&text, true, window, cx);
         } else {
             window.push_notification(Notification::info(tr("No text on the clipboard.")), cx);
         }
     }
 
     pub(crate) fn append(&self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.append_text(text, false, window, cx);
+    }
+
+    fn append_text(&self, text: &str, select: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |input, cx| {
             let value = input.value();
             let end = value.len();
             input.set_selected_range(end..end, cx);
             let separator = if value.trim().is_empty() { "" } else { "\n\n" };
             input.replace_text_in_range(None, &format!("{separator}{text}"), window, cx);
-            input.focus(window, cx);
+            // An external append must not divert dialog keystrokes into the capture.
+            if !window.has_active_dialog(cx) {
+                input.focus(window, cx);
+            }
+            // Scope the next edit to the clipboard, excluding any pending capture.
+            if select {
+                let start = end + separator.len();
+                input.set_selected_range(start..start + text.len(), cx);
+            }
         });
     }
 }
@@ -145,6 +157,25 @@ impl CaptureWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui_kit::test]
+    fn paste_suggestion_selects_clipboard_text_verbatim(cx: &mut gpui_kit::TestAppContext) {
+        let _library = crate::test_support::init(cx, &[]);
+        let (window, view) =
+            crate::test_support::open(cx, |w, c| c.new(|c| CaptureWindow::new(w, c)));
+        let text = "  café 🇫🇷\n\t二  \n";
+        cx.update_window(window.into(), |_, w, c| {
+            c.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.into()));
+            w.dispatch_action(Box::new(commands::CaptureSuggestion), c);
+        })
+        .expect("paste suggestion");
+        cx.run_until_parked();
+        cx.update(|c| {
+            let input = view.read(c).input.read(c);
+            assert_eq!(input.value().as_ref(), text);
+            assert_eq!(input.selected_range(), 0..text.len());
+        });
+    }
 
     #[test]
     fn detects_links_and_lists_without_changing_existing_tags() {

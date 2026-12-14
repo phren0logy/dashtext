@@ -3,6 +3,7 @@ mod cli;
 mod client;
 mod provider;
 mod save;
+mod writing;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -22,16 +23,50 @@ use provider::Provider;
 pub(crate) use save::SAVE_AS_KEY;
 
 use super::*;
+use crate::capture::assist::CaptureSource;
 use crate::drafts::tools;
 use crate::library::Library;
 
 const SETTING: &str = "assist.server";
+pub(super) enum Source {
+    Draft(WeakEntity<DraftsWindow>, Box<Snapshot>),
+    Capture(CaptureSource),
+}
+
+impl Source {
+    pub(super) fn text(&self) -> &str {
+        match self {
+            Self::Draft(_, source) => source.draft.content(),
+            Self::Capture(source) => &source.text,
+        }
+    }
+
+    fn selection(&self) -> &std::ops::Range<usize> {
+        match self {
+            Self::Draft(_, source) => &source.selection,
+            Self::Capture(source) => &source.selection,
+        }
+    }
+
+    fn check(&self, cx: &App) -> anyhow::Result<()> {
+        match self {
+            Self::Draft(owner, source) => {
+                let entity = owner
+                    .upgrade()
+                    .context(tr("Draft changed. Preview the action again."))?;
+                review::route::check_source(source, entity.read(cx), cx)
+            }
+            Self::Capture(source) => source.check(cx),
+        }
+    }
+}
+
 struct Form {
     prompt: Entity<TextareaState>,
     script: RefCell<Option<Script>>,
     provider: Provider,
-    source: Snapshot,
-    owner: WeakEntity<DraftsWindow>,
+    writing: writing::Writing,
+    source: Rc<Source>,
     waiting_focus: gpui_kit::FocusHandle,
     pending: RefCell<Option<async_channel::Sender<()>>>,
 }
@@ -40,7 +75,11 @@ pub(in crate::drafts) fn open(this: &DraftsWindow, w: &mut Window, c: &mut Conte
     let Some(source) = snapshot(this, w, c) else {
         return;
     };
-    show(None, source, c.weak_entity(), w, c);
+    show(None, Source::Draft(c.weak_entity(), Box::new(source)), w, c);
+}
+
+pub(crate) fn assist_capture(source: CaptureSource, w: &mut Window, c: &mut App) {
+    show(None, Source::Capture(source), w, c);
 }
 
 pub(super) fn open_script(
@@ -50,16 +89,10 @@ pub(super) fn open_script(
     w: &mut Window,
     c: &mut App,
 ) {
-    show(Some(script), source, owner, w, c);
+    show(Some(script), Source::Draft(owner, Box::new(source)), w, c);
 }
 
-fn show(
-    script: Option<Script>,
-    source: Snapshot,
-    owner: WeakEntity<DraftsWindow>,
-    w: &mut Window,
-    c: &mut App,
-) {
+fn show(script: Option<Script>, source: Source, w: &mut Window, c: &mut App) {
     let setting = Library::global(c).read(c).setting(SETTING);
     let provider = Provider::new(setting.as_deref(), w, c);
     let instruction = script
@@ -78,8 +111,8 @@ fn show(
     let form = Rc::new(Form {
         prompt,
         provider,
-        source,
-        owner,
+        writing: writing::Writing::load(c),
+        source: Rc::new(source),
         script: RefCell::new(script),
         waiting_focus: c.focus_handle(),
         pending: RefCell::new(None),
@@ -92,7 +125,7 @@ fn show(
 // Reopening the form never submits the previous result to a provider.
 fn present(form: Rc<Form>, w: &mut Window, c: &mut App) {
     let focus = form.prompt.focus_handle(c);
-    w.open_dialog(c, move |dialog, w, _| {
+    w.open_dialog(c, move |dialog, w, c| {
         let form = Rc::clone(&form);
         let waiting = form.pending.borrow().is_some();
         let mut title = tr("Edit with AI…").to_owned();
@@ -100,6 +133,11 @@ fn present(form: Rc<Form>, w: &mut Window, c: &mut App) {
             title.push_str(" · ");
             title.push_str(&script.name);
         }
+        let dialog = if matches!(*form.source, Source::Capture(_)) {
+            dialog.py_2()
+        } else {
+            dialog
+        };
         let dialog = dialog
             .title(title)
             .w(w.rem_size() * 36.)
@@ -128,7 +166,7 @@ fn present(form: Rc<Form>, w: &mut Window, c: &mut App) {
                 .on_ok(|_, _, _| false);
         }
         dialog
-            .child(form.fields())
+            .child(form.fields(c))
             .footer(tools::buttons(tr("Generate")))
             .on_ok(move |_, w, c| {
                 if let Err(err) = form.submit(w, c) {
@@ -142,14 +180,14 @@ fn present(form: Rc<Form>, w: &mut Window, c: &mut App) {
 
 impl Form {
     fn range(&self) -> std::ops::Range<usize> {
-        if self.source.selection.is_empty() {
-            0..self.source.draft.content().len()
+        if self.source.selection().is_empty() {
+            0..self.source.text().len()
         } else {
-            self.source.selection.clone()
+            self.source.selection().clone()
         }
     }
 
-    fn fields(self: &Rc<Self>) -> gpui_kit::Div {
+    fn fields(self: &Rc<Self>, c: &App) -> gpui_kit::Div {
         let mut presets = h_flex().flex_wrap().gap_1();
         for (label, instruction) in automation::ai_presets().into_iter().take(3) {
             let field = self.prompt.clone();
@@ -160,16 +198,24 @@ impl Form {
                 },
             ));
         }
-        let scope = if self.source.selection.is_empty() {
-            tr("Whole draft")
-        } else {
+        let scope = if !self.source.selection().is_empty() {
             tr("Selected text")
+        } else if matches!(*self.source, Source::Capture(_)) {
+            tr("Whole capture")
+        } else {
+            tr("Whole draft")
         };
         let size = tr("%1 bytes").replace("%1", &self.range().len().to_string());
+        // In Quick Capture the provider controls may be below the fold.
+        let mut summary = format!("{scope} · {size}");
+        if matches!(*self.source, Source::Capture(_)) && !flatpak() {
+            summary.push_str(" · ");
+            summary.push_str(&self.provider.destination(c));
+        }
         let form = Rc::clone(self);
         v_flex()
             .gap_2()
-            .child(format!("{scope} · {size}"))
+            .child(gpui_kit::div().text_sm().child(summary))
             // Keep Tab for navigation, even when the instruction spans several lines.
             .child(
                 gpui_kit::div()
@@ -184,10 +230,10 @@ impl Form {
                     .child(Textarea::new(&self.prompt)),
             )
             .child(presets)
-            .child(self.save_buttons())
+            .child(self.writing_buttons().child(self.save_buttons()))
             .child(self.provider_fields())
             .capture_key_down(move |event, w, c| {
-                if !form.provider_key(event, w, c) {
+                if !form.writing_key(event, w, c) && !form.provider_key(event, w, c) {
                     form.save_shortcut(event, w, c);
                 }
             })
@@ -204,27 +250,23 @@ impl Form {
         );
         let request = Request {
             server: self.provider.read(c)?,
-            instruction: self.prompt.read(c).value().trim().to_owned(),
+            instruction: self.writing.instruction(&self.prompt.read(c).value(), c)?,
             source: self
                 .source
-                .draft
-                .content()
+                .text()
                 .get(self.range())
                 .context("invalid selection")?
                 .to_owned(),
         };
         request.validate()?;
         // Do not send a stale selection if the draft changed during review.
-        let owner = self
-            .owner
-            .upgrade()
-            .context(tr("Draft changed. Preview the action again."))?;
-        review::route::check_source(&self.source, owner.read(c), c)?;
+        self.source.check(c)?;
         Library::global(c)
             .read(c)
             .set_setting(SETTING, &serde_json::to_string(&request.server)?)?;
         let (tx, rx) = async_channel::bounded(1);
         self.pending.replace(Some(tx));
+        self.writing.reset();
         let weak = Rc::downgrade(self);
         self.waiting_focus.focus(w, c);
         w.refresh();
@@ -241,8 +283,7 @@ impl Form {
                         let original = Rc::clone(&form);
                         review::route::show_ai(
                             form.script.borrow().as_ref(),
-                            form.owner.clone(),
-                            form.source.clone(),
+                            Rc::clone(&form.source),
                             (form.range(), text),
                             Rc::new(move |w, c| present(Rc::clone(&original), w, c)),
                             w,

@@ -25,19 +25,19 @@ source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
 """
 BUILD = """
 prepare() {
-    cd "$srcdir/$pkgname-$pkgver"
+    cd "$srcdir/$pkgname-$pkgver" || return 1
     cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
 }
 
 build() {
-    cd "$srcdir/$pkgname-$pkgver"
+    cd "$srcdir/$pkgname-$pkgver" || return 1
     export DASHTEXT_PACKAGED=1
     export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$PWD=/usr/src/dashtext"
     cargo build --profile release-fast --frozen --target-dir target
 }
 
 check() {
-    cd "$srcdir/$pkgname-$pkgver"
+    cd "$srcdir/$pkgname-$pkgver" || return 1
     test "$(target/release-fast/dashtext --version)" = "dashtext $pkgver"
 }
 

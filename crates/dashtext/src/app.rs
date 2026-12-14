@@ -450,6 +450,38 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn clipboard_review_selects_only_the_addition_after_activation(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &[]);
+        cx.update(|cx| {
+            super::init(cx);
+            cx.dispatch_action(&crate::commands::QuickCapture);
+        });
+        cx.run_until_parked();
+        let capture = cx.update(|cx| cx.global::<Windows>().capture.as_ref().expect("capture").0);
+        cx.update_window(capture.into(), |_, window, cx| {
+            window.input("Déjà commencé 📝  ", cx);
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                "  βeta\n東京 🌏  \n".into(),
+            ));
+            window.dispatch_action(Box::new(crate::commands::CaptureClipboard), cx);
+        })
+        .expect("clipboard command");
+        cx.run_until_parked();
+        assert!(test_support::contents(cx, Scope::Inbox).is_empty());
+        cx.update_window(capture.into(), |_, window, cx| {
+            // Replacing the selection must leave the original and separator untouched.
+            window.input("Revised", cx);
+            window.press("secondary-enter", cx);
+        })
+        .expect("replace selected text and save");
+        cx.run_until_parked();
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["Déjà commencé 📝  \n\nRevised"]
+        );
+    }
+
+    #[gpui_kit::test]
     fn mac_search_with_no_windows_focuses_library_and_reopen_reuses_it(cx: &mut TestAppContext) {
         let _library = test_support::init(cx, &["Original"]);
         cx.update(|cx| {

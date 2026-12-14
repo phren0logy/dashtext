@@ -487,5 +487,17 @@
   "Check the server URL and connection, or enter a model name manually.": "Vérifiez l’URL et la connexion ou saisissez le nom du modèle.",
   "CLI not found. Install it on PATH or choose another provider.": "CLI introuvable. Installez-la dans le PATH ou choisissez un autre fournisseur.",
   "Check the CLI installation, sign-in and model, then try again.": "Vérifiez l’installation de la CLI, la connexion au compte et le modèle, puis réessayez.",
-  "Check the executable path and permissions, then try again.": "Vérifiez le chemin de l’exécutable et les autorisations, puis réessayez."
+  "Check the executable path and permissions, then try again.": "Vérifiez le chemin de l’exécutable et les autorisations, puis réessayez.",
+  "Whole capture": "Capture entière",
+  "Replace Capture": "Remplacer la capture",
+  "Capture changed. Try again.": "La capture a changé. Réessayez.",
+  "Writing preferences…": "Préférences de rédaction…",
+  "Include once": "Inclure une fois",
+  "Included for this edit": "Incluses pour cette modification",
+  "Tone, spelling, terminology or formatting": "Ton, orthographe, terminologie ou mise en forme",
+  "Saved on this device. Include once sends these preferences with your next edit. Save a blank field to clear them.": "Enregistrées sur cet appareil. « Inclure une fois » les envoie avec la prochaine modification. Enregistrez un champ vide pour les effacer.",
+  "Writing preferences changed. Open them again before continuing.": "Les préférences de rédaction ont changé. Rouvrez-les avant de continuer.",
+  "Use up to 2 KiB for writing preferences.": "Limitez les préférences de rédaction à 2 Kio.",
+  "Keep the instruction and writing preferences together under 4 KiB.": "Limitez l’ensemble des consignes et préférences de rédaction à 4 Kio.",
+  "AI": "IA"
 }

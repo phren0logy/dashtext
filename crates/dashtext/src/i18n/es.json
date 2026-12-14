@@ -487,5 +487,17 @@
   "Check the server URL and connection, or enter a model name manually.": "Verifica la URL y la conexión o ingresa el nombre del modelo.",
   "CLI not found. Install it on PATH or choose another provider.": "No se encontró la CLI. Instálala en PATH o elige otro proveedor.",
   "Check the CLI installation, sign-in and model, then try again.": "Comprueba la instalación de la CLI, el inicio de sesión y el modelo e inténtalo de nuevo.",
-  "Check the executable path and permissions, then try again.": "Verifica la ruta y los permisos del ejecutable e inténtalo de nuevo."
+  "Check the executable path and permissions, then try again.": "Verifica la ruta y los permisos del ejecutable e inténtalo de nuevo.",
+  "Whole capture": "Captura completa",
+  "Replace Capture": "Reemplazar captura",
+  "Capture changed. Try again.": "La captura cambió. Vuelve a intentarlo.",
+  "Writing preferences…": "Preferencias de escritura…",
+  "Include once": "Incluir una vez",
+  "Included for this edit": "Incluidas en esta edición",
+  "Tone, spelling, terminology or formatting": "Tono, ortografía, terminología o formato",
+  "Saved on this device. Include once sends these preferences with your next edit. Save a blank field to clear them.": "Se guardan en este dispositivo. «Incluir una vez» las envía con la próxima edición. Guarda el campo vacío para borrarlas.",
+  "Writing preferences changed. Open them again before continuing.": "Las preferencias de escritura cambiaron. Ábrelas de nuevo antes de continuar.",
+  "Use up to 2 KiB for writing preferences.": "Usa hasta 2 KiB para las preferencias de escritura.",
+  "Keep the instruction and writing preferences together under 4 KiB.": "La instrucción y las preferencias de escritura juntas deben ocupar menos de 4 KiB.",
+  "AI": "IA"
 }

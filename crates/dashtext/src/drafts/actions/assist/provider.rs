@@ -7,6 +7,17 @@ use gpui_kit::component::Selectable as _;
 use super::client::Server;
 use super::*;
 
+fn labels() -> [&'static str; 6] {
+    [
+        tr("Server"),
+        "Codex",
+        "Claude Code",
+        "LLM",
+        "AIChat",
+        tr("Custom"),
+    ]
+}
+
 const DEFAULT_URL: &str = "http://127.0.0.1:11434/v1";
 pub(super) const PROVIDERS: [&str; 6] = [
     "server",
@@ -88,6 +99,19 @@ impl Provider {
             "server" => tr("No complete reply. Check the provider and model, then try again."),
             "cli:custom" => tr("Check the executable path and permissions, then try again."),
             _ => tr("Check the CLI installation, sign-in and model, then try again."),
+        }
+    }
+
+    pub(super) fn destination(&self, c: &App) -> String {
+        match self.selected.get() {
+            "server" => self.url.read(c).value().trim().to_owned(),
+            "cli:custom" => self.executable.read(c).value().trim().to_owned(),
+            selected => PROVIDERS
+                .into_iter()
+                .zip(labels())
+                .find_map(|(key, label)| (key == selected).then_some(label))
+                .unwrap_or_default()
+                .to_owned(),
         }
     }
 
@@ -176,14 +200,7 @@ impl Form {
         let selected = self.provider.selected.get();
         let installed = self.provider.installed.borrow();
         let mut row = h_flex().flex_wrap().gap_1().child(tr("F6 Provider"));
-        for (name, label) in PROVIDERS.into_iter().zip([
-            tr("Server"),
-            "Codex",
-            "Claude Code",
-            "LLM",
-            "AIChat",
-            tr("Custom"),
-        ]) {
+        for (name, label) in PROVIDERS.into_iter().zip(labels()) {
             let label = if installed
                 .as_ref()
                 .is_some_and(|names| names.contains(&name))

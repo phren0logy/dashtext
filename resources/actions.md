@@ -4,7 +4,7 @@ Open a saved draft and press **Ctrl+Shift+P** on Linux and Windows or **Cmd+Shif
 
 ## Edit with AI
 
-In a native desktop build, select text in a saved draft and press **Ctrl+J** (**Cmd+J** on Mac), or choose **Draft → Edit with AI…**. With no selection, Dashtext uses the whole draft. The dialog shows the scope and byte count.
+In a native desktop build, select text in the editor or Quick Capture and press **Ctrl+J** (**Cmd+J** on Mac), or choose **Draft → Edit with AI…**. With no selection, Dashtext uses the whole draft or capture. The dialog shows the scope and byte count.
 
 1. Click a provider or press **F6** to cycle through them. Check the destination before sending. Dashtext remembers the last choice on this device. Saved actions contain no provider settings.
 2. Choose **Tighten**, **Extract Tasks** or **Summarize**, or write an instruction such as “Turn these meeting notes into decisions and open questions.” You can edit the instruction before pressing **Generate**.
@@ -12,9 +12,19 @@ In a native desktop build, select text in a saved draft and press **Ctrl+J** (**
 4. Press **R** to return to the instruction. Adjust it or generate again. Each attempt starts from the original text. Returning to the instruction discards the previous suggestion without sending anything.
 5. **Enter** copies the result by default. Press **1** to replace, **2** to copy, **3** to append or **4** to create an Inbox draft, then **Enter** to confirm. **Esc** discards the suggestion.
 
+In **Quick Capture**, press **Enter** to copy or **1** then **Enter** to replace the selected text or whole capture. Replace keeps the capture open for editing. Tags and flags stay as they were. Only the usual Save command creates an Inbox draft. Unfinished text stays in the local recovery buffer.
+
+To work on text from another app, copy it and choose **File → Capture from Clipboard…** or find `@clipboard/capture` in the action picker. Dashtext selects the new text, leaving earlier capture text outside the selection. Check for **Selected text** before generating. Ordinary paste keeps its usual behavior.
+
 **Generate** sends the chosen text (up to 64 KiB) and instruction (up to 4 KiB) once. Dashtext never switches providers on failure. **Esc** stops waiting but cannot recall a request. Dashtext keeps prompts and replies out of the action log. Copied text may remain in clipboard history. Saved edits follow normal history and sync settings.
 
 Empty replies and replies larger than 64 KiB are rejected. If the draft changes while you wait, start again with the current text. The Flatpak can save instructions but cannot generate replies.
+
+### Writing preferences
+
+Press **F8** in the AI dialog to save preferences such as “Use Canadian spelling. Keep product names unchanged.” Save an empty field to clear them.
+
+Press **Shift+F8** to include them in the next request. Press it again to leave them out. After sending, choose again for a retry or refinement. Saved actions never include these preferences. They stay in this device’s library and its backups. Preferences can use up to 2 KiB within the 4 KiB instruction limit.
 
 ### Choose a provider
 

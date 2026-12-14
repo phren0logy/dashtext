@@ -18,6 +18,10 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Edit an unsaved Quick Capture with Ctrl+J or Cmd+J. Copy the result or replace text without saving a draft.
+- Capture from Clipboard selects just the new text when an unfinished capture is open.
+- Save writing preferences with F8 in the AI dialog. Include them in one request with Shift+F8.
+
 ## 0.11.0 — 2026-12-13
 
 - Review highlighted AI edits one change at a time. Use the arrow keys to navigate, Space to reject or restore a change and R to refine the instruction.

@@ -3,6 +3,7 @@
 mod actions;
 pub(crate) use actions::action_keys;
 pub(crate) use actions::assist::SAVE_AS_KEY;
+pub(crate) use actions::assist::assist_capture;
 mod clients;
 mod editor;
 mod list;
