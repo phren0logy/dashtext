@@ -138,9 +138,9 @@ impl CaptureWindow {
                         }
                     }
                     InputEvent::Blur => {
+                        // Wayland can briefly blur between arrow and confirmation keys.
+                        // Keep the selection until the tag text actually changes.
                         this.lookup = Task::ready(());
-                        this.selected_tag = 0;
-                        this.tag_scroll.scroll_to_item(0);
                         this.recent_tags = None;
                         this.system_tags = None;
                     }
@@ -1024,6 +1024,12 @@ mod tests {
             assert!(scroll.offset().x < px(0.));
             assert!(item.right() + scroll.offset().x <= scroll.bounds().right());
         });
+        // Refocusing the same prefix must not silently select the first tag.
+        for _ in 0..2 {
+            cx.update_window(window.into(), |_, w, c| w.press("secondary-shift-t", c))
+                .expect("toggle tag focus");
+            cx.run_until_parked();
+        }
         cx.update_window(window.into(), |_, w, c| w.press("enter", c))
             .expect("complete");
         cx.run_until_parked();

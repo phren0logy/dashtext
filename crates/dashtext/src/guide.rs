@@ -424,14 +424,15 @@ mod tests {
                 let focus = w.focused(c).expect("tags");
                 assert_ne!(focus, capture.focus_handle(c));
                 let rows = rows(w, c);
+                let (enter, esc) = if cfg!(target_os = "macos") {
+                    ("⏎", "⎋")
+                } else {
+                    ("Enter", "Esc")
+                };
                 for (group, name, key) in [
                     (tr("Quick Capture"), tr("Add tag"), "Tab"),
-                    (tr("Search"), tr("Edit selected draft"), "Enter"),
-                    (
-                        tr("Search"),
-                        tr("Clear search, then return to editor"),
-                        "Esc",
-                    ),
+                    (tr("Search"), tr("Edit selected draft"), enter),
+                    (tr("Search"), tr("Clear search, then return to editor"), esc),
                     (tr("Edit with AI…"), tr("Include once"), "Shift+F8"),
                     (tr("Review AI edit"), tr("Refine instruction"), "R"),
                 ] {
