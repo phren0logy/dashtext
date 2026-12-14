@@ -1,6 +1,7 @@
 //! A trusted, installed CLI handles authentication and inference. No shell,
 //! draft path, prompt arguments, or persistent conversation in Dashtext.
 use std::path::Path;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -44,12 +45,62 @@ pub(super) fn validate(url: &str, model: &str) -> Result<()> {
     Ok(())
 }
 
-fn command(url: &str, model: &str) -> Result<Command> {
+// Resolve only executable files on absolute search paths. Detection never
+// launches a process, reads credentials or attempts to contact a provider.
+fn search_paths() -> Vec<PathBuf> {
+    let paths = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .filter(|p| p.is_absolute())
+        .collect::<Vec<_>>();
+    #[cfg(target_os = "macos")]
+    {
+        // Finder normally omits user CLI and Homebrew directories.
+        let mut paths = paths;
+        if let Some(home) = std::env::home_dir() {
+            paths.push(home.join(".local/bin"));
+        }
+        paths.extend(["/opt/homebrew/bin".into(), "/usr/local/bin".into()]);
+        paths
+    }
+    #[cfg(not(target_os = "macos"))]
+    paths
+}
+
+fn find(paths: &[PathBuf], name: &str) -> Option<PathBuf> {
+    let filename = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    paths.iter().map(|p| p.join(&filename)).find(|path| {
+        std::fs::metadata(path).is_ok_and(|metadata| {
+            if !metadata.is_file() {
+                return false;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                metadata.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            true
+        })
+    })
+}
+
+pub(super) fn installed() -> Vec<&'static str> {
+    let paths = search_paths();
+    super::provider::PROVIDERS
+        .into_iter()
+        .filter(|url| {
+            url.strip_prefix("cli:")
+                .is_some_and(|name| name != "custom" && find(&paths, name).is_some())
+        })
+        .collect()
+}
+
+fn command(url: &str, model: &str, paths: &[PathBuf]) -> Result<Command> {
     validate(url, model)?;
     if url == "cli:custom" {
         return Ok(Command::new(model));
     }
-    let mut command = Command::new(url.trim_start_matches("cli:"));
+    let executable = find(paths, url.trim_start_matches("cli:")).context("CLI not installed")?;
+    let mut command = Command::new(executable);
     match url {
         "cli:codex" => {
             command.args([
@@ -114,7 +165,7 @@ fn prompt(request: &Request) -> String {
 }
 
 pub(super) fn run(request: &Request, cancel: &async_channel::Receiver<()>) -> Result<String> {
-    let mut command = command(&request.server.url, &request.server.model)?;
+    let mut command = command(&request.server.url, &request.server.model, &search_paths())?;
     let mut private = tempfile::Builder::new();
     private.prefix("dashtext-ai-");
     #[cfg(unix)]
@@ -130,20 +181,8 @@ pub(super) fn run(request: &Request, cancel: &async_channel::Receiver<()>) -> Re
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    // Finder normally omits user CLI and Homebrew directories. Extend the
-    // child PATH only, retaining existing precedence and interpreter lookup.
     #[cfg(target_os = "macos")]
-    {
-        use std::env;
-        let mut paths: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default())
-            .filter(|p| p.is_absolute())
-            .collect();
-        if let Some(home) = env::home_dir() {
-            paths.push(home.join(".local/bin"));
-        }
-        paths.extend(["/opt/homebrew/bin".into(), "/usr/local/bin".into()]);
-        command.env("PATH", env::join_paths(paths)?);
-    }
+    command.env("PATH", std::env::join_paths(search_paths())?);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
 
@@ -205,6 +244,8 @@ mod tests {
 
     #[test]
     fn installed_presets_use_explicit_arguments_only() {
+        let dir = tempfile::tempdir().expect("fixture");
+        let paths = [dir.path().to_owned()];
         for (provider, option) in [
             ("codex", "--ephemeral"),
             ("claude", "--no-session-persistence"),
@@ -212,24 +253,36 @@ mod tests {
             ("aichat", "--no-stream"),
         ] {
             let url = format!("cli:{provider}");
-            let cmd = command(&url, "engine:family").expect("installed preset");
-            assert_eq!(cmd.as_std().get_program(), provider);
+            assert!(command(&url, "", &paths).is_err());
+            let exe = dir
+                .path()
+                .join(format!("{provider}{}", std::env::consts::EXE_SUFFIX));
+            std::fs::write(&exe, "").expect("test file");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                assert!(find(&paths, provider).is_none());
+                std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700))
+                    .expect("mode");
+            }
+            let cmd = command(&url, "engine:family", &paths).expect("installed preset");
+            assert_eq!(cmd.as_std().get_program(), exe);
             let args: Vec<_> = cmd.as_std().get_args().collect();
             assert!(args.iter().any(|arg| *arg == option));
             assert!(args.windows(2).any(|a| a == ["--model", "engine:family"]));
             assert!(
-                !command(&url, "")
+                !command(&url, "", &paths)
                     .expect("default")
                     .as_std()
                     .get_args()
                     .any(|arg| arg == "--model")
             );
-            assert!(command(&url, "--unsafe").is_err());
+            assert!(command(&url, "--unsafe", &paths).is_err());
         }
-        assert!(command("cli:unknown", "model").is_err());
-        assert!(command("cli:custom", "agent --print").is_err());
+        assert!(command("cli:unknown", "model", &paths).is_err());
+        assert!(command("cli:custom", "agent --print", &paths).is_err());
         #[cfg(windows)]
-        assert!(command("cli:custom", r"C:\Temp\agent.cmd").is_err());
+        assert!(command("cli:custom", r"C:\Temp\agent.cmd", &paths).is_err());
     }
 
     #[cfg(unix)]

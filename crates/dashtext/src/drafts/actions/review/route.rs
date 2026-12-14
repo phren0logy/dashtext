@@ -1,7 +1,11 @@
 //! Review a result before applying it. AI replies default to a non-editing copy.
+mod edits;
+mod panel;
+
 use std::cell::Cell;
 use std::ops::Range;
 
+use edits::Edits;
 use gpui_kit::Div;
 use gpui_kit::FontWeight;
 use gpui_kit::Pixels;
@@ -13,6 +17,8 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::h_flex;
 
 use super::*;
+
+pub(in crate::drafts::actions) type Refine = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Route {
@@ -26,10 +32,43 @@ struct ResultText {
     snapshot: Snapshot,
     range: Range<usize>,
     text: String,
+    edits: Option<Edits>,
     filename: Option<String>,
 }
 
+pub(in crate::drafts::actions) fn check_source(
+    snapshot: &Snapshot,
+    this: &DraftsWindow,
+    cx: &App,
+) -> anyhow::Result<()> {
+    let draft = &snapshot.draft;
+    let editor = this.editor.read(cx);
+    // Opening a draft updates accessed_at on disk without an editor event.
+    // The result only depends on the source text, selection and location.
+    let selection = editor.selection(cx);
+    ensure!(
+        editor.draft() == Some(draft)
+            && editor.action_text(cx) == draft.content()
+            && (selection == snapshot.selection
+                || (selection.is_empty() && snapshot.selection.is_empty()))
+            && this
+                .library
+                .read(cx)
+                .draft(draft.id())?
+                .is_some_and(|current| {
+                    current.folder() == draft.folder() && current.content() == draft.content()
+                }),
+        "{}",
+        tr("Draft changed. Preview the action again.")
+    );
+    Ok(())
+}
+
 impl ResultText {
+    fn original(&self) -> &str {
+        &self.snapshot.draft.content()[self.range.clone()]
+    }
+
     fn apply_and_log(
         &self,
         route: Route,
@@ -57,40 +96,31 @@ impl ResultText {
         window: &mut Window,
         cx: &mut Context<DraftsWindow>,
     ) -> anyhow::Result<()> {
+        check_source(&self.snapshot, this, cx)?;
         let draft = &self.snapshot.draft;
-        let editor = this.editor.read(cx);
-        // Opening a draft updates accessed_at on disk without an editor event.
-        // The result only depends on the source text, selection and location.
-        let selection = editor.selection(cx);
+        let text = self.edits.as_ref().map_or_else(
+            || self.text.clone(),
+            |edits| edits.compose(self.original(), &self.text).0,
+        );
         ensure!(
-            editor.draft() == Some(draft)
-                && editor.action_text(cx) == draft.content()
-                && (selection == self.snapshot.selection
-                    || (selection.is_empty() && self.snapshot.selection.is_empty()))
-                && this
-                    .library
-                    .read(cx)
-                    .draft(draft.id())?
-                    .is_some_and(|current| {
-                        current.folder() == draft.folder() && current.content() == draft.content()
-                    }),
+            !text.trim().is_empty() || self.edits.is_none(),
             "{}",
-            tr("Draft changed. Preview the action again.")
+            tr("Empty draft")
         );
         let mut out = Outcome::default();
         match route {
             Route::Copy => {
-                crate::drafts::navigation::copy_text(&self.text, window, cx);
+                crate::drafts::navigation::copy_text(&text, window, cx);
                 return Ok(());
             }
             Route::New => {
                 this.library
-                    .update(cx, |lib, cx| lib.create(&self.text, false, cx))?;
+                    .update(cx, |lib, cx| lib.create(&text, false, cx))?;
             }
-            Route::Append => out.insertion = Some((draft.id(), self.text.clone(), false)),
+            Route::Append => out.insertion = Some((draft.id(), text, false)),
             Route::Replace => {
                 let mut updated = draft.content().to_owned();
-                updated.replace_range(self.range.clone(), &self.text);
+                updated.replace_range(self.range.clone(), &text);
                 ensure!(!updated.trim().is_empty(), "{}", tr("Empty draft"));
                 out.replacement = Some(updated);
             }
@@ -101,37 +131,6 @@ impl ResultText {
         window.push_notification(Notification::success(tr("Done")), cx);
         Ok(())
     }
-}
-
-fn compare(before: SharedString, after: SharedString, w: &Window, cx: &App) -> Div {
-    let wide = w.viewport_size().width >= w.rem_size() * 42.;
-    let column = |label: &'static str, text: SharedString| {
-        let panel = v_flex().gap_2().min_w_0();
-        let panel = if wide {
-            panel.flex_1()
-        } else {
-            panel.flex_none()
-        };
-        panel
-            .child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .bg(cx.theme().muted)
-                    .rounded(cx.theme().radius)
-                    .child(label),
-            )
-            .child(div().px_2().child(text))
-    };
-    let body = if wide {
-        div().flex().flex_row()
-    } else {
-        v_flex()
-    };
-    body.gap_3()
-        .child(column(tr("Original"), before))
-        .child(column(tr("Suggestion"), after))
 }
 
 fn scroll_preview(key: &str, scroll: &ScrollHandle, window: &mut Window) -> bool {
@@ -214,25 +213,44 @@ pub(in crate::drafts::actions) fn show(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let ai = script.is_none_or(|s| s.action.as_ref().is_some_and(|a| a.instruction().is_some()));
+    open(script, owner, snapshot, (range, text), None, window, cx);
+}
+
+pub(in crate::drafts::actions) fn show_ai(
+    script: Option<&Script>,
+    owner: WeakEntity<DraftsWindow>,
+    snapshot: Snapshot,
+    result: (Range<usize>, String),
+    refine: Refine,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    open(script, owner, snapshot, result, Some(refine), window, cx);
+}
+
+fn open(
+    script: Option<&Script>,
+    owner: WeakEntity<DraftsWindow>,
+    snapshot: Snapshot,
+    (range, text): (Range<usize>, String),
+    refine: Option<Refine>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let ai = script.is_none_or(Script::is_ai);
     let title = if ai {
         tr("Review AI edit")
     } else {
         tr("Preview")
     };
     let title = script.map_or_else(|| title.to_owned(), |s| format!("{title} · {}", s.name));
-    let original =
-        ai.then(|| SharedString::from(snapshot.draft.content()[range.clone()].to_owned()));
-    let preview = SharedString::from(if ai {
-        text.clone()
-    } else {
-        automation::excerpt(&text)
-    });
+    let edits = ai.then(|| Edits::new(&snapshot.draft.content()[range.clone()], &text));
     let scroll = ScrollHandle::new();
     let output = Rc::new(ResultText {
         snapshot,
         range,
         text,
+        edits,
         filename: script.map(|s| favorites::key(s).to_owned()),
     });
     let initial = if ai { Route::Copy } else { Route::Replace };
@@ -240,34 +258,34 @@ pub(in crate::drafts::actions) fn show(
     let focus = cx.focus_handle();
     let keys = focus.clone();
     window.open_dialog(cx, move |dialog, w, cx| {
-        let mut body = div()
+        let body = div()
             .id("transform-output")
             .max_h_64()
             .overflow_y_scroll()
             .track_scroll(&scroll)
             .text_sm();
-        let dialog = if let Some(before) = &original {
-            body = body.max_h(w.viewport_size().height * 0.48).child(compare(
-                before.clone(),
-                preview.clone(),
-                w,
-                cx,
-            ));
+        let routes = destinations(&output, &selected, &keys, scroll.clone());
+        let dialog = if let Some(edits) = &output.edits {
+            let (comparison, controls) =
+                panel::compare(edits, &output, refine.clone(), scroll.clone(), w, cx);
             dialog
                 .w(w.rem_size() * 56.)
                 .max_w(w.viewport_size().width * 0.94)
+                .child(
+                    body.max_h(w.viewport_size().height * 0.42)
+                        .child(comparison),
+                )
+                .child(controls.child(routes))
         } else {
-            body = body.child(preview.clone());
             dialog
+                .child(body.child(automation::excerpt(&output.text)))
+                .child(routes)
         };
-        let routes = destinations(&output, &selected, &keys, scroll.clone());
         let owner = owner.clone();
         let output = Rc::clone(&output);
         let selected = Rc::clone(&selected);
         dialog
             .title(title.clone())
-            .child(body)
-            .child(routes)
             .footer(buttons(tr("Apply")))
             .on_ok(move |_, window, cx| {
                 let status = owner
@@ -295,6 +313,63 @@ mod tests {
 
     use super::*;
     use crate::test_support;
+
+    #[gpui_kit::test]
+    fn choose_each_edit_before_copy_replace_or_refine(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &["Before: red and big. After."]);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        let reopened = Rc::new(Cell::new(false));
+        let begin = |cx: &mut TestAppContext| {
+            let reopened = Rc::clone(&reopened);
+            cx.update_window(window.into(), |_, w, c| {
+                drafts.update(c, |this, c| {
+                    let source = snapshot(this, w, c).expect("snapshot");
+                    show_ai(
+                        None,
+                        c.weak_entity(),
+                        source,
+                        (8..19, "blue and small".into()),
+                        Rc::new(move |_, _| reopened.set(true)),
+                        w,
+                        c,
+                    );
+                });
+            })
+            .expect("open");
+            cx.run_until_parked();
+        };
+        let press = |cx: &mut TestAppContext, keys: &[&str]| {
+            for key in keys {
+                cx.update_window(window.into(), |_, w, c| w.press(key, c))
+                    .expect("key");
+                cx.executor()
+                    .advance_clock(std::time::Duration::from_secs(1));
+                cx.run_until_parked();
+            }
+        };
+        begin(cx);
+        press(cx, &["space", "enter"]);
+        assert_eq!(
+            cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()))
+                .as_deref(),
+            Some("red and small")
+        );
+        begin(cx);
+        press(cx, &["right", "space", "1", "r"]);
+        assert!(reopened.get());
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["Before: red and big. After."]
+        );
+        begin(cx);
+        press(cx, &["left", "space", "1", "enter"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["Before: blue and big. After."]
+        );
+        drop(dir);
+    }
 
     #[gpui_kit::test]
     fn ai_review_in_processing_defaults_to_copy_and_keeps_source_focused(cx: &mut TestAppContext) {

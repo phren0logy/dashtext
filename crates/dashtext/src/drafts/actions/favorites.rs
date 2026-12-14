@@ -197,6 +197,30 @@ mod tests {
     use crate::test_support;
 
     #[test]
+    fn inbox_ai_presets_are_discoverable_and_accept_shortcuts() {
+        let dir = tempfile::tempdir().expect("directory");
+        let scripts = all_scripts(dir.path(), |_| {}).expect("builtins");
+        let mut prefs = Preferences::default();
+        for (query, id, slot) in [
+            ("@ai/handoff", ".builtin-ai-handoff", 1),
+            ("@ai/questions", ".builtin-ai-questions", 2),
+            ("@ai/notes", ".builtin-ai-notes", 3),
+        ] {
+            let rows = prefs.matches(&scripts, query);
+            let [index] = rows.as_slice() else {
+                panic!("expected one match for {query}");
+            };
+            let script = &scripts[*index];
+            assert_eq!(key(script), id);
+            assert!(script.is_ai());
+            prefs
+                .change(script, &scripts, Edit::Assign(slot))
+                .expect("assign");
+            assert_eq!(prefs.slot(script), Some(slot));
+        }
+    }
+
+    #[test]
     fn ai_entries_are_searchable_without_changing_the_default() {
         let dir = tempfile::tempdir().expect("temp");
         let (path, original) =

@@ -1,4 +1,5 @@
 //! Destination preferences belong to this device, never to an action.
+mod models;
 use std::cell::Cell;
 
 use gpui_kit::component::Selectable as _;
@@ -7,7 +8,7 @@ use super::client::Server;
 use super::*;
 
 const DEFAULT_URL: &str = "http://127.0.0.1:11434/v1";
-const PROVIDERS: [&str; 6] = [
+pub(super) const PROVIDERS: [&str; 6] = [
     "server",
     "cli:codex",
     "cli:claude",
@@ -17,6 +18,7 @@ const PROVIDERS: [&str; 6] = [
 ];
 
 pub(super) struct Provider {
+    installed: RefCell<Option<Vec<&'static str>>>,
     selected: Cell<&'static str>,
     url: Entity<InputState>,
     model: Entity<InputState>,
@@ -52,6 +54,7 @@ impl Provider {
         let server = selected == "server";
         let custom = selected == "cli:custom";
         Self {
+            installed: RefCell::default(),
             selected: Cell::new(selected),
             url: tools::field(
                 if server { &saved.url } else { DEFAULT_URL },
@@ -77,6 +80,14 @@ impl Provider {
                 w,
                 c,
             ),
+        }
+    }
+
+    pub(super) fn failure(&self) -> &'static str {
+        match self.selected.get() {
+            "server" => tr("No complete reply. Check the provider and model, then try again."),
+            "cli:custom" => tr("Check the executable path and permissions, then try again."),
+            _ => tr("Check the CLI installation, sign-in and model, then try again."),
         }
     }
 
@@ -106,6 +117,23 @@ impl Provider {
 }
 
 impl Form {
+    pub(super) fn detect_clis(self: &Rc<Self>, w: &mut Window, c: &mut App) {
+        if flatpak() || self.provider.installed.borrow().is_some() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        w.spawn(c, async move |cx| {
+            let installed = cx.background_spawn(async { cli::installed() }).await;
+            _ = cx.update(|w, _| {
+                if let Some(form) = weak.upgrade() {
+                    form.provider.installed.replace(Some(installed));
+                    w.refresh();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn choose(&self, name: &'static str, w: &mut Window, c: &mut App) {
         if self.provider.selected.replace(name) != name {
             self.provider
@@ -123,12 +151,15 @@ impl Form {
         c: &mut App,
     ) -> bool {
         let key = &event.keystroke;
-        if event.prefer_character_input || key.key != "f6" || key.modifiers.modified() {
+        let test = key.key == "f7" && self.provider.selected.get() == "server" && !flatpak();
+        if event.prefer_character_input || (!test && key.key != "f6") || key.modifiers.modified() {
             return false;
         }
         w.prevent_default();
         c.stop_propagation();
-        if !event.is_held {
+        if !event.is_held && test {
+            self.provider.test(w, c);
+        } else if !event.is_held {
             let mut names = PROVIDERS.into_iter().cycle();
             names.find(|name| *name == self.provider.selected.get());
             if let Some(name) = names.next() {
@@ -143,6 +174,7 @@ impl Form {
             return gpui_kit::div().child(tr("AI editing requires a native installation."));
         }
         let selected = self.provider.selected.get();
+        let installed = self.provider.installed.borrow();
         let mut row = h_flex().flex_wrap().gap_1().child(tr("F6 Provider"));
         for (name, label) in PROVIDERS.into_iter().zip([
             tr("Server"),
@@ -152,6 +184,14 @@ impl Form {
             "AIChat",
             tr("Custom"),
         ]) {
+            let label = if installed
+                .as_ref()
+                .is_some_and(|names| names.contains(&name))
+            {
+                format!("{label} ✓")
+            } else {
+                label.to_owned()
+            };
             let form = Rc::clone(self);
             row = row.child(
                 Button::new(name)
@@ -166,7 +206,20 @@ impl Form {
             "server" => (
                 fields
                     .child(Input::new(&self.provider.url).aria_label(tr("Server URL")))
-                    .child(Input::new(&self.provider.model).aria_label(tr("Model name"))),
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(Input::new(&self.provider.model).aria_label(tr("Model name")))
+                            .child(
+                                Button::new("test-models")
+                                    .small()
+                                    .label(format!("{}  F7", tr("Test and list models")))
+                                    .on_click({
+                                        let form = Rc::clone(self);
+                                        move |_, w, c| form.provider.test(w, c)
+                                    }),
+                            ),
+                    ),
                 tr(
                     "Generate sends the text and instruction to this local or Tailscale server. It may forward them.",
                 ),
@@ -188,7 +241,17 @@ impl Form {
                 ),
             ),
         };
-        fields.child(gpui_kit::div().text_sm().child(notice))
+        let missing = !matches!(selected, "server" | "cli:custom")
+            && installed
+                .as_ref()
+                .is_some_and(|names| !names.contains(&selected));
+        fields
+            .children(missing.then(|| {
+                gpui_kit::div().text_sm().child(tr(
+                    "CLI not found. Install it on PATH or choose another provider.",
+                ))
+            }))
+            .child(gpui_kit::div().text_sm().child(notice))
     }
 }
 

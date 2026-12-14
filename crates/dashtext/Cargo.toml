@@ -26,10 +26,11 @@ log.workspace = true
 markdown = "1.0.0"
 serde.workspace = true
 serde_json.workspace = true
+similar = { version = "2.7", features = ["unicode"] }
 url = "2.5"
 http = "1"
 http-body-util = "0.1"
-async-openai = { version = "0.43", default-features = false, features = ["chat-completion", "middleware"] }
+async-openai = { version = "0.43", default-features = false, features = ["chat-completion", "middleware", "model", "byot"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 tower = { version = "0.5", features = ["util"] }

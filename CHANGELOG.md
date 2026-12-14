@@ -18,10 +18,12 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Review highlighted AI edits one change at a time. Use the arrow keys to navigate, Space to reject or restore a change and R to refine the instruction.
+- Check which AI commands are installed and press F7 to list server models without sending draft text.
+- Find unanswered questions and organize rough notes from the action picker. Find the Handoff now asks for explicit commitments only.
 - Use a local or Tailscale model server or an installed AI CLI to edit the selected text or draft with Ctrl+J (Cmd+J on Mac). Review the suggestion before copying or saving.
 - Save reusable instructions and assign shortcuts through `@ai`. Review one draft at a time in Process Inbox.
 - Combine simple text filters with Draft → Text Actions…
-
 - Preview a built-in transformation and choose where the result goes. Replace the source, copy it, append it or create an Inbox draft.
 - Run built-in actions on Windows with the same picker, favorites, shortcuts and action log as Linux and Mac.
 

@@ -2,7 +2,7 @@
 use super::*;
 use crate::i18n::tr;
 
-fn presets() -> [(&'static str, &'static str, &'static str); 8] {
+fn presets() -> [(&'static str, &'static str, &'static str); 10] {
     [
         (
             "ai-tighten",
@@ -30,7 +30,21 @@ fn presets() -> [(&'static str, &'static str, &'static str); 8] {
             "ai-handoff",
             tr("Find the Handoff"),
             tr(
-                "For each commitment, copy the exact source sentence in quotes. Below it list Owner, Task, Recipient and Deadline. Use only details explicitly stated in that sentence. Write unknown for every missing field, even if another sentence names someone. End with one question about a missing field.",
+                "Include only promises someone explicitly made or tasks they agreed to do. Ignore questions, requests, suggestions and tentative plans. If none qualify, return only “No commitments.” For each promise, quote the exact source sentence. Below it list Owner, Task, Recipient and Deadline. Use only details stated in that sentence. Write unknown for each missing field. Ask one follow-up question only if a field is missing.",
+            ),
+        ),
+        (
+            "ai-questions",
+            tr("Find Unanswered Questions"),
+            tr(
+                "Read the entire text for answers. Quote only questions that remain unanswered, one per bullet, in the original wording. Skip duplicates. Do not answer them or add new questions. If none remain, say so.",
+            ),
+        ),
+        (
+            "ai-notes",
+            tr("Organize Rough Notes"),
+            tr(
+                "Turn these notes into one short Markdown draft with a descriptive title. Put each point in just one section. Use Decisions, Ideas, Next steps and Open questions. Keep tentative ideas under Ideas. Under Next steps, use a checkbox for each agreed task with its stated owner and deadline on that line. Omit empty sections and do not invent details.",
             ),
         ),
         (

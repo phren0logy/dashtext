@@ -75,7 +75,6 @@ fn show(
             .placeholder(tr("How should this text change?"))
             .default_value(instruction.to_owned())
     });
-    let focus = prompt.focus_handle(c);
     let form = Rc::new(Form {
         prompt,
         provider,
@@ -85,6 +84,14 @@ fn show(
         waiting_focus: c.focus_handle(),
         pending: RefCell::new(None),
     });
+    form.detect_clis(w, c);
+    present(form, w, c);
+}
+
+// Refine keeps the original selection and instruction, including unsaved changes.
+// Reopening the form never submits the previous result to a provider.
+fn present(form: Rc<Form>, w: &mut Window, c: &mut App) {
+    let focus = form.prompt.focus_handle(c);
     w.open_dialog(c, move |dialog, w, _| {
         let form = Rc::clone(&form);
         let waiting = form.pending.borrow().is_some();
@@ -207,6 +214,12 @@ impl Form {
                 .to_owned(),
         };
         request.validate()?;
+        // Do not send a stale selection if the draft changed during review.
+        let owner = self
+            .owner
+            .upgrade()
+            .context(tr("Draft changed. Preview the action again."))?;
+        review::route::check_source(&self.source, owner.read(c), c)?;
         Library::global(c)
             .read(c)
             .set_setting(SETTING, &serde_json::to_string(&request.server)?)?;
@@ -225,19 +238,20 @@ impl Form {
                 if let Ok(text) = result {
                     w.close_dialog(c);
                     w.defer(c, move |w, c| {
-                        review::route::show(
+                        let original = Rc::clone(&form);
+                        review::route::show_ai(
                             form.script.borrow().as_ref(),
                             form.owner.clone(),
                             form.source.clone(),
                             (form.range(), text),
+                            Rc::new(move |w, c| present(Rc::clone(&original), w, c)),
                             w,
                             c,
                         );
                     });
                 } else {
                     w.refresh();
-                    let message =
-                        tr("No complete reply. Check the provider and model, then try again.");
+                    let message = form.provider.failure();
                     w.push_notification(Notification::error(message), c);
                     form.prompt.focus_handle(c).focus(w, c);
                 }

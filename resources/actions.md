@@ -8,7 +8,9 @@ In a native desktop build, select text in a saved draft and press **Ctrl+J** (**
 
 1. Click a provider or press **F6** to cycle through them. Check the destination before sending. Dashtext remembers the last choice on this device. Saved actions contain no provider settings.
 2. Choose **Tighten**, **Extract Tasks** or **Summarize**, or write an instruction such as “Turn these meeting notes into decisions and open questions.” You can edit the instruction before pressing **Generate**.
-3. Compare the original and suggestion. **Enter** copies by default. Press **1** to replace, **2** to copy, **3** to append or **4** to create an Inbox draft, then **Enter** to confirm. **Esc** discards the suggestion.
+3. Compare **Original** and **Result**. Use **←** and **→** to move between highlighted changes. **Space** rejects a change or restores it. All changes start included. Very large rewrites with more than 512 changes appear as one edit.
+4. Press **R** to return to the instruction. Adjust it or generate again. Each attempt starts from the original text. Returning to the instruction discards the previous suggestion without sending anything.
+5. **Enter** copies the result by default. Press **1** to replace, **2** to copy, **3** to append or **4** to create an Inbox draft, then **Enter** to confirm. **Esc** discards the suggestion.
 
 **Generate** sends the chosen text (up to 64 KiB) and instruction (up to 4 KiB) once. Dashtext never switches providers on failure. **Esc** stops waiting but cannot recall a request. Dashtext keeps prompts and replies out of the action log. Copied text may remain in clipboard history. Saved edits follow normal history and sync settings.
 
@@ -18,15 +20,17 @@ Empty replies and replies larger than 64 KiB are rejected. If the draft changes 
 
 **Server** takes an OpenAI-compatible base URL and model name. For example, use `http://127.0.0.1:11434/v1` or `http://workstation:8080/v1`. Dashtext adds `/chat/completions`. Use HTTP or HTTPS on localhost or another verified Tailscale device you own. Enter its short name, full MagicDNS name or Tailscale IPv4 address. Draft sync can stay off.
 
+With **Server** selected, press **F7** to check the connection and list models. This sends only a request for the model list. Choose with the arrow keys and **Enter**. If the server has no model list, type the model name yourself.
+
 Dashtext uses [async-openai](https://crates.io/crates/async-openai) and ignores ambient OpenAI keys and endpoints. Redirects, public servers and credentials in URLs are blocked. Use a server that needs no API key or configure authentication in your own gateway or CLI. A server can forward or log text.
 
-**Codex**, **Claude Code**, **LLM** and **AIChat** use an installed command (`codex`, `claude`, `llm` or `aichat`). Sign in or configure the tool first. Make sure the desktop app can find it on PATH. Leave the model blank for the tool’s default. Dashtext requests a one-off response and limits agent tools. The command runs with your account and can access files, log text or contact cloud services. Check the tool’s configuration before sending private text.
+**Codex**, **Claude Code**, **LLM** and **AIChat** use an installed command (`codex`, `claude`, `llm` or `aichat`). A check mark means Dashtext found the executable. It does not verify sign-in. Configure the tool first. Make sure the desktop app can find it on PATH. Leave the model blank for the tool’s default. Dashtext requests a one-off response and limits agent tools. The command runs with your account and can access files, log text or contact cloud services. Check the tool’s configuration before sending private text.
 
 **Custom** takes an absolute path to a trusted executable (`.exe` on Windows). Dashtext runs it directly without arguments in an empty temporary folder. Standard input contains an editing instruction followed by a single JSON line with `instruction` and `source`. Return plain UTF-8 on standard output and exit successfully within two minutes. Esc stops the direct child process. A separate process it launched may continue.
 
 ### Reuse an instruction
 
-Press **Ctrl+Shift+P** and type `@ai`. Choose **Clean Dictation**, **Tighten**, **Extract Tasks**, **Summarize**, **Find the Handoff**, **Challenge This**, **Think It Through** or **Draft a Reply**. Enter opens the instruction for review. You can change it for one run. **Shift+Enter** adds a line.
+Press **Ctrl+Shift+P** and type `@ai` to find built-in and saved instructions. Try **Clean Dictation**, **Challenge This**, **Think It Through** or **Draft a Reply**. Enter opens the instruction for review. You can change it for one run. **Shift+Enter** adds a line.
 
 To save your own instruction, press **Ctrl+J**, type it and press **Ctrl+Shift+S**. Name the action and press **Enter**. Saving needs no model and sends nothing. In the AI dialog, **F2** updates a saved action or renames it without losing its shortcut. Use **Ctrl+Shift+S** to save a separate copy.
 
@@ -34,11 +38,13 @@ To assign a shortcut, find the action in the picker and press **Ctrl+3** for an 
 
 ### Process one Inbox draft at a time
 
-Press **Ctrl+Alt+I**, then open an assigned instruction or press **Ctrl+J**. For example, try **Find the Handoff** on meeting notes to see who promised what, which dates are missing and one question to ask next.
+Press **Ctrl+Alt+I** to process the Inbox. Press **Ctrl+Shift+P** and type one of these searches, then **Enter** to review the instruction.
+
+- `@ai/handoff` — **Find the Handoff** quotes each commitment and lists the owner, task, recipient and deadline. Check the details against the quote.
+- `@ai/questions` — **Find Unanswered Questions** quotes questions still open in the supplied text. Use the whole draft if the answers might be elsewhere in it.
+- `@ai/notes` — **Organize Rough Notes** turns notes into a Markdown draft with decisions, agreed next steps and open questions. Check that tentative ideas stayed tentative. Press **4** then **Enter** in review to save a separate Inbox draft and keep your notes.
 
 Check the text scope, instruction, provider and model. Press **Enter** to generate. Use the arrows, Page Up, Page Down, Home or End to compare long results. The original and suggestion appear side by side when space permits and stack in narrow windows.
-
-Compare each commitment with the quoted sentence. A model can guess an owner or deadline even when asked to leave it unknown.
 
 After copying or canceling, **J** skips and **A** archives. Accepting a suggestion leaves filing up to you. Moving to another draft never sends it to the model.
 

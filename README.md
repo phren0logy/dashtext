@@ -51,7 +51,7 @@ Dashtext is an open-source desktop app for quick capture and keyboard-driven tex
 
 ## Features
 
-In native builds after 0.10.0, press **Ctrl+J** (**Cmd+J** on Mac) to [edit with AI](resources/actions.md#edit-with-ai). Use a local or Tailscale model server, Codex, Claude Code, LLM, AIChat or a trusted command to tighten a paragraph, extract tasks or follow your own instruction. Review the result before you copy or save it. Open the action picker and type `@ai` to [reuse an instruction](resources/actions.md#reuse-an-instruction) or assign a shortcut.
+In native builds after 0.10.0, press **Ctrl+J** (**Cmd+J** on Mac) to [edit with AI](resources/actions.md#edit-with-ai). Use a local or Tailscale model server, Codex, Claude Code, LLM, AIChat or a trusted command to tighten a paragraph, extract tasks or follow your own instruction. Use **←** and **→** to review changes, **Space** to reject or restore a change and **R** to refine the instruction. Press **Enter** to copy the result. Open the action picker and type `@ai` to [reuse an instruction](resources/actions.md#reuse-an-instruction) or assign a shortcut.
 
 ![The drafts window: sidebar with Inbox, Flagged, Archive, All and Trash, the draft list and the editor](assets/drafts-window.png)
 
@@ -473,7 +473,7 @@ Dashtext helps you capture text quickly, work through your Inbox and send drafts
 
 ## Roadmap
 
-The focus after 0.9 is reliability in daily use, especially offline edits and recovery. Distribution work covers Flathub and signed browser extensions.
+The focus after 0.10 is keyboard review of AI edits, easier model setup and processing one Inbox draft at a time. Native desktop testing covers focus, menus and shortcuts. Distribution work covers AUR packaging, standalone Flatpak upgrades, Flathub and signed browser extensions.
 
 The CLI and portable skill cover local agent workflows. We’ll consider MCP if an agent needs a connection without shell access.
 

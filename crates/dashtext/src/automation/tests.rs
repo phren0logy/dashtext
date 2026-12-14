@@ -521,16 +521,37 @@ fn ai_presets_open_only_for_review_and_have_stable_keys() {
     let actions: Vec<_> = Action::builtins()
         .filter(|(_, a)| a.instruction().is_some())
         .collect();
-    assert_eq!(actions.len(), 8);
+    let presets = ai_presets();
+    assert_eq!(actions.len(), presets.len());
+    // The dialog uses the first three presets. All others are picker actions.
+    assert_eq!(
+        actions
+            .iter()
+            .take(3)
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>(),
+        ["ai-tighten", "ai-tasks", "ai-summary"]
+    );
     let mut ids = std::collections::HashSet::new();
-    for ((id, action), (label, instruction)) in actions.iter().zip(ai_presets()) {
-        assert!(id.starts_with("ai-") && ids.insert(id));
+    for ((id, action), (label, instruction)) in actions.iter().zip(presets) {
+        assert!(id.starts_with("ai-") && ids.insert(*id));
         assert_eq!(action.group, "AI");
         assert_eq!(action.name, label);
         assert_eq!(action.instruction(), Some(instruction));
         action
             .validate_instruction(instruction)
             .expect("valid preset");
+    }
+    for key in [
+        "ai-dictation",
+        "ai-handoff",
+        "ai-questions",
+        "ai-notes",
+        "ai-challenge",
+        "ai-think",
+        "ai-reply",
+    ] {
+        assert!(ids.contains(key), "missing saved shortcut target {key}");
     }
 }
 

@@ -23,6 +23,9 @@ pub struct MenuState {
 /// Installs the menus for `state` and refreshes `menu_bar` to show them.
 pub fn install(state: MenuState, menu_bar: &Entity<AppMenuBar>, cx: &mut App) {
     // Bindings must exist before `set_menus` so each item shows its shortcut.
+    #[cfg(target_os = "macos")]
+    cx.set_menus(native_menus(state));
+    #[cfg(not(target_os = "macos"))]
     cx.set_menus(build(state));
     GlobalState::global_mut(cx).set_app_menus(build(state).into_iter().map(Menu::owned).collect());
     menu_bar.update(cx, AppMenuBar::reload);
@@ -31,7 +34,7 @@ pub fn install(state: MenuState, menu_bar: &Entity<AppMenuBar>, cx: &mut App) {
 /// Native menus must also work when Dashtext starts with only a capture panel.
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn install_mac(cx: &App) {
-    cx.set_menus(build(MenuState {
+    cx.set_menus(native_menus(MenuState {
         draft: None,
         trash_is_empty: true,
     }));
@@ -41,6 +44,25 @@ pub(crate) fn install_mac(cx: &App) {
         MenuItem::separator(),
         MenuItem::action(tr("Search"), commands::FocusSearch),
     ]);
+}
+
+// AppKit validates menu items each time the menu opens. GPUI checks only
+// whether a handler exists, so the initial disabled flag alone is lost.
+// Keep the labels but withhold disabled actions from the native menu only.
+#[cfg(any(target_os = "macos", test))]
+fn native_menus(state: MenuState) -> Vec<Menu> {
+    let mut menus = build(state);
+    for item in menus.iter_mut().flat_map(|menu| &mut menu.items) {
+        if let MenuItem::Action {
+            action,
+            disabled: true,
+            ..
+        } = item
+        {
+            *action = Box::new(gpui_kit::NoAction);
+        }
+    }
+    menus
 }
 
 fn clipboard_item() -> MenuItem {
@@ -190,4 +212,48 @@ fn file_menu() -> Menu {
         #[cfg(not(target_os = "macos"))]
         MenuItem::action(tr("Quit"), commands::Quit),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_validation_cannot_reenable_disabled_commands() {
+        for (folder, trash_is_empty) in [
+            (None, true),
+            (Some(Folder::Inbox), false),
+            (Some(Folder::Trash), false),
+        ] {
+            let state = MenuState {
+                draft: folder.map(|f| (f, false)),
+                trash_is_empty,
+            };
+            let menus = native_menus(state);
+            let action_for = |label: &str| {
+                menus
+                    .iter()
+                    .flat_map(|menu| &menu.items)
+                    .find_map(|item| {
+                        let MenuItem::Action { name, action, .. } = item else {
+                            return None;
+                        };
+                        (name.as_ref() == label).then(|| action.as_any())
+                    })
+                    .expect("draft menu item")
+            };
+            let delete = action_for(tr("Delete…"));
+            let empty = action_for(tr("Empty Trash…"));
+            assert_eq!(
+                delete.is::<commands::DeleteDraft>(),
+                folder == Some(Folder::Trash)
+            );
+            assert_eq!(empty.is::<commands::EmptyTrash>(), !trash_is_empty);
+            assert_eq!(
+                delete.is::<gpui_kit::NoAction>(),
+                folder != Some(Folder::Trash)
+            );
+            assert_eq!(empty.is::<gpui_kit::NoAction>(), trash_is_empty);
+        }
+    }
 }
