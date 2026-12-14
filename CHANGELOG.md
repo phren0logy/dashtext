@@ -18,6 +18,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.13.0 — 2026-12-14
+
 - Toggle a live, read-only Markdown preview beside the editable text with the eye button, Ctrl+P or Command+P. The editor’s Shift+Ctrl+M or Shift+Command+M shortcut opens the same pane.
 - Defer preview and word-count updates on drafts larger than 32 KiB while typing. Keep the caret and selection in view as the editor changes width.
 - Continue blockquotes and quoted lists, indent list items with Tab, and preserve code examples when toggling tasks. Keep table navigation inside the table when prose follows it.

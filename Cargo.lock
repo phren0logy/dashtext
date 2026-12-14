@@ -2481,7 +2481,7 @@ dependencies = [
 
 [[package]]
 name = "dashtext"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -2527,7 +2527,7 @@ dependencies = [
 
 [[package]]
 name = "dashtext-core"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "rusqlite",
  "serde",

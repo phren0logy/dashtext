@@ -21,7 +21,7 @@ This x86-64 build is a downstream pilot. A GitHub release, AUR listing or local 
 From the project root on Arch, inspect a package without installing it. The second command also uses a trusted [omarchy-pkgs](https://github.com/omacom/omarchy-pkgs#contribute-a-package) checkout, Python 3.14+, jq, makepkg and the matching source tarball beside the package.
 
 ```sh
-release=target/release-arch/dashtext-omarchy-0.12.2
+release=target/release-arch/dashtext-omarchy-0.13.0
 tools/test-omarchy-package "$release"/*.pkg.tar.zst
 OMARCHY_PKGS_DIR=../omarchy-pkgs tools/test-omarchy-package "$release"/*.pkg.tar.zst
 ```
@@ -34,16 +34,16 @@ From that checkout run `bin/release-owners dashtext-omarchy`, `python helpers/up
 
 The source package `dashtext-omarchy` compiles the tagged source with the locked Rust dependencies. The prebuilt package `dashtext-omarchy-bin` extracts the x86-64 Arch release. Both provide `dashtext` and share its data directory. Install only one.
 
-Use the latest stable release tag in place of `v0.12.2` when a newer version ships. The **AUR recipes** workflow verifies both downloads against GitHub’s SHA-256 digests and uploads the recipes as an artifact. With `build=true`, it also builds and installs each package in isolated Arch environments. Manual runs never publish.
+Use the latest stable release tag in place of `v0.13.0` when a newer version ships. The **AUR recipes** workflow verifies both downloads against GitHub’s SHA-256 digests and uploads the recipes as an artifact. With `build=true`, it also builds and installs each package in isolated Arch environments. Manual runs never publish.
 
 ```sh
-gh workflow run aur.yml --ref omarchy -f tag=v0.12.2 -f build=true
+gh workflow run aur.yml --ref omarchy -f tag=v0.13.0 -f build=true
 ```
 
 To run the same checks locally on Arch, install Python 3.11 or later, Git, `base-devel` and Docker. Start with an empty or absent output directory.
 
 ```sh
-tools/aur-recipes v0.12.2 target/aur-preview
+tools/aur-recipes v0.13.0 target/aur-preview
 tools/test-aur-build target/aur-preview/dashtext-omarchy
 tools/test-aur-build target/aur-preview/dashtext-omarchy-bin
 ```

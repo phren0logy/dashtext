@@ -28,6 +28,9 @@
   <content_rating type="oars-1.1"/>
   <supports><control>keyboard</control><control>pointing</control></supports>
   <releases>
+    <release version="0.13.0" date="2026-12-14">
+      <description><p>Preview Markdown beside your draft, edit lists and quotes more easily, and review offline English spelling and grammar suggestions with Harper.</p></description>
+    </release>
     <release version="0.12.2" date="2026-12-14">
       <description><p>Quick Capture keeps tag suggestions visible in narrow windows. Search handles empty results and large libraries more efficiently.</p></description>
     </release>
