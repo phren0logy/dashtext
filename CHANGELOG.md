@@ -18,6 +18,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Process Inbox shortcuts now require the selected Inbox draft to match the editor. After a draft moves elsewhere, pressing T can no longer trash it from the old Inbox selection.
+
 ## 0.12.0 — 2026-12-14
 
 - Edit an unsaved Quick Capture with Ctrl+J or Cmd+J. Copy the result or replace text without saving a draft.

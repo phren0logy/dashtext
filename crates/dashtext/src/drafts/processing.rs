@@ -12,9 +12,11 @@ pub(super) struct LastMove {
     to: Folder,
 }
 
+const NAVIGATION: &str = "J/K · ↓/↑ · Home/End";
+
 pub(crate) fn processing_keys() -> [(&'static str, &'static str); 9] {
     [
-        ("J/K · ↓/↑ · Home/End", tr("Navigate")),
+        (NAVIGATION, tr("Navigate")),
         ("A", tr("Archive")),
         ("T", tr("Trash")),
         ("F", tr("Flag")),
@@ -146,6 +148,15 @@ impl DraftsWindow {
         }
     }
 
+    // Another writer can move the open draft out of the Inbox. The editor
+    // still shows it after reload, but it is no longer a processing target.
+    fn processing_draft<'a>(&self, cx: &'a gpui_kit::App) -> Option<&'a Draft> {
+        let list = self.list.read(cx);
+        let selected = list.delegate().draft_at(list.selected_index()?)?;
+        let draft = self.editor.read(cx).draft()?;
+        (draft.folder() == Folder::Inbox && selected.id() == draft.id()).then_some(draft)
+    }
+
     fn process_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         if !self.processing.is_focused(window)
@@ -155,16 +166,18 @@ impl DraftsWindow {
             return;
         }
         match key.key.as_str() {
-            "enter" | "escape" => self.focus_editor(window, cx),
+            "escape" => self.focus_editor(window, cx),
+            "z" if !event.is_held => self.undo_move(window, cx),
             "j" | "down" | "k" | "up" | "home" | "end" => self.step(&key.key, window, cx),
-            "a" if !event.is_held => self.move_current(Folder::Archive, window, cx),
-            "t" if !event.is_held => self.move_current(Folder::Trash, window, cx),
-            "f" if !event.is_held => self.toggle_flag(window, cx),
-            "g" if !event.is_held => window.dispatch_action(commands::EditTags.boxed_clone(), cx),
-            "o" if !event.is_held => {
+            _ if event.is_held || self.processing_draft(cx).is_none() => return,
+            "enter" => self.focus_editor(window, cx),
+            "a" => self.move_current(Folder::Archive, window, cx),
+            "t" => self.move_current(Folder::Trash, window, cx),
+            "f" => self.toggle_flag(window, cx),
+            "g" => window.dispatch_action(commands::EditTags.boxed_clone(), cx),
+            "o" => {
                 window.dispatch_action(commands::EditSystemTags.boxed_clone(), cx);
             }
-            "z" if !event.is_held => self.undo_move(window, cx),
             _ => return,
         }
         cx.stop_propagation();
@@ -176,8 +189,9 @@ impl DraftsWindow {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let count = self.list.read(cx).delegate().len();
-        let assist = self.editor.read(cx).draft().and_then(|draft| {
-            if draft.folder() != Folder::Inbox || draft.content().trim().is_empty() {
+        let target = self.processing_draft(cx);
+        let assist = target.and_then(|draft| {
+            if draft.content().trim().is_empty() {
                 return None;
             }
             crate::guide::action(
@@ -212,7 +226,8 @@ impl DraftsWindow {
                     .filter(|(key, _)| match *key {
                         "Esc" => true,
                         "Z" => self.last_move.is_some(),
-                        _ => count > 0,
+                        NAVIGATION => count > 0,
+                        _ => target.is_some(),
                     })
                     .map(|(key, label)| crate::guide::hint(label, key.to_owned(), cx)),
             )
@@ -241,6 +256,47 @@ mod tests {
             cx.executor().advance_clock(Duration::from_secs(1));
             cx.run_until_parked();
         }
+    }
+
+    #[gpui_kit::test]
+    fn process_inbox_does_not_trash_an_externally_archived_draft(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &["First"]);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        press(cx, window, &["secondary-alt-i"]);
+        let id = cx.update(|c| drafts.read(c).current_draft(c).expect("draft").id());
+        dashtext_core::Store::open(&dir.path().join("library.db"))
+            .expect("second writer")
+            .move_to(id, Folder::Archive)
+            .expect("archive elsewhere");
+        cx.update(|c| Library::global(c).update(c, Library::reload));
+        cx.run_until_parked();
+        assert!(test_support::contents(cx, Scope::Inbox).is_empty());
+        press(cx, window, &["f", "t", "g"]);
+        assert_eq!(test_support::contents(cx, Scope::Archive), ["First"]);
+        assert!(test_support::contents(cx, Scope::Flagged).is_empty());
+        cx.update_window(window.into(), |_, w, c| {
+            assert!(!w.has_active_dialog(c));
+            assert!(drafts.read(c).processing.is_focused(w));
+        })
+        .expect("no tag dialog");
+        assert!(test_support::contents(cx, Scope::Trash).is_empty());
+
+        // A new arrival must be selected before it can be processed. Undo
+        // remains available even when moving it empties the Inbox again.
+        cx.update(|c| {
+            Library::global(c)
+                .update(c, |library, c| library.create("Arrival", false, c))
+                .expect("new draft");
+        });
+        cx.run_until_parked();
+        press(cx, window, &["t"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["Arrival"]);
+        press(cx, window, &["j", "t"]);
+        assert_eq!(test_support::contents(cx, Scope::Trash), ["Arrival"]);
+        press(cx, window, &["z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["Arrival"]);
+        assert_eq!(test_support::contents(cx, Scope::Archive), ["First"]);
     }
 
     #[gpui_kit::test]
