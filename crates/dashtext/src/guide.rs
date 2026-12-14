@@ -180,6 +180,18 @@ fn rows(w: &Window, cx: &App) -> Vec<Row> {
             });
         }
     };
+    add(
+        tr("Search"),
+        "List",
+        tr("Edit selected draft"),
+        &gpui_kit::base::actions::Confirm { secondary: false },
+    );
+    add(
+        tr("Search"),
+        "List",
+        tr("Clear search, then return to editor"),
+        &gpui_kit::base::actions::Cancel,
+    );
     add(tr("Editor"), editor, tr("Focus list"), &commands::FocusList);
     for (label, command) in [
         (tr("Save to Inbox"), &commands::SaveCapture as &dyn Action),
@@ -414,6 +426,12 @@ mod tests {
                 let rows = rows(w, c);
                 for (group, name, key) in [
                     (tr("Quick Capture"), tr("Add tag"), "Tab"),
+                    (tr("Search"), tr("Edit selected draft"), "Enter"),
+                    (
+                        tr("Search"),
+                        tr("Clear search, then return to editor"),
+                        "Esc",
+                    ),
                     (tr("Edit with AI…"), tr("Include once"), "Shift+F8"),
                     (tr("Review AI edit"), tr("Refine instruction"), "R"),
                 ] {

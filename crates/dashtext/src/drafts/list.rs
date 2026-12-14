@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
@@ -59,22 +60,25 @@ pub struct DraftList {
     matches: Vec<usize>,
 }
 
-/// A draft with everything its row shows, derived once when the list is
-/// loaded rather than on every frame (rows re-render on hover and scroll).
+/// Searching and sorting need only the draft and its searchable text.
 struct Row {
     draft: Draft,
+    display: OnceCell<Box<RowDisplay>>,
+    /// Only keep a second copy when lowercasing actually changes the text.
+    lowercase: Option<Box<str>>,
+}
+
+/// Format only rows the virtual list requests, then reuse them on hover and scroll.
+struct RowDisplay {
     title: SharedString,
     preview: SharedString,
     date: SharedString,
     labels: Vec<SharedString>,
     more_labels: Option<SharedString>,
-    /// Only keep a second copy when lowercasing actually changes the text.
-    lowercase: Option<Box<str>>,
 }
 
-impl Row {
-    fn new(draft: Draft) -> Self {
-        let lowercase = draft.content().to_lowercase();
+impl RowDisplay {
+    fn new(draft: &Draft) -> Self {
         let label_count = draft.tags().len() + usize::from(draft.source().is_some());
         Self {
             labels: draft
@@ -94,9 +98,23 @@ impl Row {
             title: draft.title().to_owned().into(),
             preview: draft.preview(PREVIEW_CHARS).into(),
             date: time_format::short(draft.modified_at()).into(),
+        }
+    }
+}
+
+impl Row {
+    fn new(draft: Draft) -> Self {
+        let lowercase = draft.content().to_lowercase();
+        Self {
+            display: OnceCell::new(),
             lowercase: (lowercase != draft.content()).then(|| lowercase.into_boxed_str()),
             draft,
         }
+    }
+
+    fn display(&self) -> &RowDisplay {
+        self.display
+            .get_or_init(|| Box::new(RowDisplay::new(&self.draft)))
     }
 
     fn search_text(&self) -> &str {
@@ -106,10 +124,10 @@ impl Row {
     }
 
     fn display_title(&self) -> SharedString {
-        if self.title.is_empty() {
+        if self.display().title.is_empty() {
             tr("Empty draft").into()
         } else {
-            self.title.clone()
+            self.display().title.clone()
         }
     }
 
@@ -130,7 +148,7 @@ impl Row {
             name.push_str(", #");
             name.push_str(tag);
         }
-        name.push_str(&tr(", modified %1").replace("%1", &self.date));
+        name.push_str(&tr(", modified %1").replace("%1", &self.display().date));
         name
     }
 
@@ -147,7 +165,7 @@ impl Row {
                     .min_w_0()
                     .gap_1()
                     .overflow_hidden()
-                    .children(self.labels.iter().map(|label| {
+                    .children(self.display().labels.iter().map(|label| {
                         div()
                             .min_w_0()
                             .px_1p5()
@@ -158,20 +176,17 @@ impl Row {
                             .child(label.clone())
                     })),
             )
-            .when_some(self.more_labels.clone(), |el, count| {
+            .when_some(self.display().more_labels.clone(), |el, count| {
                 el.child(div().flex_none().child(count))
             })
-            .child(div().flex_none().pl_1().child(self.date.clone()))
+            .child(div().flex_none().pl_1().child(self.display().date.clone()))
     }
 }
 
 impl DraftList {
     pub(super) fn refresh_language(&mut self) {
         for row in &mut self.rows {
-            row.date = time_format::short(row.draft.modified_at()).into();
-            if let (Some(source), Some(label)) = (row.draft.source(), row.labels.first_mut()) {
-                *label = tr("From %1").replace("%1", source).into();
-            }
+            row.display.take();
         }
     }
 
@@ -339,7 +354,7 @@ impl DraftList {
 
     fn render_row(&self, row: &Row, selected: bool, pinned: bool, cx: &App) -> impl IntoElement {
         let theme = cx.theme();
-        let has_preview = !self.hide_previews && !row.preview.is_empty();
+        let has_preview = !self.hide_previews && !row.display().preview.is_empty();
         let detail = if selected {
             theme.foreground
         } else {
@@ -356,7 +371,7 @@ impl DraftList {
             } else {
                 FontWeight::SEMIBOLD
             })
-            .when(row.title.is_empty(), |el| el.text_color(detail))
+            .when(row.display().title.is_empty(), |el| el.text_color(detail))
             .map(|el| {
                 if self.hide_previews || has_preview {
                     el.truncate()
@@ -419,7 +434,7 @@ impl DraftList {
                                 .truncate()
                                 .text_sm()
                                 .text_color(detail)
-                                .child(row.preview.clone()),
+                                .child(row.display().preview.clone()),
                         )
                     })
                     .child(row.render_footer(detail, cx)),
@@ -454,10 +469,22 @@ impl ListDelegate for DraftList {
     fn perform_search(
         &mut self,
         query: &str,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Task<()> {
+        let was_empty = self.len() == 0;
         self.search(query);
+        if was_empty != (self.len() == 0) {
+            // GPUI chooses the initial cursor using the previous row count.
+            // Repair it after that update, preserving any explicit selection.
+            cx.defer_in(window, |list, window, cx| {
+                let has_results = list.delegate().len() > 0;
+                if has_results != list.selected_index().is_some() {
+                    list.set_selected_index(has_results.then(IndexPath::default), window, cx);
+                    cx.notify();
+                }
+            });
+        }
         cx.notify();
         Task::ready(())
     }
@@ -578,6 +605,38 @@ mod tests {
     }
 
     #[test]
+    fn search_skips_formatting_and_only_visible_rows_rebuild_after_language_changes() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Store::open(&dir.path().join("library.db")).expect("library");
+        let mut draft = store
+            .create_draft("One", Folder::Inbox, false)
+            .expect("draft");
+        let other = store
+            .create_draft("Two", Folder::Inbox, false)
+            .expect("draft");
+        let workspace = Workspace::new("Test");
+        let mut list = DraftList::new(&workspace, vec![other, draft.clone()]);
+        list.search("one");
+        assert_eq!(list.len(), 1);
+        assert!(list.rows.iter().all(|row| row.display.get().is_none()));
+        let first = IndexPath::new(0);
+        let row = list.row_at(first).expect("match");
+        assert_eq!(row.display_title(), "One");
+        assert!(row.display.get().is_some());
+        list.refresh_language();
+        assert!(list.rows.iter().all(|row| row.display.get().is_none()));
+        assert_eq!(list.row_at(first).expect("match").display_title(), "One");
+        draft = store
+            .save_edit(draft.id(), draft.content(), "One revised")
+            .expect("edit");
+        list.apply(draft, workspace.sort());
+        assert_eq!(
+            list.row_at(first).expect("edited").display_title(),
+            "One revised"
+        );
+    }
+
+    #[test]
     fn visible_labels_are_bounded_but_accessible_name_includes_every_tag() {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = Store::open(&dir.path().join("library.db")).expect("library");
@@ -590,13 +649,13 @@ mod tests {
             )
             .expect("draft");
         let row = Row::new(draft);
-        assert_eq!(row.labels.len(), 2);
-        assert_eq!(row.more_labels.as_deref(), Some("+2"));
+        assert_eq!(row.display().labels.len(), 2);
+        assert_eq!(row.display().more_labels.as_deref(), Some("+2"));
         assert_eq!(
             row.accessible_name(true),
             format!(
                 "Quote, pinned, flagged, #a, #b, #c, #d, modified {}",
-                row.date
+                row.display().date
             )
         );
         assert!(!row.accessible_name(false).contains("pinned"));
@@ -612,7 +671,7 @@ mod tests {
             row.accessible_name(false)
                 .starts_with("Empty draft, modified ")
         );
-        assert!(row.more_labels.is_none());
+        assert!(row.display().more_labels.is_none());
     }
     #[test]
     fn incremental_updates_match_a_fresh_filtered_list() {
@@ -720,12 +779,12 @@ mod tests {
         store
             .create_draft("Matching text", Folder::Inbox, false)
             .expect("draft");
-        let mut list = DraftList::new(
-            &workspace,
-            store
-                .drafts(workspace.scope(), workspace.sort())
-                .expect("rows"),
-        );
+        let drafts = store
+            .drafts(workspace.scope(), workspace.sort())
+            .expect("rows");
+        let begin = std::time::Instant::now();
+        let mut list = DraftList::new(&workspace, drafts);
+        eprintln!("Build list of {} rows: {:?}", list.len(), begin.elapsed());
         // Time both extremes. A selective first letter should save work,
         // while a broad prefix still visits essentially the whole list.
         for (word, count) in [("matching", 1), ("other", 10_000)] {

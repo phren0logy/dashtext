@@ -517,5 +517,9 @@
   "Run the CLI in a terminal to check sign-in and model access.": "Ejecuta la CLI en una terminal para verificar la sesión y el acceso al modelo.",
   "Checking CLI…": "Verificando CLI…",
   "Next profile": "Perfil siguiente",
-  "Test CLI sends a fixed prompt without your text. It may use account credits.": "La prueba envía una instrucción fija sin tu texto. Puede consumir créditos de tu cuenta."
+  "Test CLI sends a fixed prompt without your text. It may use account credits.": "La prueba envía una instrucción fija sin tu texto. Puede consumir créditos de tu cuenta.",
+  "Result · %1 of %2 included": "Resultado · %1 de %2 incluidos",
+  "Press 2 then Enter to copy the result instead.": "Pulsa 2 y luego Enter para copiar el resultado en su lugar.",
+  "Clear search, then return to editor": "Borrar la búsqueda y luego volver al editor",
+  "Edit selected draft": "Editar el borrador seleccionado"
 }

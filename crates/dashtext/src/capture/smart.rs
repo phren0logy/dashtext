@@ -70,8 +70,15 @@ impl CaptureWindow {
         suggestion(&self.input.read(cx).value(), &self.tags.read(cx).value())
     }
 
-    pub(super) fn suggestion_button(&self, cx: &gpui_kit::App) -> Option<Button> {
-        let (label, tip) = match self.suggestion(cx)? {
+    pub(super) fn suggestion_button(
+        &self,
+        text: &str,
+        narrow: bool,
+        cx: &gpui_kit::App,
+    ) -> Option<Button> {
+        let tags: Cow<'_, str> = self.tags.read(cx).text().into();
+        let suggested = suggestion(text, &tags)?;
+        let (label, tip) = match suggested {
             Suggestion::Paste => (tr("Paste"), tr("Paste text from the clipboard")),
             Suggestion::Tag("link") => ("+ #link", tr("Tag this URL as a link")),
             Suggestion::Tag(_) => ("+ #checklist", tr("Tag this checklist")),
@@ -81,7 +88,14 @@ impl CaptureWindow {
             Button::new("capture-suggestion")
                 .ghost()
                 .small()
-                .label(label)
+                .accessibility_label(tip)
+                .map(|button| {
+                    if narrow && matches!(suggested, Suggestion::Tag(_)) {
+                        button.icon(IconName::Tags)
+                    } else {
+                        button.label(label)
+                    }
+                })
                 .tooltip(tip)
                 .on_click(|_, w, c| {
                     w.dispatch_action(commands::CaptureSuggestion.boxed_clone(), c);

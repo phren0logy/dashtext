@@ -444,7 +444,20 @@ impl DraftsWindow {
         let (ix, focus_editor) = match event {
             ListEvent::Select(ix) => (*ix, false),
             ListEvent::Confirm(ix) => (*ix, true),
-            ListEvent::Cancel => return,
+            ListEvent::Cancel => {
+                // Clear only the live query, never the saved workspace filter.
+                let clear = !list.read(cx).delegate().search_text.is_empty();
+                if clear {
+                    list.update(cx, |list, cx| list.set_query("", window, cx));
+                }
+                if let Some(id) = self.editor.read(cx).draft_id() {
+                    self.select_in_list(id, window, cx);
+                }
+                if !clear {
+                    self.focus_editor(window, cx);
+                }
+                return;
+            }
         };
         let Some(draft) = list.read(cx).delegate().draft_at(ix).cloned() else {
             return;
@@ -842,6 +855,11 @@ impl DraftsWindow {
                                 .ghost()
                                 .small()
                                 .label(tr("Editor"))
+                                .tooltip_with_action(
+                                    tr("Editor"),
+                                    &commands::ToggleLibrary,
+                                    Some(DRAFTS_CONTEXT),
+                                )
                                 .on_click(|_, w, c| {
                                     w.dispatch_action(commands::ToggleLibrary.boxed_clone(), c);
                                 }),
@@ -1093,6 +1111,43 @@ impl DraftsWindow {
             )
     }
 
+    fn status_hint(&self, window: &Window, cx: &gpui_kit::App) -> Option<Div> {
+        if self.list.focus_handle(cx).contains_focused(window, cx) {
+            let list = self.list.read(cx);
+            if list.selected_index().is_some() {
+                return crate::guide::action(
+                    tr("Edit"),
+                    &gpui_kit::base::actions::Confirm { secondary: false },
+                    "List",
+                    window,
+                    cx,
+                );
+            }
+            let label = if list.delegate().search_text.is_empty() {
+                tr("Editor")
+            } else {
+                tr("Clear")
+            };
+            return crate::guide::action(
+                label,
+                &gpui_kit::base::actions::Cancel,
+                "List",
+                window,
+                cx,
+            );
+        }
+        if self.editor.focus_handle(cx).contains_focused(window, cx) {
+            return crate::guide::action(
+                tr("Focus list"),
+                &commands::FocusList,
+                commands::EDITOR_CONTEXT,
+                window,
+                cx,
+            );
+        }
+        None
+    }
+
     fn render_status_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editor = self.editor.read(cx);
         let stats = editor.stats();
@@ -1111,8 +1166,10 @@ impl DraftsWindow {
             .flex_wrap()
             .bg(cx.theme().status_bar)
             .flex_none()
-            .px_4()
-            .gap_2()
+            .px_3()
+            .py_1()
+            .gap_x_3()
+            .gap_y_1()
             .border_t_1()
             .border_color(cx.theme().border)
             .text_xs()
@@ -1130,39 +1187,29 @@ impl DraftsWindow {
                     ),
                 None => this
                     .child(
-                        div()
-                            .flex_1()
+                        h_flex()
+                            .flex_auto()
                             .min_w_0()
-                            .truncate()
-                            .child(format!("{words} · {characters}")),
+                            .flex_wrap()
+                            .gap_x_3()
+                            .gap_y_1()
+                            .child(div().truncate().child(format!("{words} · {characters}")))
+                            .children(modified.map(|text| div().truncate().child(text))),
                     )
-                    .when(!Self::compact(window), |row| {
-                        if self.editor.focus_handle(cx).contains_focused(window, cx) {
-                            row.children(crate::guide::action(
-                                tr("Focus list"),
-                                &commands::FocusList,
-                                commands::EDITOR_CONTEXT,
-                                window,
-                                cx,
-                            ))
-                        } else {
-                            row.children(crate::guide::action(
-                                tr("Quick Open"),
-                                &commands::QuickOpen,
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap_x_3()
+                            .gap_y_1()
+                            .children(self.status_hint(window, cx))
+                            .children(crate::guide::action(
+                                tr("Keyboard shortcuts"),
+                                &commands::KeyboardShortcuts,
                                 DRAFTS_CONTEXT,
                                 window,
                                 cx,
-                            ))
-                        }
-                    })
-                    .children(modified.map(|text| div().min_w_0().truncate().child(text)))
-                    .children(crate::guide::action(
-                        tr("Keyboard shortcuts"),
-                        &commands::KeyboardShortcuts,
-                        DRAFTS_CONTEXT,
-                        window,
-                        cx,
-                    )),
+                            )),
+                    ),
             })
     }
 }
@@ -1181,11 +1228,21 @@ impl DraftsWindow {
         let panes = h_flex().flex_1().min_h_0().items_stretch();
         if compact && self.library_focused {
             return panes.child(self.render_sidebar(cx)).child(
-                div()
+                v_flex()
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(self.render_list_pane(true, cx)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .child(self.render_list_pane(true, cx)),
+                    )
+                    .children(
+                        self.status_hint(window, cx).map(|hint| {
+                            hint.flex_none().min_h_8().px_3().bg(cx.theme().status_bar)
+                        }),
+                    ),
             );
         }
         let editor = v_flex()
@@ -2016,6 +2073,8 @@ mod tests {
         ] {
             type_keys(cx, window, &[key]);
         }
+        type_keys(cx, window, &["secondary-f", "text:missing"]);
+        type_keys(cx, window, &["escape"]);
         cx.update(|cx| {
             let view = drafts.read(cx);
             assert_eq!(view.workspace.name(), "Shopping");
@@ -2023,6 +2082,54 @@ mod tests {
             assert_eq!(view.list.read(cx).delegate().len(), 1);
             assert!(view.list.read(cx).delegate().search_text.is_empty());
         });
+    }
+
+    #[gpui_kit::test]
+    fn correcting_an_empty_search_selects_the_first_match_for_enter(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &["Saturday", "Sunday"]);
+        let (window, drafts) = open_drafts(cx);
+        type_keys(cx, window, &["secondary-f", "text:Saturdayx"]);
+        cx.update(|cx| {
+            let list = drafts.read(cx).list.read(cx);
+            assert_eq!(list.delegate().len(), 0);
+            assert!(list.selected_index().is_none());
+        });
+        type_keys(cx, window, &["backspace"]);
+        cx.update(|cx| {
+            let list = drafts.read(cx).list.read(cx);
+            assert_eq!(list.delegate().len(), 1);
+            assert_eq!(
+                list.selected_index(),
+                Some(gpui_kit::component::IndexPath::new(0))
+            );
+        });
+        type_keys(cx, window, &["enter"]);
+        assert_eq!(open_content(cx, &drafts).as_deref(), Some("Saturday"));
+    }
+
+    #[gpui_kit::test]
+    fn escape_clears_search_then_returns_to_the_editor(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &["Saturday", "Sunday"]);
+        let (window, drafts) = open_drafts(cx);
+        cx.simulate_window_resize(
+            window.into(),
+            gpui_kit::size(gpui_kit::px(640.), gpui_kit::px(480.)),
+        );
+        cx.run_until_parked();
+        type_keys(cx, window, &["secondary-f", "text:Saturdayx"]);
+        type_keys(cx, window, &["escape"]);
+        assert!(cx.update(|cx| drafts.read(cx).library_focused));
+        cx.update(|cx| {
+            let list = drafts.read(cx).list.read(cx);
+            assert!(!list.delegate().has_query());
+        });
+        type_keys(cx, window, &["escape"]);
+        assert!(!cx.update(|cx| drafts.read(cx).library_focused));
+        type_keys(cx, window, &["text: afternoon"]);
+        assert_eq!(
+            open_content(cx, &drafts).as_deref(),
+            Some("Sunday afternoon")
+        );
     }
 
     #[gpui_kit::test]

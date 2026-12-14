@@ -4,6 +4,7 @@ pub(crate) mod assist;
 pub(crate) mod drop_files;
 mod smart;
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use gpui_kit::Action as _;
@@ -17,6 +18,8 @@ use gpui_kit::InteractiveElement as _;
 use gpui_kit::IntoElement;
 use gpui_kit::ParentElement as _;
 use gpui_kit::Render;
+use gpui_kit::ScrollHandle;
+use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::Styled as _;
 use gpui_kit::Subscription;
 use gpui_kit::Task;
@@ -73,6 +76,7 @@ pub struct CaptureWindow {
     system_tags: Option<crate::heddly::Choices>,
     recent_tags: Option<Vec<String>>,
     selected_tag: usize,
+    tag_scroll: ScrollHandle,
     flagged: bool,
     stash_task: Task<()>,
     focus_handle: FocusHandle,
@@ -123,20 +127,20 @@ impl CaptureWindow {
             cx.subscribe_in(&tags, window, |this, _, event, window, cx| {
                 match event {
                     InputEvent::Focus | InputEvent::Change => {
-                        if this.recent_tags.is_none() {
-                            this.recent_tags =
-                                Some(this.library.read(cx).tags().unwrap_or_default());
-                        }
+                        this.prepare_tags(cx);
                         if crate::preferences::Preferences::current(cx).tag_source == 1 {
                             this.load_heddly(cx);
                         }
                         if matches!(event, InputEvent::Change) {
                             this.selected_tag = 0;
+                            this.tag_scroll.scroll_to_item(0);
                             this.schedule_stash(window, cx);
                         }
                     }
                     InputEvent::Blur => {
                         this.lookup = Task::ready(());
+                        this.selected_tag = 0;
+                        this.tag_scroll.scroll_to_item(0);
                         this.recent_tags = None;
                         this.system_tags = None;
                     }
@@ -159,6 +163,10 @@ impl CaptureWindow {
                     cx.notify();
                 }
             }),
+            #[cfg(target_os = "macos")]
+            cx.observe_window_activation(window, |this, w, c| {
+                crate::menus::panel::activation(w, this.flagged, c);
+            }),
             cx.observe_window_appearance(window, |_, window, cx| {
                 crate::theme::sync_system_appearance(window, cx);
             }),
@@ -167,6 +175,8 @@ impl CaptureWindow {
                 async {}
             }),
         ];
+        #[cfg(target_os = "macos")]
+        crate::menus::panel::activation(window, flagged, cx);
         input.update(cx, |input, cx| input.focus(window, cx));
 
         // Closing from the compositor (rather than Esc or the title bar)
@@ -185,6 +195,7 @@ impl CaptureWindow {
             system_tags: None,
             recent_tags: None,
             selected_tag: 0,
+            tag_scroll: ScrollHandle::new(),
             flagged,
             stash_task: Task::ready(()),
             focus_handle: cx.focus_handle(),
@@ -261,6 +272,12 @@ impl CaptureWindow {
         }
     }
 
+    fn prepare_tags(&mut self, cx: &gpui_kit::App) {
+        if self.recent_tags.is_none() {
+            self.recent_tags = Some(self.library.read(cx).tags().unwrap_or_default());
+        }
+    }
+
     fn load_heddly(&mut self, cx: &mut Context<Self>) {
         if self.system_tags.as_ref().is_some_and(|s| s.legacy) {
             return;
@@ -308,12 +325,13 @@ impl CaptureWindow {
         let next = (current + if forward { 1 } else { count - 1 }) % count;
         if self.selected_tag != next {
             self.selected_tag = next;
+            self.tag_scroll.scroll_to_item(next);
             cx.notify();
         }
     }
 
     fn text(&self, cx: &gpui_kit::App) -> String {
-        self.input.read(cx).value().to_string()
+        self.input.read(cx).text().to_string()
     }
 
     fn choose_target(&self, prepend: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -483,11 +501,38 @@ impl CaptureWindow {
                 },
             )
     }
-    fn header(&self, window: &Window, cx: &gpui_kit::App) -> impl IntoElement {
+
+    fn shortcut_button(compact: bool, window: &Window, cx: &gpui_kit::App) -> Button {
+        let name = tr("Keyboard shortcuts");
+        let action = &commands::KeyboardShortcuts;
+        let button = Button::new("capture-shortcuts")
+            .ghost()
+            .small()
+            .px_1()
+            .accessibility_label(crate::guide::label(name, action, CAPTURE_CONTEXT, window))
+            .tooltip_with_action(name, action, Some(CAPTURE_CONTEXT))
+            .on_click(|_, w, c| w.dispatch_action(commands::KeyboardShortcuts.boxed_clone(), c));
+        match crate::guide::binding(action, CAPTURE_CONTEXT, window) {
+            Some(key) if compact => button.child(crate::guide::cap(key, cx)),
+            Some(key) => button.child(crate::guide::hint(name, key, cx)),
+            None => button.label(name),
+        }
+    }
+
+    fn header(&self, text: &str, window: &Window, cx: &gpui_kit::App) -> impl IntoElement {
         let theme = cx.theme();
+        let width = window.viewport_size().width;
+        let narrow = width < window.rem_size() * 29.;
+        let suggestion = self.suggestion_button(text, narrow, cx);
+        let show_ai = !text.is_empty() && !self.tags.focus_handle(cx).is_focused(window);
+        let full_width = if suggestion.is_some() && show_ai {
+            42.
+        } else {
+            32.
+        };
+        let compact = width < window.rem_size() * full_width;
         h_flex()
-            .min_h_10()
-            .flex_wrap()
+            .h_10()
             .flex_none()
             .px_3()
             .gap_2()
@@ -496,52 +541,59 @@ impl CaptureWindow {
             .border_color(theme.border)
             .child(Icon::new(IconName::Zap).small().text_color(theme.primary))
             .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("Quick Capture")),
-            )
-            .child(
-                div()
+                h_flex()
                     .id("capture-drag-area")
                     .flex_1()
+                    .min_w_0()
                     .h_full()
                     .window_control_area(gpui_kit::WindowControlArea::Drag)
                     .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
                         window.start_window_move();
-                    }),
+                    })
+                    .child(
+                        div()
+                            .truncate()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(tr("Quick Capture")),
+                    ),
             )
-            .children(self.suggestion_button(cx))
-            .when(
-                !self.tags.focus_handle(cx).is_focused(window)
-                    && !self.input.read(cx).value().trim().is_empty(),
-                |header| {
-                    header.child(
-                        Button::new("capture-assist")
-                            .ghost()
-                            .small()
-                            .label(crate::guide::label(
+            .children(suggestion)
+            .when(show_ai, |header| {
+                header.child(
+                    Button::new("capture-assist")
+                        .accessibility_label(crate::guide::label(
+                            tr("Edit with AI…"),
+                            &commands::AssistText,
+                            CAPTURE_CONTEXT,
+                            window,
+                        ))
+                        .ghost()
+                        .small()
+                        .label(if narrow {
+                            tr("AI").to_owned()
+                        } else {
+                            crate::guide::label(
                                 tr("AI"),
                                 &commands::AssistText,
                                 CAPTURE_CONTEXT,
                                 window,
-                            ))
-                            .tooltip(tr("Edit with AI…"))
-                            .on_click(|_, w, c| {
-                                w.dispatch_action(commands::AssistText.boxed_clone(), c);
-                            }),
-                    )
-                },
-            )
-            .children(crate::guide::action(
-                tr("Keyboard shortcuts"),
-                &commands::KeyboardShortcuts,
-                CAPTURE_CONTEXT,
-                window,
-                cx,
-            ))
+                            )
+                        })
+                        .tooltip_with_action(
+                            tr("Edit with AI…"),
+                            &commands::AssistText,
+                            Some(CAPTURE_CONTEXT),
+                        )
+                        .on_click(|_, w, c| {
+                            w.dispatch_action(commands::AssistText.boxed_clone(), c);
+                        }),
+                )
+            })
+            .child(Self::shortcut_button(compact, window, cx))
             .children(
                 crate::guide::binding(&commands::DismissCapture, CAPTURE_CONTEXT, window)
+                    .filter(|_| !narrow)
                     .map(|k| crate::guide::cap(k, cx)),
             )
             .child(
@@ -555,14 +607,18 @@ impl CaptureWindow {
                     .ghost()
                     .small()
                     .icon(gpui_kit::component::IconName::Close)
-                    .tooltip(tr("Close and keep the text for later"))
+                    .tooltip_with_action(
+                        tr("Close and keep the text for later"),
+                        &commands::DismissCapture,
+                        Some(CAPTURE_CONTEXT),
+                    )
                     .on_click(|_, w, c| {
                         w.dispatch_action(commands::DismissCapture.boxed_clone(), c);
                     }),
             )
     }
 
-    fn target_buttons(empty: bool, window: &Window) -> impl IntoElement {
+    fn target_buttons(empty: bool, window: &Window, cx: &gpui_kit::App) -> impl IntoElement {
         h_flex()
             .gap_1()
             .child(
@@ -626,6 +682,32 @@ impl CaptureWindow {
                         w.dispatch_action(commands::PrependCapture.boxed_clone(), c);
                     }),
             )
+            .when(
+                crate::preferences::Preferences::current(cx).tag_source == 1,
+                |row| {
+                    row.child(
+                        Button::new("capture-heddly")
+                            .accessibility_label(crate::guide::label(
+                                tr("Save to Inbox and edit Heddly"),
+                                &commands::CaptureWithTags,
+                                CAPTURE_CONTEXT,
+                                window,
+                            ))
+                            .ghost()
+                            .small()
+                            .icon(IconName::Tags)
+                            .disabled(empty)
+                            .tooltip_with_action(
+                                tr("Save to Inbox and edit Heddly"),
+                                &commands::CaptureWithTags,
+                                Some(CAPTURE_CONTEXT),
+                            )
+                            .on_click(|_, w, c| {
+                                w.dispatch_action(commands::CaptureWithTags.boxed_clone(), c);
+                            }),
+                    )
+                },
+            )
     }
 
     fn save_button(empty: bool, window: &Window) -> Button {
@@ -655,6 +737,7 @@ impl CaptureWindow {
 
     fn footer(&self, empty: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let flagged = self.flagged;
+        let flag_label = if flagged { tr("Unflag") } else { tr("Flag") };
         h_flex()
             .flex_none()
             .flex_wrap()
@@ -666,16 +749,18 @@ impl CaptureWindow {
             .border_color(cx.theme().border)
             .child(
                 Button::new("capture-flag")
+                    .accessibility_label(crate::guide::label(
+                        flag_label,
+                        &commands::ToggleFlag,
+                        CAPTURE_CONTEXT,
+                        window,
+                    ))
                     .ghost()
                     .small()
                     .icon(IconName::Flag)
                     .selected(flagged)
                     .toggled(flagged)
-                    .tooltip_with_action(
-                        if flagged { tr("Unflag") } else { tr("Flag") },
-                        &commands::ToggleFlag,
-                        Some(CAPTURE_CONTEXT),
-                    )
+                    .tooltip_with_action(flag_label, &commands::ToggleFlag, Some(CAPTURE_CONTEXT))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.toggle_flag(window, cx);
                     })),
@@ -705,38 +790,22 @@ impl CaptureWindow {
                             .aria_label(Self::tag_hint(window)),
                     ),
             )
-            .child(Self::target_buttons(empty, window))
-            .when(
-                crate::preferences::Preferences::current(cx).tag_source == 1,
-                |row| {
-                    row.child(
-                        Button::new("capture-heddly")
-                            .accessibility_label(crate::guide::label(
-                                tr("Save to Inbox and edit Heddly"),
-                                &commands::CaptureWithTags,
-                                CAPTURE_CONTEXT,
-                                window,
-                            ))
-                            .ghost()
-                            .small()
-                            .icon(IconName::Tags)
-                            .disabled(empty)
-                            .tooltip_with_action(
-                                tr("Save to Inbox and edit Heddly"),
-                                &commands::CaptureWithTags,
-                                Some(CAPTURE_CONTEXT),
-                            )
-                            .on_click(|_, w, c| {
-                                w.dispatch_action(commands::CaptureWithTags.boxed_clone(), c);
-                            }),
+            .child(
+                h_flex()
+                    .gap_2()
+                    .when(
+                        window.viewport_size().width < window.rem_size() * 29.,
+                        |bar| bar.w_full().justify_between(),
                     )
-                },
+                    .child(Self::target_buttons(empty, window, cx))
+                    .child(Self::save_button(empty, window)),
             )
-            .child(Self::save_button(empty, window))
     }
 
     fn toggle_flag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.flagged = !self.flagged;
+        #[cfg(target_os = "macos")]
+        crate::menus::panel::activation(window, self.flagged, cx);
         self.schedule_stash(window, cx);
         cx.notify();
     }
@@ -775,7 +844,11 @@ impl Focusable for CaptureWindow {
 
 impl Render for CaptureWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let empty = self.text(cx).trim().is_empty();
+        // Borrow short captures directly and flatten a multi-chunk buffer only once.
+        let text: Cow<'_, str> = self.input.read(cx).text().into();
+        let text = text.trim();
+        let empty = text.is_empty();
+        let header = self.header(text, window, cx);
         let (suggestions, selected) = self.tag_suggestions(cx);
         let matches = suggestions.len();
         let tags =
@@ -823,16 +896,20 @@ impl Render for CaptureWindow {
                 if this.tags.focus_handle(cx).is_focused(window) {
                     this.focus_input(window, cx);
                 } else {
+                    // Arrow keys can arrive before the field emits its first focus event.
+                    this.prepare_tags(cx);
                     this.tags.update(cx, |input, cx| input.focus(window, cx));
+                    cx.notify();
                 }
             }))
             .on_action(cx.listener(|this, _: &commands::ToggleFlag, window, cx| {
                 this.toggle_flag(window, cx);
             }))
-            .child(self.header(window, cx))
+            .child(header)
             .child(
                 div().flex_1().min_h_0().child(
                     Textarea::new(&self.input)
+                        .aria_label(tr("Quick Capture"))
                         .font_family(cx.theme().mono_font_family.clone())
                         .appearance(false)
                         .h_full()
@@ -844,23 +921,30 @@ impl Render for CaptureWindow {
             .when(!tags.is_empty(), |pane| {
                 pane.child(
                     h_flex()
+                        .id("capture-tag-suggestions")
                         .flex_none()
                         .px_3()
                         .gap_1()
-                        .overflow_hidden()
+                        .overflow_x_scroll()
+                        .track_scroll(&self.tag_scroll)
                         .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
                             window.prevent_default();
                         })
-                        .children(tags),
+                        .children(tags.into_iter().map(gpui_kit::Styled::flex_none)),
                 )
             })
-            .map(|pane| {
-                if self.tags.focus_handle(cx).is_focused(window) {
-                    pane.child(self.tag_hints(matches, window, cx))
-                } else {
-                    pane.when(!empty, |pane| pane.child(Self::save_hints(window, cx)))
-                }
-            })
+            // Wrapped hints can displace the entire editor in a short tile.
+            // The same bindings remain available via F1 and button tooltips.
+            .when(
+                window.viewport_size().height >= window.rem_size() * 18.,
+                |pane| {
+                    if self.tags.focus_handle(cx).is_focused(window) {
+                        pane.child(self.tag_hints(matches, window, cx))
+                    } else {
+                        pane.when(!empty, |pane| pane.child(Self::save_hints(window, cx)))
+                    }
+                },
+            )
             .child(self.footer(empty, window, cx))
     }
 }
@@ -903,6 +987,60 @@ mod tests {
             })
             .expect("apply suggestion");
         }
+    }
+
+    #[gpui_kit::test]
+    fn narrow_capture_reveals_the_selected_tag_and_restores_typing(cx: &mut TestAppContext) {
+        use gpui_kit::px;
+        use gpui_kit::size;
+
+        let _library = test_support::init(cx, &[]);
+        let names =
+            "work/appointments, work/bookkeeping, work/catalogue, work/delivery, work/expenses";
+        cx.update(|cx| {
+            crate::library::Library::global(cx).update(cx, |library, cx| {
+                library
+                    .create_tagged("Tags", false, names, cx)
+                    .expect("tags");
+            });
+        });
+        let (window, view) = open_capture(cx);
+        cx.simulate_window_resize(window.into(), size(px(360.), px(320.)));
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, w, c| {
+            w.input("Start", c);
+            w.press("secondary-shift-t", c);
+        })
+        .expect("focus tags");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, w, c| w.press("up", c))
+            .expect("wrap to last");
+        cx.run_until_parked();
+        cx.update(|c| {
+            let capture = view.read(c);
+            assert_eq!(capture.selected_tag, 4);
+            let scroll = &capture.tag_scroll;
+            let item = scroll.bounds_for_item(4).expect("last tag");
+            assert!(scroll.offset().x < px(0.));
+            assert!(item.right() + scroll.offset().x <= scroll.bounds().right());
+        });
+        cx.update_window(window.into(), |_, w, c| w.press("enter", c))
+            .expect("complete");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, w, c| {
+            assert_eq!(
+                view.read(c).tags.read(c).value().as_ref(),
+                "work/expenses, "
+            );
+            w.press("secondary-shift-t", c);
+        })
+        .expect("return to text");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, w, c| {
+            w.input("!", c);
+            assert_eq!(view.read(c).text(c), "Start!");
+        })
+        .expect("type after completion");
     }
 
     #[gpui_kit::test]

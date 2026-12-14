@@ -12,6 +12,9 @@ use gpui_kit::component::menu::AppMenuBar;
 use crate::commands;
 use crate::i18n::tr;
 
+#[cfg(any(target_os = "macos", test))]
+pub(crate) mod panel;
+
 /// What the menus need to know to label and enable draft commands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MenuState {
@@ -24,7 +27,7 @@ pub struct MenuState {
 pub fn install(state: MenuState, menu_bar: &Entity<AppMenuBar>, cx: &mut App) {
     // Bindings must exist before `set_menus` so each item shows its shortcut.
     #[cfg(target_os = "macos")]
-    cx.set_menus(native_menus(state));
+    panel::install_library(state, cx);
     #[cfg(not(target_os = "macos"))]
     cx.set_menus(build(state));
     GlobalState::global_mut(cx).set_app_menus(build(state).into_iter().map(Menu::owned).collect());
@@ -33,7 +36,8 @@ pub fn install(state: MenuState, menu_bar: &Entity<AppMenuBar>, cx: &mut App) {
 
 /// Native menus must also work when Dashtext starts with only a capture panel.
 #[cfg(any(target_os = "macos", test))]
-pub(crate) fn install_mac(cx: &App) {
+pub(crate) fn install_mac(cx: &mut App) {
+    panel::init(cx);
     cx.set_menus(native_menus(MenuState {
         draft: None,
         trash_is_empty: true,

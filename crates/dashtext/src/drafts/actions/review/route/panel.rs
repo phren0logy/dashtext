@@ -184,7 +184,15 @@ pub(super) fn compare(
         layout: after.layout().clone(),
         positions: spans.iter().map(|(_, range, _)| range.start).collect(),
     });
-    let column = |label: &'static str, text: StyledText| {
+    let result_label = if spans.is_empty() {
+        tr("Result").to_owned()
+    } else {
+        let count = spans.iter().filter(|(_, _, included)| *included).count();
+        tr("Result · %1 of %2 included")
+            .replace("%1", &count.to_string())
+            .replace("%2", &spans.len().to_string())
+    };
+    let column = |label: String, text: StyledText| {
         let panel = v_flex().gap_2().min_w_0();
         let panel = if wide {
             panel.flex_1()
@@ -210,8 +218,8 @@ pub(super) fn compare(
     };
     (
         body.gap_3()
-            .child(column(tr("Original"), before))
-            .child(column(tr("Result"), after)),
+            .child(column(tr("Original").to_owned(), before))
+            .child(column(result_label, after)),
         nav.controls(edits),
     )
 }

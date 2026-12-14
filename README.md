@@ -298,7 +298,7 @@ Choose **Library → Process Inbox** or press `Ctrl+Alt+I`. Use `J` and `K` or t
 
 ### Tagging without a mouse
 
-In Quick Capture, press `Ctrl+Shift+T` to switch between text and Tags. Type a prefix and press `Tab` to complete a match, or use ↑ or ↓ and `Enter`. Keep typing to combine existing tags. Save from either field with `Ctrl+Enter`. Use `Ctrl+Alt+D` to append the capture and its tags to Today’s Note.
+In Quick Capture, press `F1` or click the shortcut hint to see available commands. Close the guide to resume typing in the same field. Press `Ctrl+Shift+T` to switch between text and Tags. Type a prefix and press `Tab` to complete a match, or use ↑ or ↓ and `Enter`. The suggestions scroll to keep the selected tag visible. Keep typing to combine existing tags. Save from either field with `Ctrl+Enter`. Use `Ctrl+Alt+D` to append the capture and its tags to Today’s Note.
 
 **Optional Heddly integration** requires `heddly` on your desktop’s PATH and an initialized library (`heddly init`). Choose **Settings → Capture tags → Heddly suggestions** to include system names after recent Dashtext tags. Quick Capture saves these as local Dashtext tags.
 
@@ -349,6 +349,8 @@ The [AI editing guide](resources/actions.md#edit-with-ai) lists which shortcuts 
 | Import folder / export visible drafts | `Ctrl+Shift+I` / `Ctrl+Shift+E` |
 | Settings | `Ctrl+,` |
 | Search drafts | `Ctrl+F` |
+| Edit the selected search result | `Enter` |
+| Clear search, then return to the editor | `Esc`, then `Esc` |
 | Back to the list from the editor | `Esc` |
 | Run action | `Ctrl+Shift+P` |
 | Flag / unflag | `Ctrl+Shift+L` |

@@ -6,6 +6,7 @@ use std::cell::Cell;
 use std::ops::Range;
 
 use edits::Edits;
+use gpui_kit::Action as _;
 use gpui_kit::Div;
 use gpui_kit::FontWeight;
 use gpui_kit::Pixels;
@@ -14,6 +15,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::h_flex;
 
 use super::*;
@@ -102,6 +104,19 @@ pub(in crate::drafts::actions) fn check_source(
 }
 
 impl ResultText {
+    fn destination(&self, route: Route) -> &'static str {
+        match route {
+            Route::Replace if self.range != (0..self.source.text().len()) => {
+                tr("Replace Selection")
+            }
+            Route::Replace if matches!(*self.source, Source::Capture(_)) => tr("Replace Capture"),
+            Route::Replace => tr("Replace Draft"),
+            Route::Copy => tr("Copy"),
+            Route::Append => tr("Append to This Draft"),
+            Route::New => tr("New Inbox Draft"),
+        }
+    }
+
     fn original(&self) -> &str {
         &self.source.text()[self.range.clone()]
     }
@@ -218,18 +233,11 @@ fn destinations(
     scroll: ScrollHandle,
 ) -> Div {
     let capture = matches!(*output.source, Source::Capture(_));
-    let replace = if output.range != (0..output.source.text().len()) {
-        tr("Replace Selection")
-    } else if capture {
-        tr("Replace Capture")
-    } else {
-        tr("Replace Draft")
-    };
     let choices = [
-        ("1", Route::Replace, replace),
-        ("2", Route::Copy, tr("Copy")),
-        ("3", Route::Append, tr("Append to This Draft")),
-        ("4", Route::New, tr("New Inbox Draft")),
+        ("1", Route::Replace),
+        ("2", Route::Copy),
+        ("3", Route::Append),
+        ("4", Route::New),
     ];
     let count = if capture { 2 } else { choices.len() };
     let key_choice = Rc::clone(selected);
@@ -237,23 +245,31 @@ fn destinations(
         .mt_2()
         .flex_wrap()
         .gap_1()
+        .key_context("ReviewResult")
         .track_focus(keys)
         .on_key_down(move |event, window, cx| {
             if event.keystroke.modifiers != gpui_kit::Modifiers::default() {
                 return;
             }
-            if scroll_preview(&event.keystroke.key, &scroll, window) {
+            if event.keystroke.key == "enter" {
+                window.prevent_default();
                 cx.stop_propagation();
-            } else if let Some((_, route, _)) = choices[..count]
+                if !event.is_held {
+                    window.dispatch_action(Confirm { secondary: false }.boxed_clone(), cx);
+                }
+            } else if scroll_preview(&event.keystroke.key, &scroll, window) {
+                cx.stop_propagation();
+            } else if let Some((_, route)) = choices[..count]
                 .iter()
-                .find(|(key, _, _)| *key == event.keystroke.key)
+                .find(|(key, _)| *key == event.keystroke.key)
             {
                 key_choice.set(*route);
                 cx.stop_propagation();
                 window.refresh();
             }
         })
-        .children(choices.into_iter().take(count).map(|(key, route, label)| {
+        .children(choices.into_iter().take(count).map(|(key, route)| {
+            let label = output.destination(route);
             let selected = Rc::clone(selected);
             Button::new(key)
                 .small()
@@ -362,17 +378,20 @@ impl History {
             let selected = Rc::clone(&selected);
             dialog
                 .title(output.title.clone())
-                .footer(buttons(tr("Apply")))
+                .footer(buttons(output.destination(selected.get())))
                 .on_ok(move |_, window, cx| {
-                    let status = current.output().apply_and_log(selected.get(), window, cx);
-                    if let Err(err) = status {
-                        window.push_notification(
-                            Notification::error(format!(
-                                "{} {err}",
-                                tr("Couldn’t apply the result.")
-                            )),
-                            cx,
-                        );
+                    let output = current.output();
+                    let route = selected.get();
+                    if let Err(err) = output.apply_and_log(route, window, cx) {
+                        let mut message = format!("{} {err}", tr("Couldn’t apply the result."));
+                        if route != Route::Copy
+                            && output.edits.is_some()
+                            && output.compose().is_ok()
+                        {
+                            message.push(' ');
+                            message.push_str(tr("Press 2 then Enter to copy the result instead."));
+                        }
+                        window.push_notification(Notification::error(message), cx);
                         return false;
                     }
                     true
@@ -516,6 +535,22 @@ mod tests {
             }
         };
         begin(cx);
+        // Holding the key that generated the suggestion cannot confirm it.
+        cx.update_window(window.into(), |_, w, c| {
+            use gpui_kit::InputEvent as _;
+            w.render_frame(c);
+            w.dispatch_event(
+                gpui_kit::KeyDownEvent {
+                    keystroke: gpui_kit::Keystroke::parse("enter").expect("key"),
+                    is_held: true,
+                    prefer_character_input: false,
+                }
+                .to_platform_input(),
+                c,
+            );
+            assert!(w.has_active_dialog(c));
+        })
+        .expect("review");
         press(cx, &["space", "enter"]);
         assert_eq!(
             cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()))

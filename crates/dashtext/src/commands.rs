@@ -124,6 +124,9 @@ pub fn bind_keys(cx: &mut App) {
     )]);
 
     cx.bind_keys([
+        // Dialog Confirm runs before raw key events. Let the result picker
+        // discard repeated Enter events before dispatching Confirm itself.
+        KeyBinding::new("enter", gpui_kit::NoAction, Some("ReviewResult")),
         KeyBinding::new("secondary-b", MarkdownBold, editor),
         KeyBinding::new("secondary-i", MarkdownItalic, editor),
         KeyBinding::new("secondary-e", MarkdownCode, editor),
