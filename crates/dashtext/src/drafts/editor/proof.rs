@@ -115,17 +115,22 @@ fn worker() -> std::io::Result<Sender<Job>> {
         .spawn(move || {
             let mut group = LintGroup::new_curated(FstDictionary::curated(), Dialect::American);
             while let Ok(job) = rx.recv_blocking() {
+                if job.reply.is_closed() {
+                    continue;
+                }
+                let doc = Document::new_markdown_default_curated(&job.text);
+                // Parsing a long draft can outlast the pause that triggered it.
+                // Avoid starting Harper's expensive lint pass on a stale snapshot.
                 if !job.reply.is_closed() {
-                    _ = job.reply.try_send(check(&mut group, &job.text));
+                    _ = job.reply.try_send(check(&mut group, &job.text, &doc));
                 }
             }
         })?;
     Ok(tx)
 }
 
-fn check(group: &mut LintGroup, text: &str) -> Vec<Finding> {
-    let doc = Document::new_markdown_default_curated(text);
-    let mut lints = group.lint(&doc);
+fn check(group: &mut LintGroup, text: &str, doc: &Document) -> Vec<Finding> {
+    let mut lints = group.lint(doc);
     remove_overlaps(&mut lints);
     lints.sort_by_key(|l| l.span.start);
     // Sorted, nonoverlapping spans let us convert Harper's scalar offsets to
@@ -335,13 +340,18 @@ impl DraftEditor {
             self.proof.worker = None;
             return;
         }
-        if self.writable().is_none() {
+        if self.writable().is_none() || self.input.read(cx).text().len() > LIMIT {
             return;
         }
+        // Long edits defer statistics until autosave. Coalesce the same edits
+        // across short pauses, while keeping the initial check on open prompt.
+        let delay = if self.summary_pending {
+            Duration::from_millis(2500)
+        } else {
+            Duration::from_millis(900)
+        };
         self.proof.task = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(900))
-                .await;
+            cx.background_executor().timer(delay).await;
             _ = cx.update(|w, c| {
                 this.update(c, |editor, c| editor.start_check(Check::Background, w, c))
             });
@@ -784,6 +794,60 @@ mod tests {
         .expect("cancel");
         cx.run_until_parked();
         assert_eq!(cx.update(|c| editor.read(c).action_text(c)), "teh!");
+    }
+
+    #[gpui_kit::test]
+    fn long_edits_coalesce_without_delaying_manual_checks(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = test_support::open(cx, |w, c| {
+            c.new(|c| DraftEditor::new(Library::global(c), w, c))
+        });
+        let (tx, rx) = async_channel::bounded(1);
+        let mut expected = "A paragraph of Markdown.\n\n".repeat(1500);
+        cx.update_window(window.into(), |_, w, c| {
+            editor.update(c, |ed, c| {
+                ed.restore(expected.clone(), w, c);
+                ed.input.update(c, |input, c| {
+                    input.focus(w, c);
+                    input.set_selected_range(expected.len()..expected.len(), c);
+                });
+                ed.proof.worker = Some(tx);
+            });
+            c.set_global(Preferences {
+                writing_checks: WritingChecks::Always,
+                ..Preferences::default()
+            });
+        })
+        .expect("seed draft");
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        let initial = rx.try_recv().expect("initial check");
+        for word in ["We ", "will ", "go."] {
+            cx.update_window(window.into(), |_, w, c| w.input(word, c))
+                .expect("type");
+            expected.push_str(word);
+            cx.run_until_parked();
+            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.run_until_parked();
+            assert!(rx.is_empty());
+        }
+        assert!(initial.reply.is_closed());
+        cx.executor().advance_clock(Duration::from_millis(1600));
+        cx.run_until_parked();
+        let settled = rx.try_recv().expect("one full check after idle");
+        assert_eq!(settled.text.as_ref(), expected);
+        cx.update_window(window.into(), |_, w, c| w.input("!", c))
+            .expect("edit");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, w, c| w.press("f7", c))
+            .expect("manual check");
+        cx.run_until_parked();
+        let manual = rx.try_recv().expect("F7 bypasses the idle timer");
+        assert_eq!(manual.text.as_ref(), format!("{expected}!"));
+        cx.executor().advance_clock(Duration::from_secs(3));
+        cx.run_until_parked();
+        assert!(settled.reply.is_closed() && !manual.reply.is_closed() && rx.is_empty());
     }
 
     #[gpui_kit::test]

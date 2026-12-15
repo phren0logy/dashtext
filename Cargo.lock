@@ -2481,7 +2481,7 @@ dependencies = [
 
 [[package]]
 name = "dashtext"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -2506,9 +2506,11 @@ dependencies = [
  "log",
  "markdown",
  "notify",
+ "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "reqwest 0.13.5",
  "rusqlite",
+ "rust-embed",
  "rustls",
  "serde",
  "serde_json",
@@ -2527,7 +2529,7 @@ dependencies = [
 
 [[package]]
 name = "dashtext-core"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "rusqlite",
  "serde",

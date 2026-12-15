@@ -19,6 +19,7 @@ use dashtext_core::SyncState;
 use gpui_kit::App;
 use sha2::Digest as _;
 use sha2::Sha256;
+use tailnet_sync::PeerStatus;
 use tailnet_sync::Policy;
 
 use crate::i18n::tr;
@@ -32,16 +33,12 @@ pub fn available() -> bool {
 
 #[derive(Clone)]
 pub struct Device {
-    pub id: String,
-    pub name: String,
-    pub excluded: bool,
-    pub last: Option<u64>,
+    pub peer: PeerStatus,
     pub progress: Progress,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Progress {
-    Offline,
     Waiting,
     Unreachable,
     Failed,
@@ -50,12 +47,21 @@ pub enum Progress {
 }
 
 impl Device {
+    fn online(&self) -> bool {
+        self.peer.device.as_ref().is_some_and(|d| d.online)
+    }
+
     pub fn message(&self) -> Option<&'static str> {
-        if self.excluded {
+        if self.peer.excluded {
             return Some(tr("Excluded"));
         }
+        let Some(device) = &self.peer.device else {
+            return Some(tr("Not currently visible"));
+        };
+        if !device.online {
+            return Some(tr("Offline"));
+        }
         match self.progress {
-            Progress::Offline => Some(tr("Offline")),
             Progress::Waiting => Some(tr("Waiting for devices…")),
             Progress::Unreachable => Some(tr("Couldn’t connect. Check Dashtext on this device.")),
             Progress::Failed => Some(tr("Sync interrupted. Retrying…")),
@@ -120,12 +126,12 @@ impl Runtime {
         view.enabled = p.enabled;
         view.last = p.last_sync.values().copied().max();
         for d in &mut view.devices {
-            let excluded = p.excluded.contains(&d.id);
-            if (excluded != d.excluded || !p.enabled) && d.progress != Progress::Offline {
+            let excluded = p.excluded.contains(&d.peer.id);
+            if excluded != d.peer.excluded || !p.enabled {
                 d.progress = Progress::Waiting;
             }
-            d.excluded = excluded;
-            d.last = p.last_sync.get(&d.id).copied();
+            d.peer.excluded = excluded;
+            d.peer.last_sync = p.last_sync.get(&d.peer.id).copied();
         }
         Ok(())
     }
@@ -150,7 +156,7 @@ impl Status {
             )),
             Phase::Listening
                 if self.devices.iter().all(|d| {
-                    d.excluded || matches!(d.progress, Progress::Offline | Progress::Unreachable)
+                    d.peer.excluded || !d.online() || d.progress == Progress::Unreachable
                 }) =>
             {
                 Some(tr(
@@ -190,12 +196,15 @@ pub fn set_enabled(enabled: bool) -> Result<()> {
         Ok(())
     })
 }
-pub fn set_excluded(id: &str, exclude: bool) -> Result<()> {
+pub fn set_excluded(peer: &PeerStatus, exclude: bool) -> Result<()> {
     runtime()?.change(|p| {
-        if exclude {
-            p.excluded.insert(id.to_owned());
+        if !exclude {
+            p.include(&peer.id);
+        } else if let Some(device) = &peer.device {
+            p.exclude(device);
         } else {
-            p.include(id);
+            // A remembered peer has no current address. Keep its existing name.
+            p.excluded.insert(peer.id.clone());
         }
         Ok(())
     })

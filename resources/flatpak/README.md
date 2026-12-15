@@ -63,7 +63,9 @@ The public check compares the GitHub asset list with every top-level file in the
 
 ## Flathub handoff
 
-Use the generated release JSON as the submission manifest. The checkout JSON uses a local source directory. Keep the vendored archive on the matching GitHub release. Verify its SHA-256 against the release checksums.
+Use the generated release JSON to test the published archive. The checkout JSON uses a local source directory. Keep the vendored archive on the matching GitHub release and verify its SHA-256 against the release checksums.
+
+Before submitting, check [Flathub’s requirements](https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy). Flathub prohibits AI assistance in manifests. Verify how the manifest was authored. If its provenance is uncertain or AI contributed to it, have a maintainer write the submission manifest independently without AI assistance and repeat the checks below with that file. Disclose any known or reasonably suspected AI-generated material in the app or packaging, identifying the affected parts and approximate extent.
 
 With flatpak-builder-lint available, check the published archive and screenshot URLs in a fresh build directory before submitting. These commands do not submit anything.
 

@@ -395,6 +395,7 @@
   "No available devices. Open Dashtext on another allowed device.": "Aucun appareil disponible. Ouvrez Dashtext sur un autre appareil autorisé.",
   "Last successful sync": "Dernière synchronisation réussie",
   "No successful sync yet": "Aucune synchronisation réussie pour le moment",
+  "Not currently visible": "Actuellement invisible",
   "Offline": "Hors ligne",
   "Excluded": "Exclu",
   "Couldn’t connect. Check Dashtext on this device.": "Connexion impossible. Vérifiez Dashtext sur cet appareil.",

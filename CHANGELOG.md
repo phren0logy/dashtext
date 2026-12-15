@@ -18,6 +18,13 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.13.2 — 2026-12-15
+
+- Prevent Undo and Close Window from affecting the background draft while Quick Capture takes focus on Mac.
+- Give editor toolbar buttons accessible names and keyboard shortcuts. Keep icons available in installed Mac and Windows development builds.
+- Use Tab and Shift+Tab inside a quoted Markdown list without moving the quote markers or losing the caret.
+- Keep remembered sync devices visible when Tailscale is unavailable.
+- Wait longer before automatic checks after edits to large drafts. F7 still requests an immediate full check.
 - Update tailnet-sync to 0.2.0 so incoming sync connections on macOS and Windows wait for data without spinning a CPU core.
 - Isolate paired sync tests from live devices with a test-only protocol and port. The Wayland test runner rejects the old pairing options.
 - Show connection problems and the last successful sync separately for each device.

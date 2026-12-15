@@ -123,8 +123,8 @@ impl Panel {
 
     fn device(&self, device: &sync::Device, enabled: bool, cx: &App) -> impl IntoElement + use<> {
         let panel = self.clone();
-        let id = device.id.clone();
-        let excluded = device.excluded;
+        let peer = device.peer.clone();
+        let excluded = peer.excluded;
         h_flex()
             .gap_2()
             .items_center()
@@ -132,8 +132,12 @@ impl Panel {
                 v_flex()
                     .min_w_0()
                     .flex_1()
-                    .child(div().truncate().child(device.name.clone()))
-                    .when(enabled, |row| {
+                    .child(
+                        div()
+                            .truncate()
+                            .child(peer.name.clone().unwrap_or_else(|| peer.id.clone())),
+                    )
+                    .when(enabled || excluded, |row| {
                         row.children(
                             device
                                 .message()
@@ -144,14 +148,14 @@ impl Panel {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(sync::last_sync(device.last)),
+                            .child(sync::last_sync(peer.last_sync)),
                     ),
             )
             .child(control(
-                format!("sync-device-{id}"),
+                format!("sync-device-{}", peer.id),
                 if excluded { tr("Allow") } else { tr("Exclude") },
                 move |w, c| {
-                    panel.refresh(sync::set_excluded(&id, !excluded), w, c);
+                    panel.refresh(sync::set_excluded(&peer, !excluded), w, c);
                 },
             ))
     }

@@ -17,9 +17,13 @@ Dashtext is an open-source desktop app for quick capture and keyboard-driven tex
 > [!IMPORTANT]
 > **[Back up your library](#back-up-and-recover-a-library) before upgrading.** Native Linux, Mac and Windows builds [sync drafts](#draft-sync) by default between eligible devices on your Tailscale account. To start offline, quit Dashtext and run `DASHTEXT_SYNC_OFF=1 dashtext inbox`. Keep your pre-upgrade backup for rollback. The old Tauri 0.3 database cannot be imported directly.
 
-## What’s new in 0.13.1
+## What’s new in 0.13.2 (candidate)
 
 [Download the latest release](https://github.com/phren0logy/dashtext/releases/latest) · [Installation](#installation) · [Changelog](CHANGELOG.md) · [Agent guide](resources/agents.md)
+
+Use **Tab** and **Shift+Tab** to indent and outdent list items within a Markdown quote. Draft sync remembers devices that you’ve synced with or excluded, even when Tailscale is unavailable. On Wayland, Quick Capture stays open when it needs to hold copied text for your next paste.
+
+### New in 0.13.1
 
 On Mac, draft sync now works when you open Dashtext from Finder or the Dock with the App Store version of Tailscale. On all desktops, Harper uses less memory for long drafts. Inline code preserves spaces and backticks. In AI review, press **Shift+Space** to reject or restore a change and advance.
 
@@ -148,7 +152,7 @@ Use the Format menu while the editor has focus. Click the brackets in a Markdown
 Choose **Settings → Spelling and grammar (English)** to control [Harper](https://github.com/Automattic/harper), an offline American English checker.
 
 - **On demand** (default) starts a check with **Format → Check Writing…** or `F7`. Select text first to see only suggestions within that selection. Harper reads the draft locally for Markdown context.
-- **Always** checks the open draft in the background after a 900 ms pause. Click the suggestion count in the status bar or press `F7` to review. If a check is running, F7 uses its result. Nothing changes automatically.
+- **Always** checks the open draft in the background after a 900 ms pause. After edits to drafts larger than 32 KiB, it waits 2.5 seconds so brief pauses don’t trigger repeated scans. Press `F7` to skip the wait or review a running check when it finishes. You can also click the suggestion count in the status bar. Nothing changes automatically.
 
 Always keeps Harper loaded and checks the full draft. On long notes this can take several seconds after you stop typing. Choose On demand to reduce memory and CPU use. Both modes support drafts up to 1 MiB. Quick Capture never runs Harper.
 
@@ -419,7 +423,7 @@ To build locally on Omarchy or x86-64 Arch Linux, run these commands from this c
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-omarchy-0.13.1-1-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.13.2-1-x86_64.pkg.tar.zst
 ```
 
 If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.
@@ -552,7 +556,9 @@ To keep a first launch offline, run `DASHTEXT_SYNC_OFF=1 dashtext inbox` before 
 
 In **Settings → Draft sync…**, turn sync off, exclude a device, refresh the last sync time or review a conflict. Exclusion stops direct exchange. Other devices can still relay copies. If an excluded device re-registers with a new Tailscale ID, exclude it again. A tailnet change pauses sync. Dashtext and Heddly have separate sync switches and exclusions.
 
-The panel lists each device’s connection status separately from its last successful sync. If sync pauses, check the message for a Tailscale, settings or listening port problem.
+The panel lists each device’s connection status separately from its last successful sync. **Not currently visible** means Dashtext remembers a device but can’t confirm its presence. **Offline** means Tailscale sees the device and reports it offline. If sync pauses, check the message for a Tailscale, settings or listening port problem.
+
+Before upgrading from 0.13.1 or earlier, back up `sync.json` from your library directory if present. Keep it with your pre-upgrade database backup. Older builds may reject remembered device names. If you need to restore your previous policy, quit Dashtext and check the backup’s tailnet and exclusions before restarting.
 
 The last sync time advances only when both devices confirm a complete exchange. If the connection drops, saved changes stay in place. Dashtext retries automatically.
 

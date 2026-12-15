@@ -20,6 +20,7 @@ use tailnet_sync::Listener;
 use tailnet_sync::Network;
 use tailnet_sync::Policy;
 use tailnet_sync::Session;
+use tailnet_sync::State;
 use tailnet_sync::discover;
 
 use super::Conflict;
@@ -223,7 +224,10 @@ fn transfer(
 fn record(rt: &Runtime, id: &str, progress: Progress) {
     rt.show(|s| {
         if s.enabled
-            && let Some(d) = s.devices.iter_mut().find(|d| d.id == id && !d.excluded)
+            && let Some(d) = s
+                .devices
+                .iter_mut()
+                .find(|d| d.peer.id == id && !d.peer.excluded)
         {
             d.progress = progress;
         }
@@ -254,53 +258,75 @@ fn policy(rt: &Runtime) -> Result<Policy, Phase> {
     Ok(p)
 }
 
-fn discover_peers(rt: &Runtime) -> Result<Network, Phase> {
-    let p = policy(rt)?;
-    rt.show(|s| s.enabled = true);
-    let net = discover().map_err(|_error| Phase::Discovery)?;
-    #[cfg(test)]
-    let net = super::tests::restrict_peers(net).map_err(|_error| Phase::Discovery)?;
-    if p.tailnet.is_none() {
-        rt.change(|p| Ok(p.pin(&net.tailnet)?))
-            .map_err(|_error| Phase::Policy)?;
-    }
+fn refresh_peers(rt: &Runtime, app: &App, net: Option<&Network>) -> Result<(), Phase> {
     // Discovery can take seconds. Re-read exclusions under the same lock as
     // user controls so a late scan cannot undo a just-displayed preference.
     let _guard = rt.writer.lock().map_err(|_error| Phase::Policy)?;
-    let p = policy(rt)?;
-    if p.tailnet.as_deref() != Some(&net.tailnet) {
-        return Err(Phase::Changed);
-    }
+    let snapshot = app.status(net).map_err(|_error| Phase::Policy)?;
     rt.show(|s| {
-        s.last = p.last_sync.values().copied().max();
+        s.enabled = snapshot.state != State::Off;
+        s.last = snapshot.peers.iter().filter_map(|p| p.last_sync).max();
         let previous: BTreeMap<_, _> = std::mem::take(&mut s.devices)
             .into_iter()
-            .filter(|d| !d.excluded && d.progress != Progress::Offline)
-            .map(|d| (d.id, d.progress))
+            .filter(|d| !d.peer.excluded && d.online())
+            .map(|d| (d.peer.id, d.progress))
             .collect();
-        s.devices = net
+        s.devices = snapshot
             .peers
-            .iter()
+            .into_iter()
             .map(|peer| {
-                let excluded = p.excluded.contains(&peer.id);
-                let progress = if !peer.online {
-                    Progress::Offline
-                } else if excluded {
-                    Progress::Waiting
-                } else {
+                let progress = if snapshot.state == State::Ready && !peer.excluded {
                     previous.get(&peer.id).copied().unwrap_or(Progress::Waiting)
+                } else {
+                    Progress::Waiting
                 };
-                Device {
-                    id: peer.id.clone(),
-                    name: peer.name.clone(),
-                    excluded,
-                    last: p.last_sync.get(&peer.id).copied(),
-                    progress,
-                }
+                Device { peer, progress }
             })
             .collect();
     });
-    Ok(net)
+    match snapshot.state {
+        State::Ready => Ok(()),
+        State::Off => Err(Phase::Starting),
+        State::TailnetChanged => Err(Phase::Changed),
+        State::TailscaleUnavailable => Err(Phase::Discovery),
+        State::NotPinned => Err(if net.is_none() {
+            Phase::Discovery
+        } else {
+            Phase::Starting
+        }),
+        _ => Err(Phase::Policy),
+    }
+}
+
+fn discover_peers(rt: &Runtime) -> Result<(Network, App, u16), Phase> {
+    let p = Policy::load(&rt.policy).map_err(|_error| Phase::Policy)?;
+    let net = if p.enabled { discover().ok() } else { None };
+    #[cfg(test)]
+    let net = net.and_then(|net| super::tests::restrict_peers(net).ok());
+    if p.tailnet.is_none()
+        && let Some(net) = &net
+    {
+        rt.change(|current| {
+            // A toggle or pin during discovery takes precedence over this scan.
+            if current.enabled && current.tailnet.is_none() {
+                current.pin(&net.tailnet)?;
+            }
+            Ok(())
+        })
+        .map_err(|_error| Phase::Policy)?;
+    }
+    // Never join a live desktop or a different test's exchange.
+    #[cfg(not(test))]
+    let (port, app) = (49374, "dashtext/2");
+    #[cfg(test)]
+    let (port, app) = if net.as_ref().is_some_and(|net| net.peers.len() == 2) {
+        (49376, "dashtext-three-test/2")
+    } else {
+        (49375, "dashtext-test/2")
+    };
+    let app = App::new(app, &rt.policy).map_err(|_error| Phase::StartupFailed)?;
+    refresh_peers(rt, &app, net.as_ref())?;
+    Ok((net.ok_or(Phase::Discovery)?, app, port))
 }
 
 // Keep the listener alive across discovery refreshes. Otherwise two apps
@@ -325,17 +351,7 @@ impl Scheduler {
         store: &Store,
         sender: &Sender<Request>,
     ) -> Result<(), Phase> {
-        let net = discover_peers(rt)?;
-        // Never join a live desktop or a different test's exchange.
-        #[cfg(not(test))]
-        let (port, app) = (49374, "dashtext/2");
-        #[cfg(test)]
-        let (port, app) = if net.peers.len() == 2 {
-            (49376, "dashtext-three-test/2")
-        } else {
-            (49375, "dashtext-test/2")
-        };
-        let app = App::new(app, &rt.policy).map_err(|_error| Phase::StartupFailed)?;
+        let (net, app, port) = discover_peers(rt)?;
         if self
             .socket
             .as_ref()
@@ -413,7 +429,7 @@ pub(super) fn run(path: &Path, sender: &Sender<Request>) {
             scheduler = Scheduler::default();
             rt.show(|s| {
                 s.phase = phase;
-                if phase != Phase::Starting {
+                if phase == Phase::Policy {
                     s.devices.clear();
                 }
             });
@@ -433,33 +449,128 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn failed_attempts_leave_receipts_intact_and_exclusions_win() {
-        use super::super::Status;
-
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn local_runtime(dir: &Path) -> (Runtime, App) {
         let rt = Runtime {
-            policy: dir.path().join("sync.json"),
-            status: std::sync::Mutex::new(Status {
+            policy: dir.join("sync.json"),
+            status: std::sync::Mutex::new(super::super::Status {
                 enabled: true,
                 phase: Phase::Listening,
-                devices: vec![Device {
-                    id: "other".into(),
-                    name: "other".into(),
-                    excluded: false,
-                    last: None,
-                    progress: Progress::Waiting,
-                }],
-                ..Status::default()
+                ..super::super::Status::default()
             }),
             writer: std::sync::Mutex::new(()),
         };
+        let app = App::new("status-test/1", &rt.policy).expect("app");
+        (rt, app)
+    }
+
+    fn home() -> Network {
+        Network::new(
+            tailnet_sync::Device::new("me", "local", [100, 64, 0, 1].into(), true),
+            vec![tailnet_sync::Device::new(
+                "other",
+                "laptop",
+                [100, 64, 0, 2].into(),
+                true,
+            )],
+            "home",
+        )
+    }
+
+    #[test]
+    fn unavailable_discovery_shows_receipts_and_exclusions_without_repinning() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (rt, app) = local_runtime(dir.path());
+        let mut net = home();
+        rt.change(|p| {
+            p.pin("home")?;
+            p.record_sync(&net.peers[0], 42);
+            p.exclude(&tailnet_sync::Device::new(
+                "skip",
+                "tablet",
+                [100, 64, 0, 3].into(),
+                true,
+            ));
+            Ok(())
+        })
+        .expect("update policy");
+        let before = std::fs::read(&rt.policy).expect("read policy");
+        assert!(matches!(
+            refresh_peers(&rt, &app, None),
+            Err(Phase::Discovery)
+        ));
+        rt.show(|s| {
+            assert_eq!(s.last, Some(42));
+            assert_eq!(s.devices.len(), 2);
+            assert_eq!(s.devices[0].peer.name.as_deref(), Some("laptop"));
+            assert_eq!(s.devices[0].message(), Some("Not currently visible"));
+            assert_eq!(s.devices[1].peer.name.as_deref(), Some("tablet"));
+            assert_eq!(s.devices[1].message(), Some("Excluded"));
+            assert!(s.message().is_some());
+        });
+        net.tailnet = "work".into();
+        net.peers[0].name = "foreign".into();
+        assert!(matches!(
+            refresh_peers(&rt, &app, Some(&net)),
+            Err(Phase::Changed)
+        ));
+        rt.show(|s| {
+            assert_eq!(s.devices[0].peer.name.as_deref(), Some("laptop"));
+            assert!(s.devices.iter().all(|d| d.peer.device.is_none()));
+        });
+        assert_eq!(std::fs::read(&rt.policy).expect("read policy"), before);
+        rt.change(|p| {
+            p.enabled = false;
+            p.include("skip");
+            Ok(())
+        })
+        .expect("update policy");
+        assert!(matches!(discover_peers(&rt), Err(Phase::Starting)));
+        rt.show(|s| {
+            assert!(!s.enabled);
+            assert_eq!(s.devices.len(), 1);
+            assert_eq!(s.devices[0].peer.last_sync, Some(42));
+        });
+    }
+
+    #[test]
+    fn reappearing_peer_starts_waiting_and_uses_current_name() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (rt, app) = local_runtime(dir.path());
+        let mut net = home();
+        rt.change(|p| {
+            p.pin("home")?;
+            p.record_sync(&net.peers[0], 42);
+            Ok(())
+        })
+        .expect("update policy");
+        assert!(refresh_peers(&rt, &app, Some(&net)).is_ok());
+        record(&rt, "other", Progress::Failed);
+        assert!(refresh_peers(&rt, &app, Some(&net)).is_ok());
+        rt.show(|s| assert!(s.devices[0].progress == Progress::Failed));
+        net.peers[0].online = false;
+        assert!(refresh_peers(&rt, &app, Some(&net)).is_ok());
+        rt.show(|s| assert_eq!(s.devices[0].message(), Some("Offline")));
+        net.peers[0].online = true;
+        net.peers[0].name = "renamed".into();
+        assert!(refresh_peers(&rt, &app, Some(&net)).is_ok());
+        rt.show(|s| {
+            assert_eq!(s.devices[0].peer.name.as_deref(), Some("renamed"));
+            assert!(s.devices[0].progress == Progress::Waiting);
+            assert_eq!(s.devices[0].peer.last_sync, Some(42));
+        });
+    }
+
+    #[test]
+    fn failed_attempts_leave_receipts_intact_and_exclusions_win() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (rt, app) = local_runtime(dir.path());
         rt.change(|p| {
             p.pin("home")?;
             p.last_sync.insert("other".into(), 42);
             Ok(())
         })
         .expect("update policy");
+        assert!(refresh_peers(&rt, &app, Some(&home())).is_ok());
         for (progress, expected) in [
             (Progress::Exchanged, None),
             (
@@ -475,7 +586,7 @@ mod tests {
             record(&rt, "other", progress);
             rt.show(|s| {
                 assert_eq!(s.devices[0].message(), expected);
-                assert_eq!(s.devices[0].last, Some(42));
+                assert_eq!(s.devices[0].peer.last_sync, Some(42));
                 assert_eq!(s.last, Some(42));
                 assert_eq!(s.message().is_some(), progress == Progress::Unreachable);
             });

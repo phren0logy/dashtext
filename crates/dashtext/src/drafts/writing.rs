@@ -121,12 +121,42 @@ impl DraftEditor {
                     input.replace(row, window, c);
                 }
                 input.set_selected_range(step.selection, c);
-            } else if forward && selection.is_empty() && continuation(text, line, false).is_some() {
-                // Native inline Tab inserts spaces at the caret, even after a
-                // fresh list marker. Use the editor's block edit for lists so
-                // undo restores the caret. Shift+Tab already outdents the row.
+            } else if selection.is_empty()
+                && let Some(item) = marker_line(text, line.clone())
+            {
+                let (quote, body) = split_quote(&item);
+                if (!forward && quote.is_empty())
+                    || list_prefix(body).is_none()
+                    || !in_list_context(text, line.start, &item)
+                {
+                    return;
+                }
                 c.stop_propagation();
-                window.dispatch_action(Box::new(Indent), c);
+                if quote.is_empty() {
+                    // Native block indent preserves the caret and undo history.
+                    window.dispatch_action(Box::new(Indent), c);
+                    return;
+                }
+                // Block indent would move the quote itself. Change only the
+                // whitespace after the last quote marker, in one undo step.
+                let start = line.start + quote.len();
+                let (remove, insert) = if forward {
+                    (0, "  ")
+                } else if body.starts_with("  ") {
+                    (2, "")
+                } else if body.starts_with([' ', '\t']) {
+                    (1, "")
+                } else {
+                    return;
+                };
+                let at = text.offset_to_offset_utf16(start);
+                let caret = if selection.start < start {
+                    selection.start
+                } else {
+                    selection.start.saturating_sub(remove).max(start) + insert.len()
+                };
+                input.replace_text_in_range(Some(at..at + remove), insert, window, c);
+                input.set_selected_range(caret..caret, c);
             }
         });
     }
@@ -154,9 +184,15 @@ impl DraftEditor {
                 return;
             }
             let start = text.line_start_offset(row);
-            let Some(next) = continuation(text, start..cursor, true) else {
+            let Some(line) = marker_line(text, start..cursor) else {
                 return;
             };
+            let Some(next) = next_item(&line) else {
+                return;
+            };
+            if !in_list_context(text, start, &line) {
+                return;
+            }
             c.stop_propagation();
             if !next.starts_with('\n') {
                 input.set_selected_range(start..cursor, c);
@@ -190,7 +226,7 @@ impl DraftEditor {
         if input
             .range_to_bounds(&(bracket..bracket + 3))
             .is_some_and(|bounds| bounds.contains(&event.position))
-            && list_context(&text.slice(..start).to_string(), &line)
+            && in_list_context(text, start, &line)
         {
             self.format(Format::Task, window, cx);
         }
@@ -352,18 +388,27 @@ fn task_offset(line: &str) -> Option<usize> {
     (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(line.len() - task.len())
 }
 
-fn continuation(text: &Rope, range: Range<usize>, quotes: bool) -> Option<String> {
-    let current = text.slice(range.clone());
+fn marker_line(text: &Rope, range: Range<usize>) -> Option<String> {
+    let current = text.slice(range);
     // A paragraph can be many kilobytes long. Check the first
     // non-indent byte before allocating even the current line.
     let marker = current.bytes().find(|b| !matches!(b, b' ' | b'\t'));
-    if !(matches!(marker, Some(b'-' | b'+' | b'*' | b'0'..=b'9')) || quotes && marker == Some(b'>'))
-    {
-        return None;
+    matches!(marker, Some(b'-' | b'+' | b'*' | b'0'..=b'9' | b'>')).then(|| current.to_string())
+}
+
+fn in_list_context(text: &Rope, start: usize, line: &str) -> bool {
+    let before = text.slice(..start);
+    // Ordinary lists need no copy or line-by-line scan of the preceding
+    // draft when it cannot contain a fence. Indented code needs its parent.
+    let body = split_quote(line).1;
+    if !code_indent(body) && !before.chunks().any(|s| s.contains('`') || s.contains('~')) {
+        return true;
     }
-    let line = current.to_string();
-    let next = next_item(&line)?;
-    list_context(&text.slice(..range.start).to_string(), &line).then_some(next)
+    list_context(&before.to_string(), line)
+}
+
+fn code_indent(line: &str) -> bool {
+    line.starts_with("    ") || line.trim_start_matches(' ').starts_with('\t')
 }
 
 // A newline continues the current line. Otherwise replace the empty
@@ -464,17 +509,14 @@ fn list_context(before: &str, line: &str) -> bool {
     }
     // Four columns at the top level are indented code. Continue deeper
     // indentation only inside a list.
-    if line.starts_with("    ") || line.trim_start_matches(' ').starts_with('\t') {
+    if code_indent(line) {
         return before
             .lines()
             .rev()
             .take_while(|s| !s.trim().is_empty())
             .any(|s| {
                 let (parent, s) = split_quote(s);
-                parent == prefix
-                    && !s.starts_with("    ")
-                    && !s.trim_start_matches(' ').starts_with('\t')
-                    && list_text(s.trim_start()).is_some()
+                parent == prefix && !code_indent(s) && list_text(s.trim_start()).is_some()
             });
     }
     true
@@ -856,10 +898,39 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn quoted_task_indent_keeps_the_quote_and_caret(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let original = "> > - [x] café 🍵\n> > - [ ] 茶";
+        let nested = "> > - [x] café 🍵\n> >   - [ ] 茶";
+        keys(cx, window, &[&format!("text:{original}"), "left", "tab"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [nested]);
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [original]);
+        let caret = original.len() - "茶".len();
+        assert_eq!(
+            cx.update(|c| editor.read(c).input.read(c).selected_range()),
+            caret..caret
+        );
+        keys(cx, window, &["tab", "shift-tab", "text:緑"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["> > - [x] café 🍵\n> > - [ ] 緑茶"]
+        );
+    }
+
+    #[gpui_kit::test]
     fn tab_keeps_native_inline_spacing_outside_lists(cx: &mut TestAppContext) {
         let _dir = test_support::init(cx, &[]);
         let (window, _) = open(cx);
-        for source in ["Notes", "```md\n- [ ] example", "    - example", "- - -"] {
+        for source in [
+            "Notes",
+            "```md\n- [ ] example",
+            "> ~~~md\n> - [ ] example",
+            "> plain quote",
+            "    - example",
+            "- - -",
+        ] {
             keys(
                 cx,
                 window,

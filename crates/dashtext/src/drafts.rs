@@ -818,7 +818,12 @@ impl DraftsWindow {
         }
     }
 
-    fn render_list_pane(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_list_pane(
+        &self,
+        compact: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let scope = self.scope();
         let count = self.list.read(cx).delegate().len();
 
@@ -879,15 +884,8 @@ impl DraftsWindow {
                         )
                     })
                     .child(
-                        Button::new("new-draft")
-                            .ghost()
-                            .small()
+                        toolbar_button("new-draft", tr("New draft"), &commands::NewDraft, window)
                             .icon(IconName::SquarePen)
-                            .tooltip_with_action(
-                                tr("New draft"),
-                                &commands::NewDraft,
-                                Some(DRAFTS_CONTEXT),
-                            )
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.start_new_draft(window, cx);
                             })),
@@ -921,7 +919,12 @@ impl DraftsWindow {
         }
     }
 
-    fn render_toolbar(&self, single: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_toolbar(
+        &self,
+        single: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let draft = self.current_draft(cx);
         let exists = draft.is_some();
         let flagged = draft.as_ref().is_some_and(Draft::is_flagged);
@@ -941,26 +944,24 @@ impl DraftsWindow {
             .border_color(cx.theme().border)
             .map(title_bar_area)
             .child(
-                Button::new("toggle-library")
-                    .ghost()
-                    .small()
-                    .icon(if single {
-                        ComponentIconName::PanelLeftOpen
+                toolbar_button(
+                    "toggle-library",
+                    if single {
+                        tr("Show library")
                     } else {
-                        ComponentIconName::PanelLeftClose
-                    })
-                    .tooltip_with_action(
-                        if single {
-                            tr("Show library")
-                        } else {
-                            tr("Hide library")
-                        },
-                        &commands::ToggleLibrary,
-                        Some(DRAFTS_CONTEXT),
-                    )
-                    .on_click(|_, w, c| {
-                        w.dispatch_action(commands::ToggleLibrary.boxed_clone(), c);
-                    }),
+                        tr("Hide library")
+                    },
+                    &commands::ToggleLibrary,
+                    window,
+                )
+                .icon(if single {
+                    ComponentIconName::PanelLeftOpen
+                } else {
+                    ComponentIconName::PanelLeftClose
+                })
+                .on_click(|_, w, c| {
+                    w.dispatch_action(commands::ToggleLibrary.boxed_clone(), c);
+                }),
             )
             .child(
                 div()
@@ -972,54 +973,46 @@ impl DraftsWindow {
                     .children(location),
             )
             .child(
-                Button::new("pin")
-                    .ghost()
-                    .small()
-                    .icon(IconName::Pin)
-                    .selected(pinned)
-                    .toggled(pinned)
-                    .disabled(!exists || in_trash)
-                    .tooltip_with_action(
-                        if pinned {
-                            tr("Unpin draft")
-                        } else {
-                            tr("Pin draft")
-                        },
-                        &commands::TogglePin,
-                        Some(DRAFTS_CONTEXT),
-                    )
-                    .on_click(|_, w, c| w.dispatch_action(commands::TogglePin.boxed_clone(), c)),
+                toolbar_button(
+                    "pin",
+                    if pinned {
+                        tr("Unpin draft")
+                    } else {
+                        tr("Pin draft")
+                    },
+                    &commands::TogglePin,
+                    window,
+                )
+                .icon(IconName::Pin)
+                .selected(pinned)
+                .toggled(pinned)
+                .disabled(!exists || in_trash)
+                .on_click(|_, w, c| w.dispatch_action(commands::TogglePin.boxed_clone(), c)),
             )
             .child(
-                Button::new("tags")
-                    .ghost()
-                    .small()
+                toolbar_button("tags", tr("Edit tags"), &commands::EditTags, window)
                     .icon(IconName::Tags)
-                    .tooltip_with_action(tr("Edit tags"), &commands::EditTags, Some(DRAFTS_CONTEXT))
-                    .disabled(!exists || in_trash)
                     .on_click(|_, w, c| w.dispatch_action(commands::EditTags.boxed_clone(), c)),
             )
             .child(
-                Button::new("preview")
-                    .ghost()
-                    .small()
-                    .icon(IconName::Eye)
-                    .selected(self.editor.read(cx).split_preview())
-                    .tooltip_with_action(
-                        tr("Markdown preview"),
-                        &commands::ToggleSplitPreview,
-                        Some(DRAFTS_CONTEXT),
-                    )
-                    .on_click(|_, w, c| {
-                        w.dispatch_action(commands::ToggleSplitPreview.boxed_clone(), c);
-                    }),
+                toolbar_button(
+                    "preview",
+                    tr("Markdown preview"),
+                    &commands::ToggleSplitPreview,
+                    window,
+                )
+                .icon(IconName::Eye)
+                .selected(self.editor.read(cx).split_preview())
+                .on_click(|_, w, c| {
+                    w.dispatch_action(commands::ToggleSplitPreview.boxed_clone(), c);
+                }),
             )
             .map(|this| {
                 if in_trash {
                     this.child(Self::trash_buttons(cx))
                 } else {
                     let archived = folder == Some(Folder::Archive);
-                    this.child(Self::draft_buttons(exists, flagged, archived, cx))
+                    this.child(Self::draft_buttons(exists, flagged, archived, window, cx))
                 }
             })
     }
@@ -1029,58 +1022,53 @@ impl DraftsWindow {
         exists: bool,
         flagged: bool,
         archived: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         h_flex()
             .gap_1()
             .child(
-                Button::new("toggle-flag")
-                    .ghost()
-                    .small()
-                    .icon(IconName::Flag)
-                    .selected(flagged)
-                    .toggled(flagged)
-                    .disabled(!exists)
-                    .tooltip_with_action(
-                        if flagged { tr("Unflag") } else { tr("Flag") },
-                        &commands::ToggleFlag,
-                        Some(DRAFTS_CONTEXT),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_flag(window, cx))),
+                toolbar_button(
+                    "toggle-flag",
+                    if flagged { tr("Unflag") } else { tr("Flag") },
+                    &commands::ToggleFlag,
+                    window,
+                )
+                .icon(IconName::Flag)
+                .selected(flagged)
+                .toggled(flagged)
+                .disabled(!exists)
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_flag(window, cx))),
             )
             .child(
-                Button::new("toggle-archive")
-                    .ghost()
-                    .small()
-                    .icon(if archived {
-                        IconName::ArchiveRestore
+                toolbar_button(
+                    "toggle-archive",
+                    if archived {
+                        tr("Move to Inbox")
                     } else {
-                        IconName::Archive
-                    })
-                    .disabled(!exists)
-                    .tooltip_with_action(
-                        if archived {
-                            tr("Move to Inbox")
-                        } else {
-                            tr("Archive")
-                        },
-                        &commands::ToggleArchive,
-                        Some(DRAFTS_CONTEXT),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_archive(window, cx))),
+                        tr("Archive")
+                    },
+                    &commands::ToggleArchive,
+                    window,
+                )
+                .icon(if archived {
+                    IconName::ArchiveRestore
+                } else {
+                    IconName::Archive
+                })
+                .disabled(!exists)
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_archive(window, cx))),
             )
             .child(
-                Button::new("move-to-trash")
-                    .ghost()
-                    .small()
-                    .icon(IconName::Trash)
-                    .disabled(!exists)
-                    .tooltip_with_action(
-                        tr("Move to Trash"),
-                        &commands::ToggleTrash,
-                        Some(DRAFTS_CONTEXT),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_trash(window, cx))),
+                toolbar_button(
+                    "move-to-trash",
+                    tr("Move to Trash"),
+                    &commands::ToggleTrash,
+                    window,
+                )
+                .icon(IconName::Trash)
+                .disabled(!exists)
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_trash(window, cx))),
             )
     }
 
@@ -1270,7 +1258,7 @@ impl DraftsWindow {
                         div()
                             .flex_1()
                             .min_h_0()
-                            .child(self.render_list_pane(true, cx)),
+                            .child(self.render_list_pane(true, window, cx)),
                     )
                     .children(
                         self.status_hint(window, cx).map(|hint| {
@@ -1282,7 +1270,9 @@ impl DraftsWindow {
         let editor = v_flex()
             .size_full()
             .min_w_0()
-            .when(!focus, |pane| pane.child(self.render_toolbar(single, cx)))
+            .when(!focus, |pane| {
+                pane.child(self.render_toolbar(single, window, cx))
+            })
             .when(
                 !focus
                     && self.welcome
@@ -1310,7 +1300,7 @@ impl DraftsWindow {
                         resizable_panel()
                             .size((rem * 22.).min(max_list))
                             .size_range(rem * 16. ..max_list)
-                            .child(self.render_list_pane(false, cx)),
+                            .child(self.render_list_pane(false, window, cx)),
                     )
                     .child(resizable_panel().child(editor)),
             ),
@@ -1324,6 +1314,8 @@ impl DraftsWindow {
                 .on_action(crate::guide::open),
             cx,
         );
+        #[cfg(target_os = "macos")]
+        let root = menus::panel::guard_library(root);
         let root = root
             .on_action(cx.listener(|this, _: &commands::RunAction, window, cx| {
                 actions::show(this, None, window, cx);
@@ -1477,6 +1469,19 @@ impl Render for DraftsWindow {
             })
             .child(self.render_panes(window, cx))
     }
+}
+
+fn toolbar_button(
+    id: &'static str,
+    label: &'static str,
+    action: &dyn Action,
+    window: &Window,
+) -> Button {
+    Button::new(id)
+        .ghost()
+        .small()
+        .accessibility_label(crate::guide::label(label, action, DRAFTS_CONTEXT, window))
+        .tooltip_with_action(label, action, Some(DRAFTS_CONTEXT))
 }
 
 /// Lets a header stand in for the title bar on macOS: dragging its empty

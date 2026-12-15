@@ -61,7 +61,7 @@ fn preview_and_autosave_preserve_a_backwards_selection(cx: &mut TestAppContext) 
         .expect("check")
     };
     let initial = check(cx);
-    let toggle = |cx: &mut TestAppContext, key| {
+    let press = |cx: &mut TestAppContext, key| {
         cx.update_window(window.into(), |_, w, c| w.press(key, c))
             .expect("preview");
         for _ in 0..3 {
@@ -74,7 +74,7 @@ fn preview_and_autosave_preserve_a_backwards_selection(cx: &mut TestAppContext) 
         }
         cx.run_until_parked();
     };
-    toggle(cx, "secondary-shift-m");
+    press(cx, "secondary-shift-m");
     let position = check(cx);
     assert!(cx.update(|c| editor.read(c).split_preview()));
     // A fresh edit while split makes the next autosave reparse the preview.
@@ -90,11 +90,31 @@ fn preview_and_autosave_preserve_a_backwards_selection(cx: &mut TestAppContext) 
     cx.run_until_parked();
     assert_eq!(check(cx), position);
     assert_eq!(test_support::contents(cx, Scope::Inbox), [text]);
-    toggle(cx, "secondary-shift-m");
+    press(cx, "secondary-shift-m");
     assert_eq!(check(cx), initial);
-    toggle(cx, "secondary-shift-f");
+    press(cx, "secondary-shift-f");
     assert!(cx.update(|c| editor.read(c).focus_mode()));
     check(cx);
-    toggle(cx, "secondary-shift-f");
+    press(cx, "secondary-shift-f");
     assert_eq!(check(cx), initial);
+
+    // Page Up should keep moving the source caret, even when the right
+    // pane can also scroll. Closing preview must keep the new position.
+    press(cx, "secondary-shift-m");
+    press(cx, "pageup");
+    let page = cx.update(|c| editor.read(c).input.read(c).cursor());
+    assert!(page < offset);
+    press(cx, "secondary-shift-m");
+    cx.update_window(window.into(), |_, w, c| {
+        let input = editor.read(c).input.read(c);
+        assert!(editor.focus_handle(c).is_focused(w));
+        assert_eq!(input.selected_range(), page..page);
+        let y = input
+            .range_to_bounds(&(page..page))
+            .expect("visible page")
+            .center()
+            .y;
+        assert!(y >= gpui_kit::Pixels::default() && y < w.viewport_size().height);
+    })
+    .expect("keep reading position");
 }

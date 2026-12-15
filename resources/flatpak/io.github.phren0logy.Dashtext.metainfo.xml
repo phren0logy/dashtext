@@ -28,6 +28,9 @@
   <content_rating type="oars-1.1"/>
   <supports><control>keyboard</control><control>pointing</control></supports>
   <releases>
+    <release version="0.13.2" date="2026-12-15">
+      <description><p>Quick Capture keeps copied text available for pasting on Wayland. Automatic writing checks wait longer between edits on large drafts.</p></description>
+    </release>
     <release version="0.13.1" date="2026-12-15">
       <description><p>Use less memory when proofreading long drafts, preserve spaces and backticks in inline code, and move through AI edits with Shift+Space.</p></description>
     </release>

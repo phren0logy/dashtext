@@ -18,6 +18,40 @@ impl PartialEq for PanelAction {
     }
 }
 
+// AppKit can change keyWindow before GPUI delivers the activation event
+// that swaps the menu. Ignore stale library commands during that interval.
+#[cfg(target_os = "macos")]
+pub(crate) fn guard_library(root: gpui_kit::Div) -> gpui_kit::Div {
+    use gpui_kit::InteractiveElement as _;
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSApplication;
+
+    fn guard<A>(_: &A, _: &mut Window, cx: &mut App) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let app = NSApplication::sharedApplication(mtm);
+        if let Some(key) = app.keyWindow()
+            && app.mainWindow().as_deref() != Some(&*key)
+        {
+            cx.stop_propagation();
+        }
+    }
+
+    root.capture_action(guard::<input::Undo>)
+        .capture_action(guard::<input::Redo>)
+        .capture_action(guard::<input::Cut>)
+        .capture_action(guard::<input::Copy>)
+        .capture_action(guard::<input::Paste>)
+        .capture_action(guard::<input::SelectAll>)
+        .capture_action(guard::<commands::CloseWindow>)
+        .capture_action(guard::<commands::ToggleFlag>)
+        .capture_action(guard::<commands::EditTags>)
+        .capture_action(guard::<commands::AssistText>)
+        .capture_action(guard::<commands::ToggleTrash>)
+        .capture_action(guard::<commands::ToggleArchive>)
+}
+
 #[derive(Default)]
 struct Menus {
     library: MenuState,
