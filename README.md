@@ -17,9 +17,13 @@ Dashtext is an open-source desktop app for quick capture and keyboard-driven tex
 > [!IMPORTANT]
 > **[Back up your library](#back-up-and-recover-a-library) before upgrading.** Native Linux, Mac and Windows builds [sync drafts](#draft-sync) by default between eligible devices on your Tailscale account. To start offline, quit Dashtext and run `DASHTEXT_SYNC_OFF=1 dashtext inbox`. Keep your pre-upgrade backup for rollback. The old Tauri 0.3 database cannot be imported directly.
 
-## What’s new in 0.13.0
+## What’s new in 0.13.1
 
 [Download the latest release](https://github.com/phren0logy/dashtext/releases/latest) · [Installation](#installation) · [Changelog](CHANGELOG.md) · [Agent guide](resources/agents.md)
+
+On Mac, draft sync now works when you open Dashtext from Finder or the Dock with the App Store version of Tailscale. On all desktops, Harper uses less memory for long drafts. Inline code preserves spaces and backticks. In AI review, press **Shift+Space** to reject or restore a change and advance.
+
+### New in 0.13.0
 
 Preview Markdown beside your text with **Ctrl+P** (**Cmd+P** on Mac). Lists, quotes and tables are easier to edit, and large drafts defer preview updates while you type. Press **F7** for offline English proofreading with Harper. Right-click an underline or use **F8** and **Shift+F8** to move between suggestions.
 
@@ -415,7 +419,7 @@ To build locally on Omarchy or x86-64 Arch Linux, run these commands from this c
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-omarchy-0.13.0-1-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.13.1-1-x86_64.pkg.tar.zst
 ```
 
 If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.
@@ -426,7 +430,7 @@ The package includes the desktop entry, icon, examples and optional Omarchy inte
 
 ### Other Linux distributions
 
-[Download Dashtext 0.13.0 for Linux x86_64](https://github.com/phren0logy/dashtext/releases/download/v0.13.0/io.github.phren0logy.Dashtext.flatpak). With Flatpak installed, run these commands in your download folder.
+[Download Dashtext 0.13.1 for Linux x86_64](https://github.com/phren0logy/dashtext/releases/download/v0.13.1/io.github.phren0logy.Dashtext.flatpak). With Flatpak installed, run these commands in your download folder.
 
 ```sh
 flatpak install --user ./io.github.phren0logy.Dashtext.flatpak

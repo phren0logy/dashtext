@@ -18,6 +18,8 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.13.1 — 2026-12-15
+
 - Fix draft sync when macOS launches Dashtext from Finder or the Dock and the App Store version of Tailscale is installed.
 - Reduce temporary memory use when mapping Harper suggestions to long drafts. Both proofreading modes still check the full text.
 - Press Shift+Space in AI review to reject or restore the current change and move to the next. Enter still confirms the destination.
