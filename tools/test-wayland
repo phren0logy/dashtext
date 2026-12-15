@@ -88,6 +88,41 @@ launch() {
     exit 1
 }
 
+# Exercise the opt-in tools/build-primary-seat build with a second Wayland
+# seat present at discovery or announced after the window has opened.
+if [[ ${2:-} == --seat-before || ${2:-} == --seat-after ]]; then
+    wait_keyboards() {
+        local attempt
+        for ((attempt=0; attempt<30; attempt++)); do
+            # Sway exposes the wl_seat keyboard capability as bit 1.
+            if swaymsg -t get_seats -r | python3 -c '
+import json, sys
+sys.exit(sum(bool(s["capabilities"] & 2) for s in json.load(sys.stdin)) != int(sys.argv[1]))
+' "$1"; then return; fi
+            sleep .05
+        done
+        echo "Expected $1 keyboard seat(s)" >&2
+        exit 1
+    }
+    # Start wtype while only seat0 exists so its input stays on that seat.
+    wtype -s 4300 seattest -s 300 -M ctrl -k s -m ctrl &
+    writer=$!
+    wait_keyboards 1
+    if [[ $2 == --seat-after ]]; then launch open; fi
+    swaymsg -q seat auxiliary fallback false
+    # A second keyboard makes both seats plausible input targets.
+    wtype -s 6000 &
+    auxiliary=$!
+    wait_keyboards 2
+    if [[ $2 == --seat-before ]]; then launch open; fi
+    wait "$writer"
+    sleep .7
+    expect "SELECT count(*) FROM drafts WHERE content='seattest'" 1
+    wait "$auxiliary"
+    echo "Primary seat retained keyboard input ($2)"
+    exit 0
+fi
+
 # Opt in with tools/test-wayland BINARY --local-ai PORT MODEL [WAIT_SECONDS].
 # Use a trusted offline server. Even a loopback endpoint could forward requests.
 if [[ ${2:-} == --local-ai ]]; then
@@ -714,6 +749,8 @@ PYTHON
         [[ $(timeout 3 wl-paste --no-newline) == 'Wed β' ]]
         expect 'SELECT count(*) FROM drafts' "$before"
         echo 'Cold Quick Capture clipboard survived exit.'
+        # shellcheck source=tools/test-copy-back
+        source "$(dirname "${BASH_SOURCE[0]}")/test-copy-back"
         echo 'Quick Capture reviewed only the clipboard selection and included writing preferences once.'
     fi
 fi

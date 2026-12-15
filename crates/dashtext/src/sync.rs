@@ -35,7 +35,46 @@ pub struct Device {
     pub id: String,
     pub name: String,
     pub excluded: bool,
-    pub last: String,
+    pub last: Option<u64>,
+    pub progress: Progress,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    Offline,
+    Waiting,
+    Unreachable,
+    Failed,
+    Partial,
+    Exchanged,
+}
+
+impl Device {
+    pub fn message(&self) -> Option<&'static str> {
+        if self.excluded {
+            return Some(tr("Excluded"));
+        }
+        match self.progress {
+            Progress::Offline => Some(tr("Offline")),
+            Progress::Waiting => Some(tr("Waiting for devices…")),
+            Progress::Unreachable => Some(tr("Couldn’t connect. Check Dashtext on this device.")),
+            Progress::Failed => Some(tr("Sync interrupted. Retrying…")),
+            Progress::Partial => Some(tr("Some drafts are still pending. Retrying…")),
+            Progress::Exchanged => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Phase {
+    #[default]
+    Starting,
+    Listening,
+    Policy,
+    Discovery,
+    Changed,
+    Bind,
+    StartupFailed,
 }
 #[derive(Clone)]
 pub struct Conflict {
@@ -46,7 +85,8 @@ pub struct Conflict {
 #[derive(Clone, Default)]
 pub struct Status {
     pub enabled: bool,
-    pub message: String,
+    pub phase: Phase,
+    pub last: Option<u64>,
     pub devices: Vec<Device>,
     pub conflicts: Vec<Conflict>,
 }
@@ -74,9 +114,18 @@ impl Runtime {
             .status
             .lock()
             .map_err(|_poisoned| anyhow::anyhow!("sync unavailable"))?;
+        if view.enabled != p.enabled {
+            view.phase = Phase::Starting;
+        }
         view.enabled = p.enabled;
+        view.last = p.last_sync.values().copied().max();
         for d in &mut view.devices {
-            d.excluded = p.excluded.contains(&d.id);
+            let excluded = p.excluded.contains(&d.id);
+            if (excluded != d.excluded || !p.enabled) && d.progress != Progress::Offline {
+                d.progress = Progress::Waiting;
+            }
+            d.excluded = excluded;
+            d.last = p.last_sync.get(&d.id).copied();
         }
         Ok(())
     }
@@ -87,26 +136,53 @@ impl Runtime {
     }
 }
 
+impl Status {
+    pub fn message(&self) -> Option<&'static str> {
+        match self.phase {
+            Phase::Policy => Some(tr("Sync paused. Check sync.json and its permissions.")),
+            Phase::StartupFailed => Some(tr("Sync couldn’t start. Restart Dashtext.")),
+            _ if !self.enabled => Some(tr("Sync is off.")),
+            Phase::Starting => Some(tr("Waiting for devices…")),
+            Phase::Discovery => Some(tr("Start Tailscale and check that you’re signed in.")),
+            Phase::Changed => Some(tr("Sync paused. Tailnet changed.")),
+            Phase::Bind => Some(tr(
+                "Can’t listen for sync. Check for another running copy of Dashtext.",
+            )),
+            Phase::Listening
+                if self.devices.iter().all(|d| {
+                    d.excluded || matches!(d.progress, Progress::Offline | Progress::Unreachable)
+                }) =>
+            {
+                Some(tr(
+                    "No available devices. Open Dashtext on another allowed device.",
+                ))
+            }
+            Phase::Listening => None,
+        }
+    }
+}
+
+pub fn last_sync(last: Option<u64>) -> String {
+    last.and_then(|secs| i64::try_from(secs).ok())
+        .and_then(|secs| chrono::DateTime::from_timestamp(secs, 0))
+        .map_or_else(
+            || tr("No successful sync yet").to_owned(),
+            |dt| {
+                format!(
+                    "{} · {}",
+                    tr("Last successful sync"),
+                    dt.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S")
+                )
+            },
+        )
+}
+
 pub fn status() -> Result<Status> {
-    let mut view = runtime()?
+    Ok(runtime()?
         .status
         .lock()
         .map_err(|_poisoned| anyhow::anyhow!("sync unavailable"))?
-        .clone();
-    let message = tr(if view.enabled {
-        match view.message.as_str() {
-            "active" => "Sync complete.",
-            "partial" => "Some drafts are still pending. Retrying…",
-            "failed" => "Sync interrupted. Retrying…",
-            "paused" => "Sync paused. Check Tailscale.",
-            "changed" => "Sync paused. Tailnet changed.",
-            _ => "Waiting for devices…",
-        }
-    } else {
-        "Sync is off."
-    });
-    message.clone_into(&mut view.message);
-    Ok(view)
+        .clone())
 }
 pub fn set_enabled(enabled: bool) -> Result<()> {
     runtime()?.change(|p| {
@@ -206,20 +282,23 @@ fn inherit_preferences(path: &std::path::Path) -> Result<()> {
 
 pub fn start(path: PathBuf, cx: &mut App) {
     let policy = path.with_file_name("sync.json");
-    if inherit_preferences(&policy).is_err() {
-        log::warn!("Sync paused. Could not read previous sync preferences.");
-        return;
-    }
-    let enabled = Policy::load(&policy).is_ok_and(|p| p.enabled);
+    let inherited = inherit_preferences(&policy).is_ok();
+    let initial = Policy::load(&policy).ok();
     let rt = Runtime {
         policy,
         status: Mutex::new(Status {
-            enabled,
+            enabled: initial.as_ref().is_some_and(|p| p.enabled),
+            phase: if inherited && initial.is_some() {
+                Phase::Starting
+            } else {
+                Phase::Policy
+            },
+            last: initial.and_then(|p| p.last_sync.values().copied().max()),
             ..Status::default()
         }),
         writer: Mutex::new(()),
     };
-    if RUNTIME.set(rt).is_err() {
+    if RUNTIME.set(rt).is_err() || !inherited {
         return;
     }
     let (sender, rx) = async_channel::bounded::<Request>(1);
@@ -251,6 +330,9 @@ pub fn start(path: PathBuf, cx: &mut App) {
         .spawn(move || worker::run(&path, &sender))
         .is_err()
     {
+        if let Ok(runtime) = runtime() {
+            runtime.show(|s| s.phase = Phase::StartupFailed);
+        }
         log::warn!("Could not start sync worker");
     }
 }
@@ -430,6 +512,33 @@ mod tests {
                 .expect("checkpoint");
             assert_eq!(state.draft, draft);
         }
+    }
+
+    #[test]
+    fn sync_diagnoses_each_phase_independently_of_previous_success() {
+        let mut status = Status {
+            enabled: true,
+            last: Some(42),
+            ..Status::default()
+        };
+        for (phase, clue) in [
+            (Phase::Discovery, "Tailscale"),
+            (Phase::Bind, "listen"),
+            (Phase::Changed, "Tailnet changed"),
+            (Phase::Listening, "No available devices"),
+            (Phase::StartupFailed, "Restart"),
+        ] {
+            status.phase = phase;
+            assert!(status.message().is_some_and(|m| m.contains(clue)));
+        }
+        status.enabled = false;
+        status.phase = Phase::Starting;
+        assert_eq!(status.message(), Some("Sync is off."));
+        status.phase = Phase::Policy;
+        assert!(status.message().is_some_and(|m| m.contains("sync.json")));
+        assert!(last_sync(status.last).starts_with("Last successful sync"));
+        assert_eq!(last_sync(None), "No successful sync yet");
+        assert_eq!(last_sync(Some(u64::MAX)), last_sync(None));
     }
 
     #[test]

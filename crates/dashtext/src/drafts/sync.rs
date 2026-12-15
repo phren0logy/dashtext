@@ -55,18 +55,24 @@ impl Panel {
             let enabled = status.enabled;
             let toggle = self.clone();
             let refresh = self.clone();
+            let can_toggle = !matches!(
+                status.phase,
+                sync::Phase::Policy | sync::Phase::StartupFailed
+            );
             let controls = h_flex()
                 .gap_2()
                 .flex_wrap()
-                .child(control(
-                    "toggle-sync",
-                    if enabled {
-                        tr("Turn sync off")
-                    } else {
-                        tr("Turn sync on")
-                    },
-                    move |w, c| toggle.refresh(sync::set_enabled(!enabled), w, c),
-                ))
+                .when(can_toggle, |buttons| {
+                    buttons.child(control(
+                        "toggle-sync",
+                        if enabled {
+                            tr("Turn sync off")
+                        } else {
+                            tr("Turn sync on")
+                        },
+                        move |w, c| toggle.refresh(sync::set_enabled(!enabled), w, c),
+                    ))
+                })
                 .child(control("refresh-sync", tr("Refresh"), move |w, c| {
                     refresh.refresh(Ok(()), w, c);
                 }));
@@ -95,13 +101,18 @@ impl Panel {
                             move |w, c| panel.review(id, &version, w, c),
                         ))
                 }))
-                .when(status.devices.is_empty(), |list| {
-                    list.child(div().text_sm().child(tr("No devices found")))
-                })
-                .children(status.devices.iter().map(|device| self.device(device, cx)));
+                .children(
+                    status
+                        .devices
+                        .iter()
+                        .map(|device| self.device(device, enabled, cx)),
+                );
             dialog
                 .title(tr("Draft sync"))
-                .child(status.message.clone())
+                .children(status.message())
+                .when(status.devices.is_empty() && status.last.is_some(), |dialog| {
+                    dialog.child(div().text_sm().child(sync::last_sync(status.last)))
+                })
                 .child(controls)
                 .child(rows)
                 .child(div().text_xs().text_color(cx.theme().muted_foreground).child(tr(
@@ -110,7 +121,7 @@ impl Panel {
         });
     }
 
-    fn device(&self, device: &sync::Device, cx: &App) -> impl IntoElement + use<> {
+    fn device(&self, device: &sync::Device, enabled: bool, cx: &App) -> impl IntoElement + use<> {
         let panel = self.clone();
         let id = device.id.clone();
         let excluded = device.excluded;
@@ -122,11 +133,18 @@ impl Panel {
                     .min_w_0()
                     .flex_1()
                     .child(div().truncate().child(device.name.clone()))
+                    .when(enabled, |row| {
+                        row.children(
+                            device
+                                .message()
+                                .map(|message| div().text_sm().child(message)),
+                        )
+                    })
                     .child(
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(device.last.clone()),
+                            .child(sync::last_sync(device.last)),
                     ),
             )
             .child(control(

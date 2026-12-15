@@ -18,6 +18,10 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Isolate paired sync tests from live devices with a test-only protocol and port. The Wayland test runner rejects the old pairing options.
+- Show connection problems and the last successful sync separately for each device.
+- Keep Quick Capture open when Wayland needs it to hold the copied AI result until you paste.
+
 ## 0.13.1 — 2026-12-15
 
 - Fix draft sync when macOS launches Dashtext from Finder or the Dock and the App Store version of Tailscale is installed.

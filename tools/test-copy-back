@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Sourced by test-wayland in its private Sway session, after the cold Copy test.
+: "${bin:?}" "${before:?}"
+[[ ${BASH_SOURCE[0]} != "$0" && ${sandbox:-} == /tmp/dashtext-test.* &&
+   ${XDG_RUNTIME_DIR:-} == "$sandbox/run" && ${DASHTEXT_SYNC_OFF:-} == 1 &&
+   -S $XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:?} ]] || exit 2
+
+# Only Dashtext sees the failing clipboard helper. Check cancellation first,
+# then copy the same synthetic reply and paste while the panel still owns it.
+mkdir "$sandbox/no-handoff"
+cat >"$sandbox/no-handoff/wl-copy" <<'SH'
+#!/bin/sh
+cat >/dev/null
+touch "$HOME/handoff-attempted"
+exit 1
+SH
+chmod +x "$sandbox/no-handoff/wl-copy"
+printf '  Wednesday β  ' | wl-copy
+for decision in Escape Return; do
+    PATH="$sandbox/no-handoff:$PATH" timeout 20 "$bin" capture --ai --clipboard >>"$sandbox/no-handoff.log" 2>&1 &
+    app=$!
+    wait_capture_focus yes
+    press -k Return # Append only after confirmation.
+    press -d 15 'Shorten.' -k Return
+    press -k "$decision"
+    wait_capture_focus yes
+    if [[ $decision == Escape ]]; then
+        [[ ! -e $sandbox/handoff-attempted ]]
+        [[ $(timeout 3 wl-paste --no-newline) == '  Wednesday β  ' ]]
+    else
+        [[ -e $sandbox/handoff-attempted ]]
+        [[ $(timeout 3 wl-paste --no-newline) == 'Wed β' ]]
+    fi
+    press -k Escape
+    wait "$app"
+    unset app
+    expect 'SELECT count(*) FROM drafts' "$before"
+done
+echo 'Cancellation preserved clipboard and failed handoff kept Quick Capture open for pasting.'

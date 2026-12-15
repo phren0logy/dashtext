@@ -25,6 +25,8 @@ use super::Conflict;
 use super::Device;
 use super::Edit;
 use super::Mutation;
+use super::Phase;
+use super::Progress;
 use super::Request;
 use super::Runtime;
 use super::exchange;
@@ -164,7 +166,7 @@ fn transfer(
     sender: &Sender<Request>,
     mut session: Session,
     initiator: bool,
-) -> Result<()> {
+) -> Result<Progress> {
     let retired = store.sync_tombstones()?;
     let mut partial = false;
     for (id, digest) in tombstones::exchange(&mut session, initiator, &retired)? {
@@ -205,77 +207,97 @@ fn transfer(
         session.send(receipt)?;
     }
     if partial || remote == b"partial" {
-        let list = conflicts(store)?;
-        rt.show(|s| {
-            s.message = "partial".into();
-            s.conflicts = list;
-        });
-        return Ok(());
+        return Ok(Progress::Partial);
     }
     let id = session.peer().id.clone();
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     rt.change(|p| {
         ensure!(p.allows(session.tailnet(), &id), "sync paused");
-        p.last_sync.insert(id.clone(), now);
+        p.last_sync.insert(id, now);
         Ok(())
     })?;
-    let list = conflicts(store)?;
+    Ok(Progress::Exchanged)
+}
+
+fn record(rt: &Runtime, id: &str, progress: Progress) {
     rt.show(|s| {
-        s.message = "active".into();
-        s.conflicts = list;
-        if let Some(d) = s.devices.iter_mut().find(|d| d.id == id) {
-            d.last = stamp(now);
+        if s.enabled
+            && let Some(d) = s.devices.iter_mut().find(|d| d.id == id && !d.excluded)
+        {
+            d.progress = progress;
         }
     });
-    Ok(())
 }
 
-fn stamp(secs: u64) -> String {
-    i64::try_from(secs)
-        .ok()
-        .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
-        .map(|dt| {
-            dt.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M")
-                .to_string()
-        })
-        .unwrap_or_default()
+fn exchange_with(
+    rt: &Runtime,
+    store: &Store,
+    sender: &Sender<Request>,
+    session: Session,
+    initiator: bool,
+) {
+    let id = session.peer().id.clone();
+    let progress = transfer(rt, store, sender, session, initiator).unwrap_or(Progress::Failed);
+    record(rt, &id, progress);
+    if let Ok(list) = conflicts(store) {
+        rt.show(|s| s.conflicts = list);
+    }
 }
 
-fn discover_peers(rt: &Runtime) -> Result<Network> {
-    let p = Policy::load(&rt.policy)?;
-    ensure!(p.enabled, "sync off");
-    let net = discover()?;
+fn policy(rt: &Runtime) -> Result<Policy, Phase> {
+    let p = Policy::load(&rt.policy).map_err(|_error| Phase::Policy)?;
+    if !p.enabled {
+        rt.show(|s| s.enabled = false);
+        return Err(Phase::Starting);
+    }
+    Ok(p)
+}
+
+fn discover_peers(rt: &Runtime) -> Result<Network, Phase> {
+    let p = policy(rt)?;
+    rt.show(|s| s.enabled = true);
+    let net = discover().map_err(|_error| Phase::Discovery)?;
     #[cfg(test)]
-    let net = super::tests::restrict_peers(net)?;
+    let net = super::tests::restrict_peers(net).map_err(|_error| Phase::Discovery)?;
     if p.tailnet.is_none() {
-        rt.change(|p| p.pin(&net.tailnet))?;
-    } else if p.tailnet.as_deref() != Some(&net.tailnet) {
-        rt.show(|s| {
-            s.message = "changed".into();
-            s.devices.clear();
-        });
-        anyhow::bail!("tailnet changed");
+        rt.change(|p| p.pin(&net.tailnet))
+            .map_err(|_error| Phase::Policy)?;
+    }
+    // Discovery can take seconds. Re-read exclusions under the same lock as
+    // user controls so a late scan cannot undo a just-displayed preference.
+    let _guard = rt.writer.lock().map_err(|_error| Phase::Policy)?;
+    let p = policy(rt)?;
+    if p.tailnet.as_deref() != Some(&net.tailnet) {
+        return Err(Phase::Changed);
     }
     rt.show(|s| {
+        s.last = p.last_sync.values().copied().max();
+        let previous: BTreeMap<_, _> = std::mem::take(&mut s.devices)
+            .into_iter()
+            .filter(|d| !d.excluded && d.progress != Progress::Offline)
+            .map(|d| (d.id, d.progress))
+            .collect();
         s.devices = net
             .peers
             .iter()
-            .map(|peer| Device {
-                id: peer.id.clone(),
-                name: peer.name.clone(),
-                excluded: p.excluded.contains(&peer.id),
-                last: p
-                    .last_sync
-                    .get(&peer.id)
-                    .copied()
-                    .map(stamp)
-                    .unwrap_or_default(),
+            .map(|peer| {
+                let excluded = p.excluded.contains(&peer.id);
+                let progress = if !peer.online {
+                    Progress::Offline
+                } else if excluded {
+                    Progress::Waiting
+                } else {
+                    previous.get(&peer.id).copied().unwrap_or(Progress::Waiting)
+                };
+                Device {
+                    id: peer.id.clone(),
+                    name: peer.name.clone(),
+                    excluded,
+                    last: p.last_sync.get(&peer.id).copied(),
+                    progress,
+                }
             })
             .collect();
-        if s.message != "active" && s.message != "partial" {
-            s.message.clear();
-        }
     });
     Ok(net)
 }
@@ -296,7 +318,12 @@ fn discovery_due(until: Instant, wall_until: SystemTime, now: Instant, wall: Sys
 }
 
 impl Scheduler {
-    fn cycle(&mut self, rt: &Runtime, store: &Store, sender: &Sender<Request>) -> Result<()> {
+    fn cycle(
+        &mut self,
+        rt: &Runtime,
+        store: &Store,
+        sender: &Sender<Request>,
+    ) -> Result<(), Phase> {
         let net = discover_peers(rt)?;
         // Never join a live desktop or a different test's exchange.
         #[cfg(not(test))]
@@ -313,13 +340,14 @@ impl Scheduler {
             .is_none_or(|s| !s.local_addr().is_ok_and(|a| a.ip() == net.me.ip))
         {
             self.socket = None;
-            let socket = tailnet_sync::listen(&net, port)?;
-            socket.set_nonblocking(true)?;
+            let socket = tailnet_sync::listen(&net, port).map_err(|_error| Phase::Bind)?;
+            socket.set_nonblocking(true).map_err(|_error| Phase::Bind)?;
             self.socket = Some(socket);
         }
         let Some(listener) = &self.socket else {
-            anyhow::bail!("listener unavailable");
+            return Err(Phase::Bind);
         };
+        rt.show(|s| s.phase = Phase::Listening);
         // One early retry catches simultaneous starts without steady-state polling.
         let period = if self.started {
             INTERVAL
@@ -332,14 +360,12 @@ impl Scheduler {
         let mut remaining = net.peers.len();
         while !sender.is_closed()
             && !discovery_due(until, wall_until, Instant::now(), SystemTime::now())
-            && Policy::load(&rt.policy)?.enabled
         {
+            let p = policy(rt)?;
             match listener.accept() {
                 Ok((socket, _)) => {
-                    if let Ok(session) = Session::accept(socket, &net, app, &rt.policy)
-                        && transfer(rt, store, sender, session, false).is_err()
-                    {
-                        rt.show(|s| s.message = "failed".into());
+                    if let Ok(session) = Session::accept(socket, &net, app, &rt.policy) {
+                        exchange_with(rt, store, sender, session, false);
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -349,26 +375,31 @@ impl Scheduler {
                         let peer = &net.peers[self.cursor];
                         self.cursor += 1;
                         // Rotate through slow or unreachable devices across cycles.
-                        if !peer.online || net.me.id >= peer.id {
+                        if !peer.online || net.me.id >= peer.id || !p.allows(&net.tailnet, &peer.id)
+                        {
                             continue;
                         }
-                        if let Ok(session) = Session::connect(&net, peer, port, app, &rt.policy)
-                            && transfer(rt, store, sender, session, true).is_err()
-                        {
-                            rt.show(|s| s.message = "failed".into());
+                        if let Ok(session) = Session::connect(&net, peer, port, app, &rt.policy) {
+                            exchange_with(rt, store, sender, session, true);
+                        } else {
+                            record(rt, &peer.id, Progress::Unreachable);
                         }
                     } else {
                         sleep(Duration::from_millis(500));
                     }
                 }
-                Err(e) => return Err(e.into()),
+                Err(_) => return Err(Phase::Bind),
             }
         }
         Ok(())
     }
 }
 pub(super) fn run(path: &Path, sender: &Sender<Request>) {
-    let (Ok(rt), Ok(store)) = (runtime(), Store::open(path)) else {
+    let Ok(rt) = runtime() else {
+        return;
+    };
+    let Ok(store) = Store::open(path) else {
+        rt.show(|s| s.phase = Phase::StartupFailed);
         return;
     };
     let mut scheduler = Scheduler::default();
@@ -376,11 +407,12 @@ pub(super) fn run(path: &Path, sender: &Sender<Request>) {
         if let Ok(list) = conflicts(&store) {
             rt.show(|s| s.conflicts = list);
         }
-        if scheduler.cycle(rt, &store, sender).is_err() {
+        if let Err(phase) = scheduler.cycle(rt, &store, sender) {
             scheduler = Scheduler::default();
             rt.show(|s| {
-                if s.message != "changed" {
-                    s.message = "paused".into();
+                s.phase = phase;
+                if phase != Phase::Starting {
+                    s.devices.clear();
                 }
             });
             for _ in 0..10 {
@@ -398,6 +430,67 @@ mod tests {
     use dashtext_core::Folder;
 
     use super::*;
+
+    #[test]
+    fn failed_attempts_leave_receipts_intact_and_exclusions_win() {
+        use super::super::Status;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let rt = Runtime {
+            policy: dir.path().join("sync.json"),
+            status: std::sync::Mutex::new(Status {
+                enabled: true,
+                phase: Phase::Listening,
+                devices: vec![Device {
+                    id: "other".into(),
+                    name: "other".into(),
+                    excluded: false,
+                    last: None,
+                    progress: Progress::Waiting,
+                }],
+                ..Status::default()
+            }),
+            writer: std::sync::Mutex::new(()),
+        };
+        rt.change(|p| {
+            p.pin("home")?;
+            p.last_sync.insert("other".into(), 42);
+            Ok(())
+        })
+        .expect("update policy");
+        for (progress, expected) in [
+            (Progress::Exchanged, None),
+            (
+                Progress::Unreachable,
+                Some("Couldn’t connect. Check Dashtext on this device."),
+            ),
+            (
+                Progress::Partial,
+                Some("Some drafts are still pending. Retrying…"),
+            ),
+            (Progress::Failed, Some("Sync interrupted. Retrying…")),
+        ] {
+            record(&rt, "other", progress);
+            rt.show(|s| {
+                assert_eq!(s.devices[0].message(), expected);
+                assert_eq!(s.devices[0].last, Some(42));
+                assert_eq!(s.last, Some(42));
+                assert_eq!(s.message().is_some(), progress == Progress::Unreachable);
+            });
+        }
+        rt.change(|p| {
+            p.excluded.insert("other".into());
+            Ok(())
+        })
+        .expect("update policy");
+        record(&rt, "other", Progress::Failed);
+        rt.show(|s| {
+            assert_eq!(s.devices[0].message(), Some("Excluded"));
+            assert!(s.message().is_some());
+        });
+        std::fs::write(&rt.policy, "invalid sensitive content").expect("corrupt policy");
+        assert!(matches!(policy(&rt), Err(Phase::Policy)));
+    }
 
     #[test]
     fn wake_refreshes_discovery_even_when_monotonic_time_pauses() {

@@ -1,0 +1,33 @@
+--- a/crates/gpui_linux/src/linux/wayland/client.rs
++++ b/crates/gpui_linux/src/linux/wayland/client.rs
+@@ -968,7 +968,7 @@
+         globals.contents().with_list(|list| -> anyhow::Result<()> {
+             for global in list {
+                 match &global.interface[..] {
+-                    "wl_seat" => {
++                    "wl_seat" if seat.is_none() => {
+                         seat = Some(globals.registry().bind::<wl_seat::WlSeat, _, _>(
+                             global.name,
+                             wl_seat_version(global.version)?,
+@@ -1561,20 +1561,7 @@
+                 interface,
+                 version,
+             } => match &interface[..] {
+-                "wl_seat" => {
+-                    let Ok(version) = wl_seat_version(version) else {
+-                        log::error!("ignoring wl_seat below the required version");
+-                        return;
+-                    };
+-                    if let Some(wl_pointer) = state.wl_pointer.take() {
+-                        wl_pointer.release();
+-                    }
+-                    if let Some(wl_keyboard) = state.wl_keyboard.take() {
+-                        wl_keyboard.release();
+-                    }
+-                    state.wl_seat.release();
+-                    state.wl_seat = registry.bind::<wl_seat::WlSeat, _, _>(name, version, qh, ());
+-                }
++                // Keep the initial seat when an auxiliary input seat appears.
+                 "wl_output" => {
+                     let Ok(version) = wl_output_version(version) else {
+                         log::error!("ignoring wl_output below the required version");

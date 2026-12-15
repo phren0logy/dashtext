@@ -212,7 +212,7 @@ Quick Capture accepts up to 1 MiB of UTF-8. **Ctrl+Enter** (**Cmd+Enter** on Mac
 
 **AI review in newer native builds.** If `dashtext capture --help` lists `--ai`, copy text and run `dashtext capture --ai --clipboard`. On Wayland, use `dashtext capture --ai --primary` to work directly on a selection. Both need `wl-clipboard` on Wayland. On Omarchy, choose **Dashtext → Edit selection with AI…** from the menu.
 
-Check the selected text and provider, type an instruction and press **Generate**. **Enter** copies the reviewed result. Paste it back yourself. The original input stays in local recovery. For more options, see [AI review](resources/actions.md#edit-with-ai).
+Check the selected text and provider, type an instruction and press **Generate**. **Enter** copies the reviewed result. Paste it back yourself. If Wayland can’t keep the clipboard available after Dashtext exits, Quick Capture stays open. Paste before closing it. The original input stays in local recovery. For more options, see [AI review](resources/actions.md#edit-with-ai).
 
 **Edit → Copy Selection or Draft** copies the selection or, with nothing selected, the entire draft. Search for `@clipboard` in Run Action. To preview filtered text without changing the original, pipe it back into Quick Capture.
 
@@ -515,6 +515,10 @@ Dashtext draws with the GPU through Vulkan. Without a Vulkan driver (in many VMs
 - If only the first capture is slow on Linux, run `VK_LOADER_DEBUG=driver dashtext capture` from a terminal with Dashtext closed. Look for a driver that repeatedly fails to load. On an AMD-only machine with an unused NVIDIA manifest, compare a fresh launch with `VK_LOADER_DRIVERS_DISABLE=nvidia_icd.json dashtext capture`. This affects just that launch. Skip this check if you use an NVIDIA GPU.
 - Debug builds are much slower than `cargo build --release`.
 
+### Dashtext ignores both typing and clicks on Wayland
+
+A compositor can advertise multiple groups of input devices, called seats. If the keyboard and pointer work in other apps, check whether the compositor added a virtual seat. On systems that always advertise the physical seat first, build with `tools/build-primary-seat --profile release-fast`. The resulting `target/primary-seat/release-fast/dashtext` keeps the first seat for the life of the app. It cannot switch seats or recover if that seat disappears. The workaround leaves the shared GPUI checkout and desktop settings unchanged.
+
 ### Building runs out of memory
 
 The release profile uses thin LTO with a single codegen unit. On small machines, build with `cargo build --profile release-fast` instead: it is still optimized, but it compiles in parallel without LTO.
@@ -547,6 +551,8 @@ Tailscale authenticates the device. Any process on an eligible device can claim 
 To keep a first launch offline, run `DASHTEXT_SYNC_OFF=1 dashtext inbox` before opening any other Dashtext window. This affects that process only. Flatpak has no network access.
 
 In **Settings → Draft sync…**, turn sync off, exclude a device, refresh the last sync time or review a conflict. Exclusion stops direct exchange. Other devices can still relay copies. If an excluded device re-registers with a new Tailscale ID, exclude it again. A tailnet change pauses sync. Dashtext and Heddly have separate sync switches and exclusions.
+
+The panel lists each device’s connection status separately from its last successful sync. If sync pauses, check the message for a Tailscale, settings or listening port problem.
 
 The last sync time advances only when both devices confirm a complete exchange. If the connection drops, saved changes stay in place. Dashtext retries automatically.
 

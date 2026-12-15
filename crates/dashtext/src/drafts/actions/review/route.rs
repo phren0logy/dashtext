@@ -139,13 +139,10 @@ impl ResultText {
             Source::Capture(source) => {
                 let text = self.compose()?;
                 match route {
-                    Route::Copy => {
-                        crate::drafts::navigation::copy_text(&text, window, cx);
-                        // A late edit must never dismiss a newer capture.
-                        if source.check(cx).is_ok() {
-                            source.copied(&text, window, cx);
-                        }
+                    Route::Copy if source.should_return(&text, cx) => {
+                        source.copy_back(&text, window, cx);
                     }
+                    Route::Copy => crate::drafts::navigation::copy_text(&text, window, cx),
                     Route::Replace => source.replace(self.range.clone(), &text, window, cx)?,
                     Route::Append | Route::New => anyhow::bail!("invalid capture destination"),
                 }
