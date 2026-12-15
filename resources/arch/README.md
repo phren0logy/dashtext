@@ -41,16 +41,16 @@ From that checkout run `bin/release-owners dashtext-omarchy`, `python helpers/up
 
 The source package `dashtext-omarchy` compiles the tagged source with the locked Rust dependencies. The prebuilt package `dashtext-omarchy-bin` extracts the x86-64 Arch release. Both provide `dashtext` and share its data directory. Install only one.
 
-Use the latest stable release tag in place of `v0.13.1` when a newer version ships. The **AUR recipes** workflow verifies both downloads against GitHub’s SHA-256 digests and uploads the recipes as an artifact. With `build=true`, it also builds and installs each package in isolated Arch environments. Manual runs never publish.
+Use the latest stable release tag in place of `v0.13.2` when a newer version ships. The **AUR recipes** workflow verifies both downloads against GitHub’s SHA-256 digests and uploads the recipes as an artifact. With `build=true`, it also builds and installs each package in isolated Arch environments. Manual runs never publish.
 
 ```sh
-gh workflow run aur.yml --ref omarchy -f tag=v0.13.1 -f build=true
+gh workflow run aur.yml --ref omarchy -f tag=v0.13.2 -f build=true
 ```
 
 To run the same checks locally on Arch, install Python 3.11 or later, Git, `base-devel` and Docker. Start with an empty or absent output directory.
 
 ```sh
-tools/aur-recipes v0.13.1 target/aur-preview
+tools/aur-recipes v0.13.2 target/aur-preview
 tools/test-aur-build target/aur-preview/dashtext-omarchy
 tools/test-aur-build target/aur-preview/dashtext-omarchy-bin
 ```

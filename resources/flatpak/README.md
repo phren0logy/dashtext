@@ -1,6 +1,6 @@
 # Dashtext for Linux x86_64
 
-Download the [Flatpak](https://github.com/phren0logy/dashtext/releases/download/v0.13.1/io.github.phren0logy.Dashtext.flatpak) and [SHA256SUMS](https://github.com/phren0logy/dashtext/releases/download/v0.13.1/SHA256SUMS) from the same release. With Flatpak installed, run these commands in the download folder. Proceed only if the checksum passes.
+Download the [Flatpak](https://github.com/phren0logy/dashtext/releases/download/v0.13.2/io.github.phren0logy.Dashtext.flatpak) and [SHA256SUMS](https://github.com/phren0logy/dashtext/releases/download/v0.13.2/SHA256SUMS) from the same release. With Flatpak installed, run these commands in the download folder. Proceed only if the checksum passes.
 
 ```sh
 grep -F '  ./io.github.phren0logy.Dashtext.flatpak' SHA256SUMS | sha256sum -c -
@@ -52,10 +52,10 @@ To repeat the staging test against a complete trusted release directory from the
 
 ## Verify the published release
 
-From the matching checkout, point both checks at the complete local release directory. For v0.13.1 this downloads about 200 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
+From the matching checkout, point both checks at the complete local release directory. For v0.13.2 this downloads about 200 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
 
 ```sh
-release=target/release-arch/dashtext-omarchy-0.13.1
+release=target/release-arch/dashtext-omarchy-0.13.2
 DASHTEXT_RELEASE_DIR="$release" DASHTEXT_FLATHUB_DIR="$release" just test-release
 ```
 
@@ -79,7 +79,7 @@ flatpak-builder --sandbox --state-dir="$work/state" --repo="$work/repo" \
     "$work/app" "$manifest"
 flatpak-builder-lint repo "$work/repo"
 flatpak build-bundle "$work/repo" "$work/$id.flatpak" "$id"
-tools/test-flatpak --previous /path/to/previous.flatpak --expected-version 0.13.1 "$work/$id.flatpak"
+tools/test-flatpak --previous /path/to/previous.flatpak --expected-version 0.13.2 "$work/$id.flatpak"
 ```
 
 ## Test an installed bundle
