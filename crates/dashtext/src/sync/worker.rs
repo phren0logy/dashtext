@@ -1,7 +1,6 @@
 //! A worker owns the network and reads the library. All commits go through
 //! Library on the UI thread, guarded by both the draft and document versions.
 use std::collections::BTreeMap;
-use std::net::TcpListener;
 use std::path::Path;
 use std::thread::sleep;
 use std::time::Duration;
@@ -16,6 +15,8 @@ use dashtext_core::DraftId;
 use dashtext_core::Store;
 use sha2::Digest as _;
 use sha2::Sha256;
+use tailnet_sync::App;
+use tailnet_sync::Listener;
 use tailnet_sync::Network;
 use tailnet_sync::Policy;
 use tailnet_sync::Session;
@@ -216,7 +217,7 @@ fn transfer(
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     rt.change(|p| {
         ensure!(p.allows(session.tailnet(), &id), "sync paused");
-        p.last_sync.insert(id.clone(), now);
+        p.record_sync(session.peer(), now);
         Ok(())
     })?;
     let list = conflicts(store)?;
@@ -249,7 +250,7 @@ fn discover_peers(rt: &Runtime) -> Result<Network> {
     #[cfg(test)]
     let net = super::tests::restrict_peers(net)?;
     if p.tailnet.is_none() {
-        rt.change(|p| p.pin(&net.tailnet))?;
+        rt.change(|p| Ok(p.pin(&net.tailnet)?))?;
     } else if p.tailnet.as_deref() != Some(&net.tailnet) {
         rt.show(|s| {
             s.message = "changed".into();
@@ -284,7 +285,7 @@ fn discover_peers(rt: &Runtime) -> Result<Network> {
 // started together can repeatedly dial just as the other drops its socket.
 #[derive(Default)]
 struct Scheduler {
-    socket: Option<TcpListener>,
+    socket: Option<Listener>,
     cursor: usize,
     started: bool,
 }
@@ -307,13 +308,14 @@ impl Scheduler {
         } else {
             (49375, "dashtext-test/2")
         };
+        let app = App::new(app, &rt.policy)?;
         if self
             .socket
             .as_ref()
             .is_none_or(|s| !s.local_addr().is_ok_and(|a| a.ip() == net.me.ip))
         {
             self.socket = None;
-            let socket = tailnet_sync::listen(&net, port)?;
+            let socket = app.listen(&net, port)?;
             socket.set_nonblocking(true)?;
             self.socket = Some(socket);
         }
@@ -334,15 +336,15 @@ impl Scheduler {
             && !discovery_due(until, wall_until, Instant::now(), SystemTime::now())
             && Policy::load(&rt.policy)?.enabled
         {
-            match listener.accept() {
-                Ok((socket, _)) => {
-                    if let Ok(session) = Session::accept(socket, &net, app, &rt.policy)
+            match listener.try_accept()? {
+                Some(incoming) => {
+                    if let Ok(session) = incoming.authenticate(&app, &net)
                         && transfer(rt, store, sender, session, false).is_err()
                     {
                         rt.show(|s| s.message = "failed".into());
                     }
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                None => {
                     if remaining > 0 {
                         remaining -= 1;
                         self.cursor %= net.peers.len();
@@ -352,7 +354,7 @@ impl Scheduler {
                         if !peer.online || net.me.id >= peer.id {
                             continue;
                         }
-                        if let Ok(session) = Session::connect(&net, peer, port, app, &rt.policy)
+                        if let Ok(session) = app.connect(&net, peer, port)
                             && transfer(rt, store, sender, session, true).is_err()
                         {
                             rt.show(|s| s.message = "failed".into());
@@ -361,7 +363,6 @@ impl Scheduler {
                         sleep(Duration::from_millis(500));
                     }
                 }
-                Err(e) => return Err(e.into()),
             }
         }
         Ok(())
