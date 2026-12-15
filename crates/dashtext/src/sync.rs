@@ -327,14 +327,39 @@ mod tests {
         } else {
             "right"
         };
-        let dir = crate::test_support::init(cx, &[ours]);
+        // Force a second round in each direction using only the test listener.
+        let dir = crate::test_support::init(cx, &[]);
+        {
+            let seed = Store::open(&dir.path().join("library.db")).expect("seed");
+            for index in 0..=512 {
+                let draft = seed
+                    .create_draft(&format!("{ours} {index}"), Folder::Inbox, false)
+                    .expect("create fixture");
+                if index == 0 {
+                    seed.set_tags(draft.id(), "pilot").expect("pilot tag");
+                }
+            }
+        }
         reconnect(cx, &dir, &net);
         let reader = Store::open(&dir.path().join("library.db")).expect("reopen");
         let drafts = reader.sync_drafts().expect("drafts");
-        assert_eq!(drafts.len(), 2);
-        for content in ["left", "right"] {
-            assert!(drafts.iter().any(|d| d.content == content));
-        }
+        assert_eq!(drafts.len(), 1026);
+        let expected = ["left", "right"]
+            .into_iter()
+            .flat_map(|side| (0..=512).map(move |i| format!("{side} {i}")))
+            .collect::<std::collections::BTreeSet<_>>();
+        let actual = drafts
+            .into_iter()
+            .map(|d| {
+                if d.content.ends_with(" 0") {
+                    assert_eq!(d.tags, ["pilot"]);
+                } else {
+                    assert!(d.tags.is_empty());
+                }
+                d.content
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(actual, expected);
     }
 
     #[gpui_kit::test]

@@ -29,7 +29,7 @@ On two eligible devices, set `DASHTEXT_TEST_SYNC_PEER` on each to the other devi
 cargo test --locked -p dashtext paired_desktop_sync -- --ignored --test-threads=1
 ```
 
-The test runs the desktop worker and GPUI writer with temporary libraries, a single peer, TCP 49375 and the separate `dashtext-test/2` protocol. Each side checks both drafts and a fresh sync receipt. This needs a real Tailscale connection. It opens no desktop windows.
+The test runs the desktop worker and GPUI writer with temporary libraries, a single peer, TCP 49375 and the separate `dashtext-test/2` protocol. Each side starts with 513 drafts and checks all 1,026 drafts, both tags and a fresh receipt across multiple rounds. This needs a real Tailscale connection. It opens no desktop windows.
 
 ## Desktop integration
 
@@ -39,12 +39,7 @@ The lower stable node ID initiates. Discovery retries after five seconds, then r
 
 The network worker reads snapshots and sends proposed edits to the UI writer. Each draft and its checkpoint commit together after checking the previous draft and checkpoint. Both sides acknowledge committed exchanges. Lost receipts are safe to retry. Source attribution, workspace settings and active Scratchpad contents are local.
 
-To run a disposable two-machine desktop check, run the command below from the project root on each machine. Use `left` on one and `right` on the other. Replace the peer ID with the other device’s stable Tailscale ID. The script restricts discovery to that peer and uses a private headless Sway session. Each side starts with 513 drafts, forcing at least two rounds in both directions. Both sides must receive all 1,026 drafts and record a fresh receipt after restarting.
-
-```sh
-DASHTEXT_TEST_SYNC_SIDE=left DASHTEXT_TEST_SYNC_PEER=PEER_ID \
-  timeout 320 tools/test-wayland target/release-fast/dashtext
-```
+Use only the Rust test above for paired checks. A temporary library and a filtered peer list still allow the packaged desktop app to exchange data with a live library on that peer. The Wayland harness rejects paired runs. Run `cargo test --locked -p dashtext interrupted_multi_round_relay` for offline edits, restart and deletion recovery without a network connection.
 
 For a three-device check, start the following test on Linux, macOS and Windows within four minutes of each other. Set `DASHTEXT_TEST_SYNC_PEERS` to the other two stable device IDs separated by a comma without spaces. Leave `DASHTEXT_TEST_SYNC_PEER` unset. Each test uses a temporary library, a separate protocol name and TCP port 49376.
 

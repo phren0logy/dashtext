@@ -2,6 +2,12 @@
 # Run against a built binary without connecting to the user's desktop or library.
 set -euo pipefail
 umask 077
+# A disposable profile still speaks the live protocol in a packaged binary.
+# Reject old commands before starting a compositor or creating fixtures.
+if [[ -n ${DASHTEXT_TEST_SYNC_PEER:-}${DASHTEXT_TEST_SYNC_PEERS:-}${DASHTEXT_TEST_SYNC_SIDE:-} ]]; then
+    echo "Use the isolated paired_desktop_sync or three_device_sync Rust test." >&2
+    exit 2
+fi
 bin=$(realpath "${1:?Expected a path to the Dashtext binary}")
 [[ -x "$bin" && -f "$bin" ]] || { echo "Missing executable $bin" >&2; exit 1; }
 for tool in sway swaymsg wtype sqlite3 timeout; do
@@ -134,11 +140,9 @@ if [[ ${2:-} == --local-ai ]]; then
     exit
 fi
 
-# Keep discovery isolated. Benchmarks see no peers, paired tests see one.
+# The discovery benchmark must never see another device.
 if [[ ${DASHTEXT_BENCH_SYNC:-} == 1 ]]; then
-    [[ ${DASHTEXT_BENCHMARK:-} == 1 && -z ${DASHTEXT_TEST_SYNC_PEER:-} ]] || exit 2
-fi
-if [[ -n ${DASHTEXT_TEST_SYNC_PEER:-} || ${DASHTEXT_BENCH_SYNC:-} == 1 ]]; then
+    [[ ${DASHTEXT_BENCHMARK:-} == 1 ]] || exit 2
     unset DASHTEXT_SYNC_OFF
     export REAL_TS
     REAL_TS=$(command -v tailscale)
@@ -149,83 +153,12 @@ command = [os.environ["REAL_TS"], *sys.argv[1:]]
 if sys.argv[1:] != ["status", "--json"]:
     os.execv(command[0], command)
 status = json.loads(subprocess.check_output(command))
-peer = os.environ.get("DASHTEXT_TEST_SYNC_PEER")
-status["Peer"] = {k:v for k,v in (status.get("Peer") or {}).items()
-                  if peer and v.get("ID") == peer}
-if len(status["Peer"]) != int(bool(peer)):
-    sys.exit("Unexpected test peer count")
+status["Peer"] = {}
 print(json.dumps(status))
 PY
     chmod +x "$sandbox/tailscale"
     export PATH="$sandbox:$PATH"
     tailscale status --json >/dev/null
-fi
-
-if [[ -n ${DASHTEXT_TEST_SYNC_PEER:-} ]]; then
-    : "${DASHTEXT_TEST_SYNC_SIDE:?Use left or right on opposite machines}"
-    case "$DASHTEXT_TEST_SYNC_SIDE" in
-        left|right) ;;
-        *) exit 2 ;;
-    esac
-    "$bin" new --tags pilot "Sample $DASHTEXT_TEST_SYNC_SIDE" >/dev/null
-    [[ -f $db ]]
-    # Each peer starts with one more draft than fits in a 512-document round.
-    # The ID prefix makes the fixtures disjoint and repeatable.
-    prefix=1
-    if [[ $DASHTEXT_TEST_SYNC_SIDE == right ]]; then prefix=2; fi
-    sql "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<512)
-         INSERT INTO drafts(id,content,created_at,modified_at,accessed_at)
-         SELECT printf('01895ac0-000$prefix-7000-8000-%012x',i),'Batch $prefix '||i,i,i,i FROM n"
-    since=0
-    wait_sync() {
-        for ((i=0;i<140;i++)); do
-            kill -0 "$app"
-            if [[ $(sql "$1") == 1 ]] && python3 - "$db" "$since" <<'PY'
-import json,os,sys,pathlib
-path = pathlib.Path(sys.argv[1]).with_name("sync.json")
-sys.exit(not path.exists() or json.loads(path.read_text())["last_sync"].get(os.environ["DASHTEXT_TEST_SYNC_PEER"], 0) <= int(sys.argv[2]))
-PY
-            then return; fi
-            sleep 1
-        done
-        echo "Timed out waiting for automatic exchange" >&2
-        exit 1
-    }
-    launch
-    wait_sync "SELECT count(*)=1026 FROM draft_sync"
-    expect "SELECT count(*) FROM drafts WHERE content LIKE 'Batch 1 %'" 512
-    expect "SELECT count(*) FROM drafts WHERE content LIKE 'Batch 2 %'" 512
-    expect "SELECT count(*) FROM draft_tags WHERE tag='pilot'" 2
-    echo "All 1,026 drafts and both tags received across multiple rounds."
-    press -M ctrl -k q -m ctrl
-    wait "$app"
-    unset app
-    id=$(sql "SELECT id FROM drafts WHERE content='Sample left'")
-    retired=$(sql "SELECT id FROM drafts WHERE content='Sample right'")
-    [[ -n $retired ]]
-    if [[ $DASHTEXT_TEST_SYNC_SIDE == left ]]; then
-        # Exercise the normal startup purge while the other machine is offline.
-        sql "UPDATE drafts SET folder='trash',trashed_at=1 WHERE id='$retired'"
-        "$bin" append "$id" --prepend Before
-    else
-        "$bin" append "$id" After
-        "$bin" append "$retired" Recovered
-    fi
-    since=$(date +%s)
-    sleep 2
-    launch
-    wait_sync "SELECT count(*) FROM draft_sync WHERE content LIKE 'Before%Sample left%After'"
-    expect "SELECT count(*) FROM drafts" 1026
-    expect "PRAGMA integrity_check" ok
-    expect "SELECT count(*) FROM draft_tombstones WHERE draft_id='$retired'" 1
-    expect "SELECT count(*) FROM drafts WHERE id='$retired'" 0
-    expect "SELECT count(*) FROM drafts WHERE folder='inbox' AND content LIKE 'Sample right%Recovered'" 1
-    expect "SELECT count(*) FROM draft_tags WHERE tag='pilot'" 2
-    echo "Offline edits merged and one recovery copy preserved after permanent deletion."
-    press -M ctrl -k q -m ctrl
-    wait "$app"
-    unset app
-    exit
 fi
 
 if [[ -n ${DASHTEXT_SCREENSHOTS:-} ]]; then
