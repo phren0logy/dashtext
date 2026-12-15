@@ -4,7 +4,7 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 ## Shared dependency
 
-`../tailnet-sync` is a source snapshot (excluding upstream scripts) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `74b88b697e3dd9f2ebc63b4ca469d4e45d93d30a`. Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
+`../tailnet-sync` is a source snapshot (excluding upstream scripts) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `6701f3e88b5a71796edad55166ed8071cddd5fa4`. Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
 
 Keep `TAILSCALE_BE_CLI=1` scoped to Tailscale child processes when refreshing it. With the App Store version of Tailscale, verify discovery from Finder as well as a terminal. Without CLI mode the app can return a GUI message with exit status zero instead of JSON.
 
