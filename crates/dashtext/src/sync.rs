@@ -108,7 +108,7 @@ impl Runtime {
             .map_err(|_poisoned| anyhow::anyhow!("sync unavailable"))?;
         let p = Policy::update(&self.policy, |p| {
             f(p)?;
-            Ok(p.clone())
+            Ok::<_, anyhow::Error>(p.clone())
         })?;
         let mut view = self
             .status
@@ -195,7 +195,7 @@ pub fn set_excluded(id: &str, exclude: bool) -> Result<()> {
         if exclude {
             p.excluded.insert(id.to_owned());
         } else {
-            p.excluded.remove(id);
+            p.include(id);
         }
         Ok(())
     })
@@ -274,7 +274,7 @@ fn inherit_preferences(path: &std::path::Path) -> Result<()> {
             if !path.try_exists()? {
                 *policy = previous;
             }
-            Ok(())
+            Ok::<_, anyhow::Error>(())
         })?;
     }
     Ok(())
@@ -551,7 +551,7 @@ mod tests {
             p.enabled = false;
             p.excluded.insert("skip".into());
             p.last_sync.insert("other".into(), 42);
-            Ok(())
+            Ok::<_, anyhow::Error>(())
         })?;
         inherit_preferences(&path)?;
         let p = Policy::load(&path)?;
@@ -561,7 +561,7 @@ mod tests {
         ensure!(p.last_sync.is_empty());
         Policy::update(&path, |p| {
             p.enabled = true;
-            Ok(())
+            Ok::<_, anyhow::Error>(())
         })?;
         std::fs::write(&legacy, b"broken")?;
         inherit_preferences(&path)?;

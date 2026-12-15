@@ -4,14 +4,16 @@ Run `just test-sync` from the repository root. These tests use synthetic data an
 
 ## Shared dependency
 
-`../tailnet-sync` is a source snapshot (excluding upstream scripts) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at `6701f3e88b5a71796edad55166ed8071cddd5fa4`. Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
+`../tailnet-sync` is a source snapshot (excluding upstream scripts) of the independent [tailnet-sync repository](https://github.com/phren0logy/tailnet-sync) at v0.2.0, revision `0405b494170a0e77dbad9e48c12d6c87a2860530`. The local `.rustfmt.toml` in that snapshot keeps the upstream formatting defaults. Change transport code upstream. Refresh the snapshot from a reviewed commit and run `just test-sync` and the two-machine check before updating the pin. Dashtext and Heddly keep separate namespaces, policy files, journals and merge rules.
 
 Keep `TAILSCALE_BE_CLI=1` scoped to Tailscale child processes when refreshing it. With the App Store version of Tailscale, verify discovery from Finder as well as a terminal. Without CLI mode the app can return a GUI message with exit status zero instead of JSON.
+
+For rollback after a 0.2.0 build records a device name, use a build with tailnet-sync 0.1.7 or newer. Older releases reject the new `names` field in `sync.json`. Keep the existing policy file so the tailnet pin and exclusions survive.
 
 ## Who owns sync
 
 - Tailscale authenticates devices and encrypts traffic. The app name separates protocols. It cannot authenticate a program on a trusted device.
-- `tailnet-sync` owns discovery, same-owner eligibility, socket binding, peer verification, frame limits and policy storage. Use `discover`, `listen` and `Session`. Keep Tailscale commands off the UI thread.
+- `tailnet-sync` owns discovery, same-owner eligibility, socket binding, peer verification, frame limits and policy storage. Use `discover`, `App`, `Listener`, `Incoming::authenticate` and `Session`. Keep Tailscale commands off the UI thread.
 - Dashtext owns scheduling, retries, the draft protocol, SQLite commits, Automerge merges, recovery and status text. A discovered device is eligible. Only an acknowledged exchange counts as a sync. Bump the protocol name when the wire format changes.
 - Heddly owns its own sync and tag data. Each app has a separate policy file. Keep `sync.json` limited to the shared `Policy` schema and use `Policy::update` for every write.
 

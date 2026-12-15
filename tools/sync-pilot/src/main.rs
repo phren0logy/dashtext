@@ -18,6 +18,7 @@ use automerge::ROOT;
 use automerge::ReadDoc;
 use automerge::transaction::Transactable;
 use rusqlite::Connection;
+use tailnet_sync::App;
 use tailnet_sync::Policy;
 use tailnet_sync::Session;
 use tailnet_sync::discover;
@@ -78,8 +79,10 @@ fn exchange(dir: &Path, mut session: Session, server: bool, drop_first: bool) ->
     let scope = session.tailnet();
     update(dir, |p| {
         ensure!(p.allows(scope, &id), "sync paused");
-        p.last_sync
-            .insert(id, SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs());
+        p.record_sync(
+            session.peer(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+        );
         Ok(())
     })?;
     println!("Merged synthetic edits, verified matching heads and three changes.");
@@ -107,7 +110,7 @@ fn main() -> Result<()> {
                     p.excluded.insert(arg()?.clone());
                 }
                 _ => {
-                    p.excluded.remove(arg()?);
+                    p.include(arg()?);
                 }
             }
             Ok(())
@@ -155,11 +158,12 @@ fn main() -> Result<()> {
     );
     ensure!(p.enabled, "sync off");
     let net = discover()?;
-    update(dir, |p| p.pin(&net.tailnet))?;
+    update(dir, |p| Ok(p.pin(&net.tailnet)?))?;
+    let app = App::new(APP, &path)?;
     if cmd == "listen" {
-        let listener = tailnet_sync::listen(&net, PORT)?;
+        let listener = app.listen(&net, PORT)?;
         println!("Waiting for one synthetic exchange.");
-        let session = Session::accept(listener.accept()?.0, &net, APP, &path)?;
+        let session = listener.accept()?.authenticate(&app, &net)?;
         exchange(dir, session, true, false)
     } else {
         let name = arg()?;
@@ -173,7 +177,7 @@ fn main() -> Result<()> {
         };
         exchange(
             dir,
-            Session::connect(&net, peer, PORT, APP, &path)?,
+            app.connect(&net, peer, PORT)?,
             false,
             cmd == "interrupt",
         )

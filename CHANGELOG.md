@@ -18,6 +18,7 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+- Update tailnet-sync to 0.2.0 so incoming sync connections on macOS and Windows wait for data without spinning a CPU core.
 - Isolate paired sync tests from live devices with a test-only protocol and port. The Wayland test runner rejects the old pairing options.
 - Show connection problems and the last successful sync separately for each device.
 - Keep Quick Capture open when Wayland needs it to hold the copied AI result until you paste.

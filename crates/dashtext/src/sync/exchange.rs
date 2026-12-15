@@ -65,10 +65,10 @@ trait Frames {
 
 impl Frames for Session {
     fn send(&mut self, bytes: &[u8]) -> Result<()> {
-        Session::send(self, bytes)
+        Session::send(self, bytes).map_err(Into::into)
     }
     fn receive(&mut self) -> Result<Vec<u8>> {
-        Session::receive(self)
+        Session::receive(self).map_err(Into::into)
     }
 }
 

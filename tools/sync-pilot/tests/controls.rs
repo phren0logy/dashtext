@@ -26,10 +26,9 @@ fn offline_controls_survive_restart_without_contacting_peers() -> Result<()> {
         assert!(String::from_utf8(result.stderr)?.contains("sync off"));
     }
     assert!(run(&["on"])?.status.success());
-    let mut p = Policy::load(&path)?;
-    p.pin("one")?;
+    Policy::update(&path, |p| p.pin("one"))?;
+    let p = Policy::load(&path)?;
     assert!(!p.allows("one", "peer"));
-    p.save(&path)?;
     assert!(run(&["allow", "peer"])?.status.success());
     let p = Policy::load(&path)?;
     assert!(p.allows("one", "peer"));

@@ -175,17 +175,15 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     #[test]
     fn only_unambiguous_eligible_peers_can_be_pinned() {
-        let device = |name: &str, last: u8| tailnet_sync::Device {
-            name: name.to_owned(),
-            id: last.to_string(),
-            ip: Ipv4Addr::new(100, 64, 1, last).into(),
-            online: true,
+        let device = |name: &str, last: u8| {
+            tailnet_sync::Device::new(
+                last.to_string(),
+                name,
+                Ipv4Addr::new(100, 64, 1, last).into(),
+                true,
+            )
         };
-        let mut net = tailnet_sync::Network {
-            me: device("self", 1),
-            peers: vec![device("nas", 2)],
-            tailnet: "test".into(),
-        };
+        let mut net = tailnet_sync::Network::new(device("self", 1), vec![device("nas", 2)], "test");
         for name in ["nas", "nas.example.ts.net", "100.64.1.2"] {
             assert_eq!(peer_ip(&net, name).expect("peer"), net.peers[0].ip);
         }
