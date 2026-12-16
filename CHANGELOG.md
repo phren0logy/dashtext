@@ -18,6 +18,13 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.14.0 — 2026-12-16
+
+- Open **Send To…** with **Ctrl+Shift+D** (**Cmd+Shift+D** on Mac) in Quick Capture, the editor or result review. Send selected text or the reviewed result without changing the source.
+- Copy, save plain text or Markdown, open a Markdown copy, or append to another draft. Press **F2** to put favorite destinations first without changing their numbers.
+- Mac and Windows builds add the system share picker. The Windows adapter has been checked against the Windows APIs but still needs native testing.
+- Added an experimental iPhone app in source, including foreground sync, dictation and text-only screenshot import. This release does not distribute an iOS binary.
+
 ## 0.13.2 — 2026-12-15
 
 - Prevent Undo and Close Window from affecting the background draft while Quick Capture takes focus on Mac.

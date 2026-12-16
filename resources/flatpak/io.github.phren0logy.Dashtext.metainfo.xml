@@ -28,6 +28,9 @@
   <content_rating type="oars-1.1"/>
   <supports><control>keyboard</control><control>pointing</control></supports>
   <releases>
+    <release version="0.14.0" date="2026-12-16">
+      <description><p>Send selected text, a capture or a reviewed result to the clipboard, a file or another draft. Mark favorite destinations for faster access.</p></description>
+    </release>
     <release version="0.13.2" date="2026-12-15">
       <description><p>Quick Capture keeps copied text available for pasting on Wayland. Automatic writing checks wait longer between edits on large drafts.</p></description>
     </release>
