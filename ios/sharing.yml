@@ -1,0 +1,41 @@
+targets:
+  Dashtext:
+    sources:
+      - Share/SharedInbox.swift
+    dependencies:
+      - target: DashtextShare
+        embed: true
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SHARED_LIBRARY
+        CODE_SIGN_ENTITLEMENTS: Share/Sharing.entitlements
+  DashtextShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Share/SharedInbox.swift
+      - Share/ShareViewController.swift
+      - Share/ShareImport.swift
+      - Share/ShareLibrary.swift
+      - App/Library.swift
+    preBuildScripts:
+      - name: Build offline share library
+        script: ./build-rust.sh "$PLATFORM_NAME" share
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.phren0logy.Dashtext.phone.Share
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_ENTITLEMENTS: Share/Sharing.entitlements
+        INFOPLIST_FILE: Share/Info.plist
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SHARE_EXTENSION
+        SWIFT_OBJC_BRIDGING_HEADER: ffi/dashtext.h
+        LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/build/share/$(PLATFORM_NAME)
+        OTHER_LDFLAGS: -ldashtext_mobile
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+  DashtextUITests:
+    sources:
+      - Share/SharedInbox.swift

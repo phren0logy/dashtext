@@ -4,6 +4,10 @@ use anyhow::Context;
 use dashtext_core::Folder;
 
 use super::*;
+use crate::sync::exchange;
+use crate::sync::merge;
+use crate::sync::round::Docs;
+use crate::sync::round::receive;
 
 struct Peer {
     reader: Store,

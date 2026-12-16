@@ -1,9 +1,9 @@
 //! SQLite remains authoritative for unsent edits on restart.
 mod exchange;
 mod merge;
+mod round;
 mod tombstones;
 mod worker;
-
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::OnceLock;
@@ -14,9 +14,11 @@ use anyhow::ensure;
 use dashtext_core::DraftId;
 use dashtext_core::Folder;
 use dashtext_core::Store;
+#[cfg(test)]
 use dashtext_core::SyncDraft;
-use dashtext_core::SyncState;
 use gpui_kit::App;
+pub(crate) use round::Edit;
+use round::Mutation;
 use sha2::Digest as _;
 use sha2::Sha256;
 use tailnet_sync::PeerStatus;
@@ -210,22 +212,9 @@ pub fn set_excluded(peer: &PeerStatus, exclude: bool) -> Result<()> {
     })
 }
 
-pub(crate) struct Edit {
-    local: Option<SyncDraft>,
-    previous: Option<SyncState>,
-    next: SyncState,
-}
 impl Edit {
     pub fn visible(&self) -> bool {
         self.local.as_ref() != Some(&self.next.draft)
-    }
-    pub fn apply(&self, store: &mut Store) -> Result<()> {
-        ensure!(
-            store.setting("scratchpad.id")?.as_deref() != Some(&self.next.draft.id.to_string()),
-            "private scratchpad"
-        );
-        store.sync_apply(self.local.as_ref(), self.previous.as_ref(), &self.next)?;
-        Ok(())
     }
     fn build(
         store: &Store,
@@ -256,16 +245,6 @@ pub fn resolve(id: DraftId, folder: Folder, version: &[u8], cx: &mut App) -> Res
     library.update(cx, |l, c| l.apply_sync(&edit, c))?;
     runtime()?.show(|s| s.conflicts.retain(|c| c.id != id));
     Ok(())
-}
-
-enum Mutation {
-    Draft(Box<Edit>),
-    Delete(DraftId, [u8; 32]),
-}
-impl From<Edit> for Mutation {
-    fn from(edit: Edit) -> Self {
-        Self::Draft(Box::new(edit))
-    }
 }
 
 struct Request {

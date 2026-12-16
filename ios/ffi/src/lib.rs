@@ -1,4 +1,42 @@
-//! Stateless C boundary. Swift serializes requests off the main thread.
+//! Swift serializes library requests off the main thread.
+#[cfg(feature = "phone-sync")]
+#[path = "../../../crates/dashtext/src/sync"]
+mod sync {
+    mod exchange;
+    mod merge;
+    mod round;
+    mod tombstones;
+    include!("phone.rs");
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn dashtext_sync_available() -> bool {
+    cfg!(all(
+        feature = "phone-sync",
+        target_os = "ios",
+        not(target_abi = "sim"),
+        not(test)
+    )) && std::env::var("DASHTEXT_SYNC_OFF").as_deref() != Ok("1")
+}
+
+// Arm a single foreground request before queuing it. An interrupt during
+// discovery or before the worker starts must also prevent a later connection.
+#[unsafe(no_mangle)]
+pub extern "C" fn dashtext_begin_sync() {
+    #[cfg(feature = "phone-sync")]
+    sync::ACTIVE.store(true, std::sync::atomic::Ordering::Release);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn dashtext_interrupt() {
+    #[cfg(feature = "phone-sync")]
+    sync::ACTIVE.store(false, std::sync::atomic::Ordering::Release);
+    #[cfg(feature = "phone-sync")]
+    if let Some(node) = sync::NODE.get() {
+        node.interrupt();
+    }
+}
+
 use std::ffi::CStr;
 use std::ffi::CString;
 use std::ffi::c_char;
@@ -6,9 +44,11 @@ use std::path::Path;
 
 use dashtext_core::Draft;
 use dashtext_core::DraftId;
+use dashtext_core::Folder;
 use dashtext_core::Scope;
-use dashtext_core::Sort;
+use dashtext_core::SearchQuery;
 use dashtext_core::Store;
+use dashtext_core::parse_tags;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
@@ -16,11 +56,48 @@ use serde_json::json;
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Request {
-    Inbox,
+    #[cfg(feature = "phone-sync")]
+    Sync {
+        peer: Option<String>,
+        private: Option<std::path::PathBuf>,
+    },
+    Migrate {
+        source: std::path::PathBuf,
+    },
+    Targets {
+        query: String,
+    },
+    Inbox {
+        #[serde(default)]
+        scope: Scope,
+        #[serde(default)]
+        query: String,
+    },
+    Tags,
+    Retag {
+        id: String,
+        original: String,
+        tags: String,
+    },
+    Organize {
+        id: String,
+        action: Action,
+    },
     Open {
         id: String,
     },
     Stash {
+        text: String,
+    },
+    Save {
+        text: String,
+        #[serde(default)]
+        tags: String,
+        #[serde(default)]
+        flagged: String,
+    },
+    Append {
+        id: String,
         text: String,
     },
     Capture {
@@ -33,29 +110,132 @@ enum Request {
     },
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Action {
+    Flag,
+    Unflag,
+    Archive,
+    Unarchive,
+}
+
+fn summary(d: &Draft) -> Value {
+    json!({
+        "id": d.id().to_string(),
+        "title": d.title().chars().take(120).collect::<String>(),
+        "preview": d.preview(140),
+        "modified": d.modified_at().as_millis(),
+        "archived": d.folder() == Folder::Archive,
+        "flagged": d.is_flagged(),
+        "tags": d.tags(),
+    })
+}
+
 fn document(d: &Draft) -> Value {
     json!({"id": d.id().to_string(), "text": d.content(), "hash": d.content_hash()})
 }
 
 fn execute(path: &Path, request: Request) -> Result<Value, Box<dyn std::error::Error>> {
+    if let Request::Migrate { source } = request {
+        // Use SQLite backup for committed WAL pages. Never overwrite a group library.
+        Store::backup_library(&source, path)?;
+        return Ok(json!({}));
+    }
     let store = Store::open(path)?;
     Ok(match request {
-        Request::Inbox => {
-            let items: Vec<_> = store.drafts(Scope::Inbox, Sort::default())?.iter().map(|d| {
-                json!({"id":d.id().to_string(), "title":d.title().chars().take(120).collect::<String>(),
-                       "preview":d.preview(140), "modified":d.modified_at().as_millis()})
-            }).collect();
+        #[cfg(feature = "phone-sync")]
+        Request::Sync { peer, private } => {
+            if !dashtext_sync_available() {
+                return Err("Sync is disabled on this build.".into());
+            }
+            sync::request(
+                path,
+                private.as_deref().ok_or("Missing private directory.")?,
+                &store,
+                peer.as_deref(),
+            )?
+        }
+        Request::Migrate { .. } => return Err("Invalid migration.".into()),
+        Request::Targets { query } => {
+            let drafts = store.search(Scope::All, &SearchQuery::parse(&query), 30)?;
+            Value::Array(drafts.iter().map(summary).collect())
+        }
+        Request::Inbox { scope, query } => {
+            if scope == Scope::Trash {
+                return Err("Unsupported folder.".into());
+            }
+            let drafts = store.search(scope, &SearchQuery::parse(&query), usize::MAX)?;
+            let items: Vec<_> = drafts.iter().map(summary).collect();
             json!({"items":items, "pending":store.capture_state()?.0})
+        }
+        Request::Tags => json!(store.tags()?),
+        Request::Retag { id, original, tags } => {
+            // Apply only the user's changes so unrelated incoming tags survive.
+            let before = parse_tags(&original);
+            let after = parse_tags(&tags);
+            let added: Vec<_> = after
+                .iter()
+                .filter(|t| !before.contains(t))
+                .cloned()
+                .collect();
+            let removed: Vec<_> = before
+                .iter()
+                .filter(|t| !after.contains(t))
+                .cloned()
+                .collect();
+            if !added.is_empty() || !removed.is_empty() {
+                store.edit_tags(id.parse()?, &added, &removed)?;
+            }
+            json!({})
+        }
+        Request::Organize { id, action } => {
+            let id = id.parse()?;
+            if !store.draft(id)?.is_some_and(|d| Scope::All.contains(&d)) {
+                return Err("Draft unavailable.".into());
+            }
+            match action {
+                Action::Flag => store.set_flagged(id, true)?,
+                Action::Unflag => store.set_flagged(id, false)?,
+                Action::Archive => store.move_to(id, Folder::Archive)?,
+                Action::Unarchive => store.move_to(id, Folder::Inbox)?,
+            };
+            json!({})
         }
         Request::Open { id } => {
             let draft = store
                 .draft(id.parse::<DraftId>()?)?
+                .filter(|draft| Scope::All.contains(draft))
                 .ok_or("Draft unavailable.")?;
             document(&draft)
         }
         Request::Stash { text } => {
             store.stash_capture(&text, "", false)?;
             json!({})
+        }
+        Request::Save {
+            text,
+            tags,
+            flagged,
+        } => {
+            if text.trim().is_empty() {
+                return Err("Enter some text first.".into());
+            }
+            summary(&store.capture_shared(&text, &tags, flagged == "1")?)
+        }
+        Request::Append { id, text } => {
+            if text.trim().is_empty() {
+                return Err("Enter some text first.".into());
+            }
+            let draft = store
+                .draft(id.parse()?)?
+                .filter(|d| Scope::All.contains(d))
+                .ok_or("Draft unavailable.")?;
+            let mut combined = draft.content().to_owned();
+            if !combined.is_empty() && !combined.ends_with('\n') {
+                combined.push('\n');
+            }
+            combined.push_str(&text);
+            summary(&store.replace_content_if_hash(draft.id(), &draft.content_hash(), &combined)?)
         }
         Request::Capture { text } => {
             if text.trim().is_empty() {

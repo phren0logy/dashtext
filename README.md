@@ -10,7 +10,7 @@ If you use an iPhone, iPad, or Mac, please **[download Drafts](https://getdrafts
 
 ## About this fork
 
-An [experimental iPhone app](ios/README.md) supports offline Markdown capture and editing in a separate library. It is available from source only.
+The [iPhone prototype](ios/README.md) supports offline Markdown editing, sharing, search and organization. Its separate library stays local by default. On a sync-enabled device build, **Sync All** exchanges saved drafts with eligible online computers while the app is open. The prototype is available from source only.
 
 The native build shares the original Dashtext library location, application ID, and `dashtext` command. The Arch package is named `dashtext-omarchy` and conflicts with the original package.
 

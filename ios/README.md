@@ -1,8 +1,8 @@
 # Dashtext for iPhone
 
-This is an offline SwiftUI prototype for iPhone. It uses the same Rust draft model,
+This is a SwiftUI prototype for iPhone. It uses the same Rust draft model,
 UUIDs, SQLite schema and revision history as desktop Dashtext. Its library lives in
-the app’s own Application Support directory. It has no sync or AI connection.
+the app’s own Application Support directory. The default build works offline. There is no AI connection.
 Deleting the app or erasing its simulator removes that local library. Use sample
 text while testing.
 
@@ -20,6 +20,104 @@ Existing drafts require **Save**. **Cancel** asks before discarding edits.
 If another writer has changed the text, saving fails and keeps your edit open.
 Copy the text before leaving the editor in that case.
 
+## Write and organize
+
+Use the writing bar to format selected text, or tap **Bold** or **Italic** before
+typing. **Heading** toggles a heading on the selected lines. **Toggle Task**
+adds a checkbox or switches it between checked and unchecked. With a hardware
+keyboard use Command-B, Command-I, Option-Command-H and Shift-Command-X.
+
+Swipe right to flag a draft. Swipe left for tags and archive, or touch and
+hold for all commands. Choose existing tags or enter comma-separated names.
+The folder menu switches between Inbox, Flagged, Archive and All Drafts.
+Search the current view using text, a tag such as `tag:work`, or both.
+
+## Shortcuts
+
+Search for Dashtext in Apple's Shortcuts app. The three actions require
+authentication. Pass text directly from a previous action.
+
+- **Save to Dashtext** creates an Inbox draft and returns it to Shortcuts.
+  It leaves unfinished Quick Capture text alone.
+- **Review in Dashtext** queues the text locally and opens the app. Close any
+  open editor to review it. If a capture is unfinished, choose whether to
+  append. Tap **Save** when ready.
+- **Append to Draft** adds text on a new line. Pick a draft by searching or
+  pass the draft returned by Save. The suffix distinguishes duplicate titles.
+  Finish editing that draft before appending to avoid a stale save.
+
+Shortcuts do not trigger sync. Sync All can exchange saved changes later.
+
+## Dictate in the editor
+
+Tap the microphone in Quick Capture or a saved draft. Allow microphone and
+speech recognition access when asked. Speak, then tap **Done** to finish or
+**Cancel** to discard the recording. The final text replaces the selection
+or appears at the caret. Use the editor's **Save** to commit it.
+
+Dashtext uses Apple's on-device speech recognition for the current locale
+and does not store recordings. Unsupported languages or missing on-device
+recognition can prevent dictation. The keyboard remains available.
+
+## Wispr Flow through Shortcuts
+
+For a voice capture shortcut without switching keyboards each time, complete
+[Wispr's iPhone setup](https://docs.wisprflow.ai/articles/1986921789-how-to-set-up-flow-shortcuts-for-iphone)
+and enable Live Activities. Create a shortcut called **Dictate to Dashtext**.
+
+1. Add Wispr Flow's **Quick Dictation to Clipboard** action.
+2. Add **If** and check that the action result **has any value**.
+3. Inside the condition, add **Save to Dashtext** or **Review in Dashtext**.
+   Set **Text** to the dictation result variable. Avoid reading the system
+   clipboard, which might contain unrelated text after cancellation.
+4. Run the shortcut from outside a text field. Optionally assign it to the
+   iPhone Action Button.
+
+Wispr can insert directly into a focused field when its keyboard is active.
+Cancellation, silence or a timeout can also leave the shortcut without text.
+Wispr handles audio under its own settings. The editor microphone uses Apple
+speech recognition independently.
+
+## Paste and share
+
+The Inbox Paste button opens clipboard text for review. To capture directly
+from another app, open Dashtext once after installation, then use **Share →
+Dashtext**. The full app and its Share Extension need matching App Group
+profiles. A host-only Smoke build can share out but cannot receive shares.
+
+- Share a passage, a web page or one image. When the sender supplies a URL,
+  Dashtext formats a Markdown link and quotes any accompanying passage. It
+  uses the supplied title or the host name without requesting the page.
+- Photos and screenshots produce editable text only. On-device Vision reads
+  the image. Dashtext uses spacing and indentation to separate paragraphs
+  and join likely wrapped lines, converts bullets and checkboxes to Markdown,
+  and preserves numbered list markers. It formats recognized HTTP, HTTPS
+  and www addresses as links without visiting them. Check the preview before
+  saving, especially for columns, small type and links split across lines.
+  Dashtext saves no image or attachment.
+- Edit the text and tap **Save** to create an Inbox draft with optional
+  comma-separated tags and a flag. An unfinished Quick Capture stays intact.
+- Choose **Destination → Append to draft…** to search the latest 30 matches
+  by title, text or tag. The ID suffix distinguishes identical titles. If
+  the draft changes during the write, review and retry.
+- Choose **Review later** to queue text. Open Dashtext and tap the incoming
+  tray button to review it in Quick Capture. Confirm before combining it
+  with unfinished writing.
+
+In the editor, use **Share** for current text, just the selection, or a
+**Markdown File**. A long press on a draft row shares the saved version.
+The temporary file is named `Draft.md` and contains only Markdown text.
+Sharing does not save, move or archive the original. Cancelling the sheet
+cannot recall a copy already delivered to another app.
+
+The full app initializes the App Group database. On first use it copies
+any existing private library with SQLite’s backup API, including committed
+WAL changes, retaining the original for rollback. Later changes live in the
+group database. Back up that database before changing builds. A host-only
+build reads the private database and cannot see later group writes. The
+extension uses an offline Rust build. Tailscale credentials stay in the
+main app’s private Application Support directory.
+
 ## Build on Apple Silicon
 
 Use Xcode with an iOS simulator runtime, XcodeGen and a rustup toolchain meeting
@@ -35,12 +133,73 @@ open Dashtext.xcodeproj
 
 Choose the Dashtext scheme and an iPhone simulator, then Run.
 For a physical iPhone, add the Rust target `aarch64-apple-ios` and choose
-a signing team in the generated project. Regeneration replaces project edits.
+the same signing team for Dashtext and DashtextShare. Both profiles need the
+App Group `group.io.github.phren0logy.Dashtext.phone`. Regenerating the
+project replaces signing edits. A simulator build does not need provisioning.
+
+Use the permanent bundle IDs `io.github.phren0logy.Dashtext.phone` for the app
+and `io.github.phren0logy.Dashtext.phone.Share` for the extension. If automatic
+signing creates profiles with empty App Group lists, open **Signing & Capabilities**
+in Xcode for each target and confirm the same group is checked. Rebuild and
+verify that both the signed entitlements and the embedded development profiles
+include that group.
+
+The original Smoke app has a different bundle ID. Its private library is
+outside the permanent app’s container. Back up Smoke separately and verify
+the library transfer before removing it. The first-run database copy above
+only handles an existing private library under the same app identity.
+
+## Optional foreground sync
+
+Build for an actual iPhone with the Xcode build setting
+`DASHTEXT_PHONE_SYNC=YES`. The Rust bridge pins an experimental
+[tailnet-sync revision](https://github.com/phren0logy/tailnet-sync/commit/d1260d625f69e53a732709777423d47c36eb5fca).
+The embedded node also requires Go 1.27.5. Set `GO` to the Go executable
+if Xcode cannot find it. An older Go installation with automatic toolchain
+selection can fetch the module’s required version.
+
+1. Back up your libraries before connecting. Open **Draft Sync** and tap
+   **Connect to Tailscale**. Follow the sign-in link. This creates a separate
+   device called `dashtext-iphone`. Node state is excluded from device backups.
+2. Open native Dashtext on your computers. Return to the phone and use
+   **Refresh Devices** if needed. After the first connection, opening Draft
+   Sync refreshes the list automatically. Discovery alone sends no drafts.
+3. Tap **Sync All** and review the device names before confirming. This
+   exchanges saved drafts, tags, history and deletions with the listed online
+   devices. Other synced devices can relay these changes. Unfinished capture
+   text stays local.
+4. Keep Dashtext open while it contacts each device. If a later exchange
+   changes the phone library, Dashtext revisits earlier successful devices
+   once to pass those changes along. A failed connection does not block the
+   next device. **Stop** cancels the remaining work and preserves saved changes.
+5. Check each result. Tailscale can report a device online even when Dashtext
+   is closed. Refresh and use **Sync All** again for offline devices, pending
+   changes or edits made during the return pass.
+
+The phone initiates each exchange. It does not listen for desktop connections
+or run scheduled background sync. This pilot does not implement desktop
+conflict review. Use the desktop for resolving folder conflicts. Simulator
+and host builds disable node startup, even with the feature compiled in.
+Use only the in-memory tests below for synthetic data.
 
 ## Verification
 
-Run the UI test on a **fresh, disposable simulator** in English. It writes
-a synthetic note and relaunches the app twice. Set `UDID` to that simulator’s ID.
+Check the sync order, offline skips, failed connections and bounded return
+pass on macOS without starting a node or opening a library.
+
+```sh
+cd ios
+out=$(mktemp -d)
+swiftc App/SyncBatch.swift Tests/SyncBatchTests.swift -o "$out/check"
+"$out/check"
+swiftc App/DraftExport.swift Tests/DraftExportTests.swift -o "$out/export"
+"$out/export"
+swiftc -target arm64-apple-macosx14.0 Share/ShareImport.swift Tests/ShareImportTests.swift -o "$out/import"
+"$out/import"
+```
+
+Run the UI tests on a **fresh, disposable simulator** in English. They write
+synthetic notes and relaunch the app. Set `UDID` to that simulator’s ID.
 
 ```sh
 xcodebuild test -project Dashtext.xcodeproj -scheme Dashtext \
@@ -53,6 +212,8 @@ code. Run these checks separately on Linux or macOS.
 ```sh
 cargo test --locked --manifest-path ffi/Cargo.toml
 cargo clippy --locked --manifest-path ffi/Cargo.toml --all-targets -- -D warnings
+# With the Go toolchain available, also check the shared protocol offline.
+DASHTEXT_SYNC_OFF=1 cargo test --locked --manifest-path ffi/Cargo.toml --features phone-sync
 ```
 
 Swift queues requests serially off the main thread. Each operation opens the

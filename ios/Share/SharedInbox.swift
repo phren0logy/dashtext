@@ -1,0 +1,36 @@
+import Foundation
+
+// Review Later and shortcut handoffs each get their own atomic file.
+struct SharedInbox {
+    let directory: URL
+
+    static var current: SharedInbox? {
+        let group = "group.io.github.phren0logy.Dashtext.phone"
+        guard let root = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: group
+        ) else { return nil }
+        return SharedInbox(directory: root.appendingPathComponent("Shares", isDirectory: true))
+    }
+
+    func enqueue(_ text: String) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let filename = "\(Date().timeIntervalSince1970)-\(UUID()).txt"
+        try Data(text.utf8).write(to: directory.appendingPathComponent(filename),
+                                  options: [.atomic, .completeFileProtection])
+    }
+
+    func pending() throws -> [URL] {
+        do {
+            return try FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
+            ).filter { $0.pathExtension == "txt" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return []
+        }
+    }
+
+    static func appending(_ text: String, to existing: String) -> String {
+        existing.isEmpty ? text : existing + (existing.hasSuffix("\n") ? "" : "\n") + text
+    }
+}
