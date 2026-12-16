@@ -355,7 +355,13 @@ impl History {
                 .text_sm();
             let reviewed = Rc::clone(&history);
             let send = move |w: &mut Window, cx: &mut App| match reviewed.output().compose() {
-                Ok(text) => crate::drafts::send::show(text, tr("Result"), w, cx),
+                Ok(text) => {
+                    let exclude = match reviewed.output().source.as_ref() {
+                        Source::Draft(_, snapshot) => Some(snapshot.draft.id()),
+                        Source::Capture(_) => None,
+                    };
+                    crate::drafts::send::show(text, exclude, tr("Result"), w, cx);
+                }
                 Err(err) => {
                     w.push_notification(Notification::error(err.to_string()), cx);
                 }

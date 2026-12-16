@@ -2508,6 +2508,8 @@ dependencies = [
  "notify",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
  "reqwest 0.13.5",
  "rusqlite",
  "rust-embed",

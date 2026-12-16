@@ -538,6 +538,7 @@ impl CaptureWindow {
         crate::drafts::send::source(
             &self.text(c),
             self.input.read(c).selected_range(),
+            None,
             tr("Quick Capture"),
             w,
             c,

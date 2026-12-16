@@ -91,6 +91,7 @@ launch() {
 # Keep the clipboard and draft library inside the disposable compositor.
 if [[ ${2:-} == --send-to ]]; then
     command -v wl-paste >/dev/null
+    target=$("$bin" new --verbatim "Orchid")
     original=$'Private header\nSend only this  '
     draft=$("$bin" new --verbatim "$original")
     launch
@@ -98,13 +99,19 @@ if [[ ${2:-} == --send-to ]]; then
     press -M ctrl -M shift -k d -m shift -m ctrl
     press -k Escape
     press -M ctrl -M shift -k d -m shift -m ctrl
+    press -k F2 -k 5 -k F2
     press -k 1
     [[ $(timeout 3 wl-paste --no-newline) == 'Send only this  ' ]]
+    press -M ctrl -M shift -k d -m shift -m ctrl
+    press -k 5
+    press -d 30 'Orchid'
+    press -k Return
+    [[ $("$bin" get "$target") == $'Orchid\nSend only this  ' ]]
     [[ $("$bin" get "$draft") == "$original" ]]
     press -M ctrl -k q -m ctrl
     wait "$app"
     unset app
-    echo 'Wayland Send To selection, cancellation and copy passed.'
+    echo 'Wayland Send To selection, cancellation, favorites, copy and append passed.'
     exit 0
 fi
 

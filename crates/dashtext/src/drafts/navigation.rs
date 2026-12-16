@@ -93,6 +93,7 @@ impl DraftsWindow {
             send::source(
                 &editor.action_text(c),
                 editor.selection(c),
+                editor.draft_id(),
                 tr("Whole draft"),
                 w,
                 c,

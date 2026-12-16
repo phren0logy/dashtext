@@ -58,13 +58,15 @@ tailnet-sync = { path = "../../tools/tailnet-sync" }
 # Installed development builds must keep GPUI icons after the Cargo cache is removed.
 rust-embed = { version = "8", features = ["debug-embed"] }
 sys-locale = "0.3"
+raw-window-handle = { version = "0.6.2", features = ["std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.4"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSWindow", "NSWorkspace", "NSColor", "NSColorSpace", "objc2-core-foundation", "NSAccessibility"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSWindow", "NSWorkspace", "NSColor", "NSColorSpace", "objc2-core-foundation", "NSAccessibility", "NSResponder", "NSView", "NSSharingService"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSArray", "NSGeometry", "NSString", "objc2-core-foundation"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["UI_ViewManagement"] }
+windows = { version = "0.62.2", features = ["ApplicationModel_DataTransfer", "Foundation", "UI_ViewManagement", "Win32_UI_Shell"] }
 windows-sys = { version = "0.61.2", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]

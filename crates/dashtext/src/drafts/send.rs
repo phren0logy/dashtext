@@ -1,8 +1,17 @@
 //! Hand off an immutable text snapshot without filing or changing the source.
+mod append;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
+
+use std::cell::Cell;
+use std::cell::RefCell;
 use std::io::Write as _;
 use std::path::Path;
 use std::rc::Rc;
 
+use dashtext_core::DraftId;
 use gpui_kit::App;
 
 use super::*;
@@ -13,11 +22,15 @@ enum Destination {
     Markdown,
     Plain,
     OpenMarkdown,
+    Append,
+    #[cfg(any(target_os = "macos", windows))]
+    System,
 }
 
 pub(crate) fn source(
     text: &str,
     range: std::ops::Range<usize>,
+    exclude: Option<DraftId>,
     label: &'static str,
     w: &mut Window,
     cx: &mut App,
@@ -29,75 +42,192 @@ pub(crate) fn source(
     };
     show(
         navigation::copy_source(text, range).to_owned(),
+        exclude,
         scope,
         w,
         cx,
     );
 }
 
-pub(crate) fn show(text: String, scope: &'static str, window: &mut Window, cx: &mut App) {
+pub(crate) fn show(
+    text: String,
+    exclude: Option<DraftId>,
+    scope: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if text.is_empty() {
         window.push_notification(Notification::info(tr("Empty draft")), cx);
         return;
     }
-    let text = Rc::new(text);
-    let choices = [
-        ("1", tr("Copy"), Destination::Clipboard),
-        ("2", tr("Save Markdown…"), Destination::Markdown),
-        ("3", tr("Save plain text…"), Destination::Plain),
-        (
-            "4",
-            tr("Save and open Markdown…"),
-            Destination::OpenMarkdown,
+    let picker = Rc::new(Picker {
+        text,
+        exclude,
+        editing: Cell::new(false),
+        favorites: RefCell::new(
+            Library::global(cx)
+                .read(cx)
+                .setting(FAVORITES)
+                .unwrap_or_default(),
         ),
-    ];
+    });
     let focus = cx.focus_handle();
     let keys = focus.clone();
     window.open_dialog(cx, move |dialog, _, _| {
-        let value = Rc::clone(&text);
-        dialog.title(format!("{} · {scope}", tr("Send To…"))).child(
-            h_flex()
-                .flex_wrap()
-                .gap_1()
-                .track_focus(&keys)
-                .on_key_down(move |event, w, cx| {
-                    if event.keystroke.modifiers == gpui_kit::Modifiers::default()
-                        && let Some((_, _, dest)) = choices
-                            .iter()
-                            .find(|(key, _, _)| *key == event.keystroke.key)
-                    {
-                        cx.stop_propagation();
-                        if !event.is_held {
-                            dest.send(&value, w, cx);
-                        }
-                    }
-                })
-                .children(choices.into_iter().map(|(key, label, dest)| {
-                    let value = Rc::clone(&text);
-                    Button::new(key)
-                        .small()
-                        .label(format!("{key}  {label}"))
-                        .on_click(move |_, w, cx| dest.send(&value, w, cx))
-                })),
-        )
+        dialog
+            .title(format!("{} · {scope}", tr("Send To…")))
+            .child(picker.buttons(&keys))
     });
     focus.focus(window, cx);
 }
 
-impl Destination {
-    fn send(self, text: &str, w: &mut Window, cx: &mut App) {
+const FAVORITES: &str = "send.favorites";
+
+struct Picker {
+    text: String,
+    exclude: Option<DraftId>,
+    editing: Cell<bool>,
+    // Destination numbers are stable across sorting, languages and platforms.
+    favorites: RefCell<String>,
+}
+
+impl Picker {
+    fn buttons(self: &Rc<Self>, keys: &FocusHandle) -> Div {
+        let mut choices = [
+            ("1", tr("Copy"), Destination::Clipboard),
+            ("2", tr("Save Markdown…"), Destination::Markdown),
+            ("3", tr("Save plain text…"), Destination::Plain),
+            (
+                "4",
+                tr("Save and open Markdown…"),
+                Destination::OpenMarkdown,
+            ),
+            ("5", tr("Append to draft"), Destination::Append),
+            #[cfg(any(target_os = "macos", windows))]
+            ("6", tr("Share…"), Destination::System),
+        ];
+        let editing = self.editing.get();
+        let favorites = self.favorites.borrow();
+        if !editing {
+            choices.sort_by_key(|(key, _, _)| !favorites.contains(key));
+        }
+        let picker = Rc::clone(self);
+        let toggle = Rc::clone(self);
+        h_flex()
+            .flex_wrap()
+            .gap_1()
+            .track_focus(keys)
+            .on_key_down(move |event, w, cx| {
+                if event.keystroke.modifiers != gpui_kit::Modifiers::default() {
+                    return;
+                }
+                let key = event.keystroke.key.as_str();
+                if key == "f2" {
+                    cx.stop_propagation();
+                    if !event.is_held {
+                        picker.toggle(w);
+                    }
+                } else if let Some((_, _, dest)) =
+                    choices.iter().find(|(digit, _, _)| *digit == key)
+                {
+                    cx.stop_propagation();
+                    if !event.is_held {
+                        picker.choose(key, *dest, w, cx);
+                    }
+                }
+            })
+            .children(choices.into_iter().map(|(key, label, dest)| {
+                let picker = Rc::clone(self);
+                let pinned = favorites.contains(key);
+                let star = if pinned {
+                    "★ "
+                } else if editing {
+                    "☆ "
+                } else {
+                    ""
+                };
+                Button::new(key)
+                    .small()
+                    .label(format!("{star}{key}  {label}"))
+                    .selected(editing && pinned)
+                    .on_click(move |_, w, cx| picker.choose(key, dest, w, cx))
+            }))
+            .child(
+                Button::new("send-favorites")
+                    .small()
+                    .ghost()
+                    .selected(editing)
+                    .label(format!(
+                        "{} · F2",
+                        if editing {
+                            tr("Done")
+                        } else {
+                            tr("Edit favorites")
+                        }
+                    ))
+                    .on_click(move |_, w, _| toggle.toggle(w)),
+            )
+    }
+
+    fn toggle(&self, w: &mut Window) {
+        self.editing.set(!self.editing.get());
+        w.refresh();
+    }
+
+    fn choose(&self, key: &str, dest: Destination, w: &mut Window, cx: &mut App) {
+        if self.editing.get() {
+            let mut next = self.favorites.borrow().clone();
+            if next.contains(key) {
+                next = next.replace(key, "");
+            } else {
+                next.push_str(key);
+            }
+            match Library::global(cx).read(cx).set_setting(FAVORITES, &next) {
+                Ok(()) => *self.favorites.borrow_mut() = next,
+                Err(_) => {
+                    w.push_notification(Notification::error(tr("Couldn’t save favorites.")), cx);
+                }
+            }
+            w.refresh();
+            return;
+        }
         w.close_dialog(cx);
-        let (name, extension) = match self {
-            Self::Clipboard => return navigation::copy_text(text, w, cx),
-            Self::Plain => ("Draft.txt", "txt"),
-            Self::Markdown | Self::OpenMarkdown => ("Draft.md", "md"),
+        let (name, extension) = match dest {
+            Destination::Append => return append::choose(&self.text, self.exclude, w, cx),
+            #[cfg(any(target_os = "macos", windows))]
+            Destination::System => {
+                #[cfg(target_os = "macos")]
+                use macos::share;
+                #[cfg(windows)]
+                use windows::share;
+                if let Err(err) = share(&self.text, w, cx) {
+                    w.push_notification(
+                        Notification::error(format!("{} {err}", tr("Couldn’t open sharing."))),
+                        cx,
+                    );
+                }
+                return;
+            }
+            Destination::Clipboard => return navigation::copy_text(&self.text, w, cx),
+            Destination::Plain => ("Draft.txt", "txt"),
+            Destination::Markdown | Destination::OpenMarkdown => ("Draft.md", "md"),
         };
+        self.save(
+            name,
+            extension,
+            matches!(dest, Destination::OpenMarkdown),
+            w,
+            cx,
+        );
+    }
+
+    fn save(&self, name: &str, extension: &'static str, open: bool, w: &mut Window, cx: &mut App) {
         let Some(home) = directories::BaseDirs::new() else {
             w.push_notification(Notification::error(tr("Couldn’t save copy.")), cx);
             return;
         };
         let path = cx.prompt_for_new_path(home.home_dir(), Some(name));
-        let text = text.to_owned();
+        let text = self.text.clone();
         w.spawn(cx, async move |cx| {
             let result: anyhow::Result<()> = async {
                 let Some(mut path) = path.await?? else {
@@ -119,7 +249,7 @@ impl Destination {
                     })
                     .await?;
                 cx.update(|w, cx| {
-                    if matches!(self, Self::OpenMarkdown) {
+                    if open {
                         cx.open_with_system(&saved);
                     }
                     w.push_notification(Notification::info(tr("Copy saved.")), cx);
@@ -151,6 +281,41 @@ fn write_copy(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui_kit::test]
+    fn favorite_mode_never_sends_and_keeps_original_keys(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+
+        use crate::test_support;
+        let _dir = test_support::init(cx, &["Example"]);
+        let (window, _) = test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        cx.update(|c| c.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+        let press = |cx: &mut gpui_kit::TestAppContext, keys: &[&str]| {
+            for key in keys {
+                cx.run_until_parked();
+                cx.update_window(window.into(), |_, w, c| w.press(key, c))
+                    .expect("key");
+            }
+            cx.run_until_parked();
+        };
+        press(cx, &["secondary-shift-d", "f2", "1", "5", "1", "escape"]);
+        assert_eq!(
+            cx.update(|c| Library::global(c).read(c).setting(FAVORITES))
+                .as_deref(),
+            Some("5")
+        );
+        assert_eq!(
+            cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()))
+                .as_deref(),
+            Some("before")
+        );
+        press(cx, &["secondary-shift-d", "1"]);
+        assert_eq!(
+            cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()))
+                .as_deref(),
+            Some("Example")
+        );
+    }
 
     #[test]
     fn send_copy_preserves_exact_text_and_never_overwrites() {

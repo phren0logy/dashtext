@@ -1,4 +1,9 @@
 {
+  "Share…": "Compartir…",
+  "Edit favorites": "Editar favoritos",
+  "Couldn’t save favorites.": "No se pudieron guardar los favoritos.",
+  "Couldn’t open sharing.": "No se pudo abrir el menú para compartir.",
+  "Couldn’t append to draft.": "No se pudo añadir texto al borrador.",
   "Send To…": "Enviar a…",
   "Save Markdown…": "Guardar Markdown…",
   "Save plain text…": "Guardar texto sin formato…",

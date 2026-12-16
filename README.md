@@ -211,6 +211,10 @@ In the desktop editor, Quick Capture or a result review, choose **Send To…** o
 
 Press **1** to copy, **2** to save a Markdown file, **3** to save plain text or **4** to save Markdown and open the copy in your default app. Pick a new filename. Dashtext preserves whitespace and Markdown characters in both formats and leaves existing files alone. Press **Esc** to cancel.
 
+Press **5** to find another draft by title or tag. Choose it to append the text on a new line. Your source draft is excluded. On macOS and Windows, press **6** to open the system share picker, then choose the receiving app.
+
+Use **Edit favorites** (**F2**) to star or unstar destinations by clicking them or pressing their numbers. Press **F2** again to finish. Favorites appear first on this device. Numbers stay the same, and editing favorites never sends text.
+
 Sending leaves Quick Capture open and doesn’t file it. Edits in another app affect only the saved copy.
 
 ### Capture from other apps
