@@ -207,10 +207,8 @@ mod tests {
             ("@ai/notes", ".builtin-ai-notes", 3),
         ] {
             let rows = prefs.matches(&scripts, query);
-            let [index] = rows.as_slice() else {
-                panic!("expected one match for {query}");
-            };
-            let script = &scripts[*index];
+            assert_eq!(rows.len(), 1, "expected one match for {query}");
+            let script = &scripts[rows[0]];
             assert_eq!(key(script), id);
             assert!(script.is_ai());
             prefs

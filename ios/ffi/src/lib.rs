@@ -220,7 +220,8 @@ fn execute(path: &Path, request: Request) -> Result<Value, Box<dyn std::error::E
             if text.trim().is_empty() {
                 return Err("Enter some text first.".into());
             }
-            summary(&store.capture_shared(&text, &tags, flagged == "1")?)
+            // Incoming shares must leave an unfinished Quick Capture intact.
+            summary(&store.create_tagged(&text, Folder::Inbox, flagged == "1", &tags)?)
         }
         Request::Append { id, text } => {
             if text.trim().is_empty() {

@@ -44,21 +44,10 @@ impl Store {
     }
 
     pub fn commit_capture(&self, content: &str, tags: &str, flagged: bool) -> Result<Draft> {
-        self.save_capture(content, tags, flagged, true)
-    }
-
-    /// Incoming shares must leave an unfinished Quick Capture intact.
-    pub fn capture_shared(&self, content: &str, tags: &str, flagged: bool) -> Result<Draft> {
-        self.save_capture(content, tags, flagged, false)
-    }
-
-    fn save_capture(&self, content: &str, tags: &str, flagged: bool, clear: bool) -> Result<Draft> {
         let tx = self.conn.unchecked_transaction()?;
         let draft = self.create_draft(content, Folder::Inbox, flagged)?;
         self.replace_tags(draft.id, tags)?;
-        if clear {
-            self.clear_capture()?;
-        }
+        self.clear_capture()?;
         let saved = self.existing_draft(draft.id)?;
         tx.commit()?;
         Ok(saved)
