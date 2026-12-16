@@ -44,3 +44,32 @@ struct SyncBatch {
         if outcome == .synced { completed.append(peer) }
     }
 }
+
+// A single pending bit coalesces foreground and save events, including edits
+// made while a previous exchange is finishing. Never queue unfinished text.
+struct SyncSchedule {
+    struct Conditions: Equatable {
+        let active: Bool
+        let enabled: Bool
+        let editing: Bool
+    }
+
+    private(set) var conditions = Conditions(active: false, enabled: false, editing: false)
+    private(set) var pending = false
+
+    mutating func update(_ next: Conditions) {
+        if !next.enabled || !next.active { pending = false }
+        else if !conditions.enabled || !conditions.active { pending = true }
+        conditions = next
+    }
+
+    mutating func enqueue() {
+        if conditions.enabled && conditions.active { pending = true }
+    }
+
+    mutating func clear() { pending = false }
+
+    var ready: Bool {
+        pending && conditions.enabled && conditions.active && !conditions.editing
+    }
+}

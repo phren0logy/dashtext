@@ -46,7 +46,7 @@ authentication. Pass text directly from a previous action.
   pass the draft returned by Save. The suffix distinguishes duplicate titles.
   Finish editing that draft before appending to avoid a stale save.
 
-Shortcuts do not trigger sync. Sync All can exchange saved changes later.
+Shortcuts work offline. Saved changes can sync through **Sync All** or, if you enable automatic sync, while Dashtext is open.
 
 ## Dictate in the editor
 
@@ -158,6 +158,14 @@ The embedded node also requires Go 1.27.5. Set `GO` to the Go executable
 if Xcode cannot find it. An older Go installation with automatic toolchain
 selection can fetch the module’s required version.
 
+Use **Settings → Save Backup to Files…** to export an unencrypted library
+snapshot. Choose a private location. It includes drafts, tags, history and
+unfinished capture text. Tailscale credentials stay on your phone.
+
+Settings also lets you adjust Apple dictation punctuation, check microphone
+and speech permissions, and follow the Wispr Flow setup guide for Shortcuts.
+The microphone button continues to use Apple dictation.
+
 1. Back up your libraries before connecting. Open **Draft Sync** and tap
    **Connect to Tailscale**. Follow the sign-in link. This creates a separate
    device called `dashtext-iphone`. Node state is excluded from device backups.
@@ -175,6 +183,12 @@ selection can fetch the module’s required version.
 5. Check each result. Tailscale can report a device online even when Dashtext
    is closed. Refresh and use **Sync All** again for offline devices, pending
    changes or edits made during the return pass.
+
+For hands-free updates, turn on **Settings → Automatic Sync** after connecting.
+This is off by default. Confirm once to include all eligible online devices,
+including ones you add later. Dashtext checks when it opens, returns to the
+foreground or saves changes. It waits while you edit. Keep the app open
+to finish, and use **Sync All** to retry or see individual results.
 
 The phone initiates each exchange. It does not listen for desktop connections
 or run scheduled background sync. This pilot does not implement desktop

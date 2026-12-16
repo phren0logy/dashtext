@@ -36,26 +36,53 @@ enum Library {
     // Enqueue synchronously so a delayed recovery write cannot overtake Save.
     private static let queue = DispatchQueue(label: "Dashtext.library", qos: .userInitiated)
 
+    private static let syncQueue = DispatchQueue(label: "Dashtext.sync", qos: .utility)
+
     static func request<T: Decodable>(_ fields: [String: String], as: T.Type,
                                       completion: @escaping (Result<T, Error>) -> Void) {
         queue.async {
+            // Resolve storage on the library queue before handing the potentially
+            // slow network request to its own worker. Never queue typing behind a dial.
+            if fields["op"] == "sync" {
+                do {
+                    let path = try prepareSync()
+                    syncQueue.async {
+                        let result = Result { try call(path.database, fields.merging(["private": path.folder]) { _, new in new }, as: T.self) }
+                        DispatchQueue.main.async { completion(result) }
+                    }
+                } catch {
+                    DispatchQueue.main.async { completion(.failure(error)) }
+                }
+                return
+            }
             let result = Result { try perform(fields, as: T.self) }
-            DispatchQueue.main.async { completion(result) }
+            DispatchQueue.main.async {
+                completion(result)
+                if case .success = result,
+                   ["save", "append", "capture", "edit", "organize", "retag"].contains(fields["op"] ?? "") {
+                    NotificationCenter.default.post(name: Notification.Name("Dashtext.savedDraft"), object: nil)
+                }
+            }
         }
     }
 
-    private static func perform<T: Decodable>(_ fields: [String: String], as: T.Type) throws -> T {
-        let folder = try FileManager.default.url(for: .applicationSupportDirectory,
+    private static func prepareSync() throws -> (database: String, folder: String) {
+        let folder = try supportFolder()
+        var state = folder.appendingPathComponent("PhoneSync", isDirectory: true)
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try state.setResourceValues(values)
+        let database = try databaseURL(in: folder)
+        return (database.path, folder.path)
+    }
+
+    private static func supportFolder() throws -> URL {
+        try FileManager.default.url(for: .applicationSupportDirectory,
             in: .userDomainMask, appropriateFor: nil, create: true)
-        if fields["op"] == "sync" {
-            var state = folder.appendingPathComponent("PhoneSync", isDirectory: true)
-            try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try state.setResourceValues(values)
-        }
-        var input = fields
-        if fields["op"] == "sync" { input["private"] = folder.path }
+    }
+
+    private static func databaseURL(in folder: URL) throws -> URL {
         let local = folder.appendingPathComponent("library.db")
         #if SHARED_LIBRARY || SHARE_EXTENSION
         guard let root = FileManager.default.containerURL(
@@ -79,19 +106,29 @@ enum Library {
             }
         }
         #endif
-        let result = try call(database.path, input, as: T.self)
+        return database
+        #else
+        return local
+        #endif
+    }
+
+    private static func perform<T: Decodable>(_ fields: [String: String], as: T.Type) throws -> T {
+        let folder = try supportFolder()
+        let database = try databaseURL(in: folder)
+        let result = try call(database.path, fields, as: T.self)
         #if SHARED_LIBRARY
+        let marker = folder.appendingPathComponent("shared-library-initialized")
         if !FileManager.default.fileExists(atPath: marker.path) {
             try? Data().write(to: marker, options: .atomic)
         }
         #endif
         return result
-        #else
-        return try call(local.path, input, as: T.self)
-        #endif
     }
 
     private static func call<T: Decodable>(_ path: String, _ fields: [String: String], as: T.Type) throws -> T {
+        if fields["op"] == "backup", let target = fields["target"] {
+            return try call(target, ["op": "migrate", "source": path], as: T.self)
+        }
         let input = String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
         guard let reply = dashtext_request(path, input) else {
             throw LibraryError(error: "Could not read the library response.")

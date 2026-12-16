@@ -58,7 +58,7 @@ final class Dictation: ObservableObject {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
-        request.addsPunctuation = true
+        request.addsPunctuation = DictationPreferences.automaticPunctuation
         self.engine = engine
         self.request = request
         recognizer = speech

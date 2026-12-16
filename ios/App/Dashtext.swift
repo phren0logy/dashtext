@@ -24,6 +24,7 @@ private enum FolderView: String, CaseIterable {
 struct InboxView: View {
     @Environment(\.scenePhase) private var phase
     @State private var syncing = false
+    @State private var settings = false
     @State private var inbox: Inbox?
     @State private var editor: Document?
     @State private var export: DraftExport?
@@ -53,7 +54,13 @@ struct InboxView: View {
             }
             .navigationTitle(scope.title)
             .sheet(isPresented: $syncing, onDismiss: reload) { SyncView() }
+            .sheet(isPresented: $settings, onDismiss: reload) { PhoneSettings() }
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { settings = true } label: {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                }
                 if dashtext_sync_available() {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { syncing = true } label: {
@@ -120,6 +127,7 @@ struct InboxView: View {
             .sheet(item: $export, onDismiss: reload) { DraftShareSheet(snapshot: $0) }
             .sheet(item: $tagging, onDismiss: reload) { TagSheet(item: $0) }
         }
+        .automaticDraftSync(editing: editor != nil || tagging != nil, onChange: reload)
     }
 
     @ViewBuilder
@@ -200,7 +208,7 @@ struct InboxView: View {
             do {
                 let updated = try result.get()
                 inbox = updated
-                if phase == .active && editor == nil && export == nil && tagging == nil && !syncing && !loading {
+                if phase == .active && editor == nil && export == nil && tagging == nil && !syncing && !settings && !loading {
                     try reviewShortcut(updated)
                 }
             } catch { problem = error.localizedDescription }
