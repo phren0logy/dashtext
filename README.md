@@ -10,6 +10,8 @@ If you use an iPhone, iPad, or Mac, please **[download Drafts](https://getdrafts
 
 ## About this fork
 
+An [experimental iPhone app](ios/README.md) supports offline Markdown capture and editing in a separate library. It is available from source only.
+
 The native build shares the original Dashtext library location, application ID, and `dashtext` command. The Arch package is named `dashtext-omarchy` and conflicts with the original package.
 
 Dashtext is an open-source desktop app for quick capture and keyboard-driven text editing. It is written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Component](https://github.com/longbridge/gpui-component). Linux is the primary target. The [Mac](#macos-development-build) and [Windows](#windows-development-build) ports are in development.
