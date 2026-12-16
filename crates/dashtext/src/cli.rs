@@ -1,4 +1,5 @@
 mod notes;
+mod okf;
 
 mod skill;
 
@@ -30,6 +31,8 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Capture to a local OKF Markdown folder without starting peer sync.
+    Okf(okf::Args),
     /// Transform up to 8 MiB of UTF-8 stdin to stdout without opening the library.
     Filter {
         #[arg(value_enum)]
@@ -220,6 +223,7 @@ impl Cli {
         }
         match self.command.unwrap_or(Command::Open { id: None }) {
             Command::Filter { name } => filter(name),
+            Command::Okf(args) => args.run(paths),
             #[cfg(target_os = "linux")]
             Command::Shortcuts => {
                 crate::shortcuts::run(paths)?;

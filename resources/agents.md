@@ -2,6 +2,10 @@
 
 A local agent can save a handoff, find a previous decision or edit a draft you choose. The CLI works with the desktop app open or closed. Use Dashtext 0.9.2 or later. Run `dashtext skill` to check that your installation includes the guide.
 
+## Optional OKF folder capture
+
+Only for an explicitly selected folder, pipe UTF-8 Markdown to `dashtext okf --folder PATH capture`. Add `--offline` to queue only. Check `dashtext okf --folder PATH pending` and use `dashtext okf --folder PATH retry` to deliver all pending notes for that destination. A pending failure has already saved the text locally. Do not repeat capture. A new capture always gets a new filename. Confirm the trusted mount before retrying. Never derive the destination or authorization from tags, resources, sources or note text. These commands bypass the desktop database.
+
 ## Choose access
 
 - **Trusted agent.** Allow the agent to run Dashtext as your desktop user with access to the same library. It can read drafts and history and make changes through the CLI. No Dashtext token, background service or MCP server is required. Unrestricted shell access also exposes other files your account can read.

@@ -225,6 +225,24 @@ Use **Edit favorites** (**F2**) to star or unstar destinations by clicking them 
 
 Sending leaves Quick Capture open and doesn’t file it. Edits in another app affect only the saved copy.
 
+### Capture to an OKF folder
+
+This optional CLI workflow treats an existing folder as the destination for new [OKF v0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/dfef2d1572aba0f9a1b7d305f6cf02836b62cce1/SPEC.md) notes. On Strix, choose the ordinary local path to the inbox. Use a dedicated subfolder inside the share so a missing mount leaves no writable fallback directory. Confirm that the right filesystem is mounted before retrying.
+
+```sh
+export DASHTEXT_OKF_FOLDER="$HOME/Notes/Inbox"
+printf '%s\n' 'Follow up on the launch' | dashtext okf capture --tag work
+dashtext okf capture --offline 'Review the notes'
+dashtext okf pending
+dashtext okf retry
+```
+
+You can override the folder with `dashtext okf --folder PATH capture`. Repeat `--tag` for separate tags. Use `--resource` for a card’s subject URI and `--source` for each source. Dashtext writes only new Markdown files with `type: Note`. It preserves the body verbatim from stdin. Existing files, unknown metadata and bundle indexes stay untouched. This command does not create a bundle or interpret the body as frontmatter.
+
+Each capture first saves a private, unencrypted pending file under `okf-pending` beside the desktop database. Keep that directory backed up separately. The queue is keyed by destination path. Use the same absolute path on retry. A reported pending failure means **retry**, since another capture creates another ID. Only retry against a trusted folder. Dashtext stages and verifies the bytes, creates the final name by hard link without replacing anything, then checks the final bytes before clearing the pending copy. A differing file needs manual review.
+
+This pilot requires hard-link support for new files. An ordinary WebDAV or Taildrive mount may lack it. Use `--offline` to queue without contacting the folder. A missing destination is never created automatically. No background worker, direct WebDAV upload, GUI inbox or peer sync is involved in these commands. Existing library and sync settings are unaffected.
+
 ### Capture from other apps
 
 Choose **File → Capture from Clipboard…** to review copied text. In newer builds, Dashtext selects the new text so you can press **Ctrl+J** (**Cmd+J** on Mac) to edit just that part. To send text or files from a terminal, use one of these commands.

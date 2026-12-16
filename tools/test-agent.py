@@ -54,6 +54,23 @@ with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else Non
     assert run("skill") == guide
     if os.name == "nt" and not (home / "library").is_dir():
         raise SystemExit("This binary does not honor DASHTEXT_TEST_HOME")
+    inbox = home / "offline inbox"
+    okf = ["okf", "--folder", str(inbox)]
+    body = "β **text**  \r\n".encode()
+    run(*okf, "capture", "--tag", "one,two", data=body, fail=True)
+    pending = run(*okf, "pending")
+    name = pending.decode().strip()
+    assert UUID(name.removesuffix(".md")).version == 7 and not inbox.exists()
+    assert not run("okf", "--folder", str(home), "pending")
+    inbox.mkdir()
+    assert run(*okf, "retry") == pending
+    assert not run(*okf, "retry")
+    assert (inbox / name).read_bytes() == b'---\ntype: Note\ntags: ["one,two"]\n---\n' + body
+    assert run(*okf, "capture", "--offline", data=body).startswith(b"pending ")
+    assert len(list(inbox.iterdir())) == 1
+    run(*okf, "retry")
+    assert len(list(inbox.iterdir())) == 2
+    assert not list(home.rglob("library.db"))
     path = home / ".agents/skills/dashtext/SKILL.md"
     for _ in range(2):
         run("skill", "install", *install_args)
