@@ -1,4 +1,11 @@
 {
+  "Send To…": "Senden an…",
+  "Save Markdown…": "Markdown speichern…",
+  "Save plain text…": "Reinen Text speichern…",
+  "Save and open Markdown…": "Markdown speichern und öffnen…",
+  "Copy saved.": "Kopie gespeichert.",
+  "Couldn’t save copy.": "Kopie konnte nicht gespeichert werden.",
+  "Keep the suggested file extension.": "Vorgeschlagene Dateiendung beibehalten.",
   "File": "Datei",
   "New Draft": "Neuer Entwurf",
   "Save Draft": "Entwurf speichern",

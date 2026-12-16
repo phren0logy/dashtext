@@ -97,6 +97,7 @@ pub(crate) fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action(tr("New from Template…"), commands::FromTemplate),
         ]),
         Menu::new(tr("Draft")).items([
+            MenuItem::action(tr("Send To…"), commands::SendTo).disabled(no_draft),
             MenuItem::action(tr("Tags…"), commands::EditTags).disabled(no_draft || in_trash),
             MenuItem::action(tr("Edit in Heddly…"), commands::EditSystemTags)
                 .disabled(no_draft || in_trash),

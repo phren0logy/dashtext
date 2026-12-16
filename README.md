@@ -205,6 +205,14 @@ Dashtext checks for a due backup on launch and hourly while running. By default 
 
 For backups while the app is closed, the Arch package also includes an independent optional user timer. Run `systemctl --user enable --now dashtext-backup.timer` to schedule daily backups, or `systemctl --user disable --now dashtext-backup.timer` to stop them. `dashtext snapshot --keep 14` keeps the latest 14 automatic snapshots in the library’s `backups` directory after a successful write. Reserve filenames starting with `auto-` in that directory for the app. Copy backups off the device for protection against disk loss.
 
+### Send text to another app
+
+In the desktop editor, Quick Capture or a result review, choose **Send To…** or press **Ctrl+Shift+D** (**Cmd+Shift+D** on Mac). The picker shows whether you’re sending selected text, the whole note or the reviewed result. In review, rejected changes stay out of the copy.
+
+Press **1** to copy, **2** to save a Markdown file, **3** to save plain text or **4** to save Markdown and open the copy in your default app. Pick a new filename. Dashtext preserves whitespace and Markdown characters in both formats and leaves existing files alone. Press **Esc** to cancel.
+
+Sending leaves Quick Capture open and doesn’t file it. Edits in another app affect only the saved copy.
+
 ### Capture from other apps
 
 Choose **File → Capture from Clipboard…** to review copied text. In newer builds, Dashtext selects the new text so you can press **Ctrl+J** (**Cmd+J** on Mac) to edit just that part. To send text or files from a terminal, use one of these commands.

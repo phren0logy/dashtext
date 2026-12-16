@@ -13,6 +13,7 @@ pub(crate) use processing::processing_keys;
 mod recovery;
 mod related;
 pub(crate) mod scratchpad;
+pub(crate) mod send;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod sync;
 pub(crate) mod system_tags;
@@ -971,6 +972,12 @@ impl DraftsWindow {
                     .min_w_0()
                     .truncate()
                     .children(location),
+            )
+            .child(
+                toolbar_button("send-to", tr("Send To…"), &commands::SendTo, window)
+                    .icon(IconName::Share)
+                    .disabled(!exists)
+                    .on_click(|_, w, c| w.dispatch_action(commands::SendTo.boxed_clone(), c)),
             )
             .child(
                 toolbar_button(

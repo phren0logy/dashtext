@@ -88,6 +88,16 @@ impl DraftsWindow {
                 Err(e) => report(w, c, tr("Couldn’t change pin."), &e),
             }
         }))
+        .on_action(cx.listener(|this, _: &commands::SendTo, w, c| {
+            let editor = this.editor.read(c);
+            send::source(
+                &editor.action_text(c),
+                editor.selection(c),
+                tr("Whole draft"),
+                w,
+                c,
+            );
+        }))
         .on_action(
             cx.listener(|this, _: &commands::CopySelectionOrDraft, w, c| {
                 let editor = this.editor.read(c);

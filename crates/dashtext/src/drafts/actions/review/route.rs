@@ -353,7 +353,23 @@ impl History {
                 .overflow_y_scroll()
                 .track_scroll(scroll)
                 .text_sm();
-            let routes = destinations(output, &selected, &keys, scroll.clone());
+            let reviewed = Rc::clone(&history);
+            let send = move |w: &mut Window, cx: &mut App| match reviewed.output().compose() {
+                Ok(text) => crate::drafts::send::show(text, tr("Result"), w, cx),
+                Err(err) => {
+                    w.push_notification(Notification::error(err.to_string()), cx);
+                }
+            };
+            let shortcut = send.clone();
+            let routes = destinations(output, &selected, &keys, scroll.clone())
+                .on_action(move |_: &crate::commands::SendTo, w, cx| shortcut(w, cx))
+                .child(
+                    Button::new("send-result")
+                        .small()
+                        .ghost()
+                        .label(tr("Send To…"))
+                        .on_click(move |_, w, cx| send(w, cx)),
+                );
             let dialog = if let Some(edits) = &output.edits {
                 let (comparison, controls) = panel::compare(edits, &history, &selected, w, cx);
                 let (dialog, height) = if matches!(*output.source, Source::Capture(_)) {
@@ -550,7 +566,13 @@ mod tests {
             }
         })
         .expect("review");
-        press(cx, &["space", "enter"]);
+        press(cx, &["space", "secondary-shift-d", "1"]);
+        assert_eq!(
+            cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()))
+                .as_deref(),
+            Some("red and small")
+        );
+        press(cx, &["enter"]);
         assert_eq!(
             cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()))
                 .as_deref(),

@@ -1,4 +1,11 @@
 {
+  "Send To…": "Send To…",
+  "Save Markdown…": "Save Markdown…",
+  "Save plain text…": "Save plain text…",
+  "Save and open Markdown…": "Save and open Markdown…",
+  "Copy saved.": "Copy saved.",
+  "Couldn’t save copy.": "Couldn’t save copy.",
+  "Keep the suggested file extension.": "Keep the suggested file extension.",
   "File": "File",
   "New Draft": "New Draft",
   "Save Draft": "Save Draft",

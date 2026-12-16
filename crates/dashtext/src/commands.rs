@@ -41,6 +41,7 @@ gpui_kit::actions!(
         /// Open the quick capture window.
         QuickCapture,
         CaptureClipboard,
+        SendTo,
         CopySelectionOrDraft,
         /// Start a new draft in the drafts window.
         NewDraft,
@@ -166,6 +167,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-alt-l", ActionLog, drafts),
         KeyBinding::new("secondary-alt-n", NewWorkspace, drafts),
         KeyBinding::new("secondary-shift-i", ImportFolder, drafts),
+        KeyBinding::new("secondary-shift-d", SendTo, drafts),
+        KeyBinding::new("secondary-shift-d", SendTo, capture),
+        KeyBinding::new("secondary-shift-d", SendTo, Some("ReviewResult")),
         KeyBinding::new("secondary-shift-e", ExportView, drafts),
         KeyBinding::new("secondary-shift-t", EditTags, drafts),
         KeyBinding::new("secondary-alt-shift-t", EditSystemTags, drafts),

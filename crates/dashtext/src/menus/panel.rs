@@ -46,6 +46,7 @@ pub(crate) fn guard_library(root: gpui_kit::Div) -> gpui_kit::Div {
         .capture_action(guard::<input::SelectAll>)
         .capture_action(guard::<commands::CloseWindow>)
         .capture_action(guard::<commands::ToggleFlag>)
+        .capture_action(guard::<commands::SendTo>)
         .capture_action(guard::<commands::EditTags>)
         .capture_action(guard::<commands::AssistText>)
         .capture_action(guard::<commands::ToggleTrash>)
@@ -129,6 +130,7 @@ pub(crate) fn activation(window: &Window, flagged: bool, cx: &mut App) {
             item(tr("Select All"), &input::SelectAll),
         ]),
         Menu::new(tr("Draft")).items([
+            item(tr("Send To…"), &commands::SendTo),
             item(tr("Tags…"), &commands::EditTags),
             item(
                 if flagged { tr("Unflag") } else { tr("Flag") },

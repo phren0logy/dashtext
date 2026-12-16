@@ -20,6 +20,7 @@ icon_assets!(
         Tags,
         Eye,
         CalendarDays,
+        Share,
         SquarePen,
         Trash,
         Zap

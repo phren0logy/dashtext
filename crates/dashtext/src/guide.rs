@@ -199,9 +199,12 @@ fn rows(w: &Window, cx: &App) -> Vec<Row> {
         tr("Markdown Preview"),
         &commands::ToggleSplitPreview,
     );
+    let review = tr("Review AI edit");
+    add(review, "ReviewResult", tr("Send To…"), &commands::SendTo);
     add(tr("Editor"), editor, tr("Focus list"), &commands::FocusList);
     for (label, command) in [
         (tr("Save to Inbox"), &commands::SaveCapture as &dyn Action),
+        (tr("Send To…"), &commands::SendTo),
         (tr("Edit with AI…"), &commands::AssistText),
         (tr("Tags"), &commands::EditTags),
         (tr("Flag"), &commands::ToggleFlag),

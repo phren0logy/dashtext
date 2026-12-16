@@ -519,6 +519,31 @@ impl CaptureWindow {
         }
     }
 
+    fn send_button(window: &Window) -> Button {
+        Button::new("capture-send")
+            .ghost()
+            .small()
+            .icon(IconName::Share)
+            .accessibility_label(crate::guide::label(
+                tr("Send To…"),
+                &commands::SendTo,
+                CAPTURE_CONTEXT,
+                window,
+            ))
+            .tooltip_with_action(tr("Send To…"), &commands::SendTo, Some(CAPTURE_CONTEXT))
+            .on_click(|_, w, c| w.dispatch_action(commands::SendTo.boxed_clone(), c))
+    }
+
+    fn send_to(&mut self, _: &commands::SendTo, w: &mut Window, c: &mut Context<Self>) {
+        crate::drafts::send::source(
+            &self.text(c),
+            self.input.read(c).selected_range(),
+            tr("Quick Capture"),
+            w,
+            c,
+        );
+    }
+
     fn header(&self, text: &str, window: &Window, cx: &gpui_kit::App) -> impl IntoElement {
         let theme = cx.theme();
         let width = window.viewport_size().width;
@@ -558,6 +583,7 @@ impl CaptureWindow {
                             .child(tr("Quick Capture")),
                     ),
             )
+            .child(Self::send_button(window))
             .children(suggestion)
             .when(show_ai, |header| {
                 header.child(
@@ -857,6 +883,7 @@ impl Render for CaptureWindow {
         v_flex()
             .key_context(CAPTURE_CONTEXT)
             .on_action(crate::guide::open)
+            .on_action(cx.listener(Self::send_to))
             .on_action(cx.listener(|this, _: &commands::AssistText, w, c| {
                 this.assist(w, c);
             }))
@@ -966,6 +993,38 @@ mod tests {
         gpui_kit::Entity<CaptureWindow>,
     ) {
         test_support::open(cx, |window, cx| cx.new(|cx| CaptureWindow::new(window, cx)))
+    }
+
+    #[gpui_kit::test]
+    fn send_to_copies_only_the_capture_selection_without_filing(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &[]);
+        let (window, view) = open_capture(cx);
+        for key in [
+            "",
+            "shift-left",
+            "secondary-shift-d",
+            "escape",
+            "secondary-shift-d",
+            "1",
+        ] {
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, w, c| {
+                if key.is_empty() {
+                    w.input("private β", c);
+                } else {
+                    w.press(key, c);
+                }
+            })
+            .expect("send");
+        }
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()))
+                .as_deref(),
+            Some("β")
+        );
+        assert_eq!(cx.update(|c| view.read(c).text(c)), "private β");
+        assert!(test_support::contents(cx, dashtext_core::Scope::Inbox).is_empty());
     }
 
     #[gpui_kit::test]

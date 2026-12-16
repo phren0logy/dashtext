@@ -1,4 +1,11 @@
 {
+  "Send To…": "Envoyer vers…",
+  "Save Markdown…": "Enregistrer en Markdown…",
+  "Save plain text…": "Enregistrer en texte brut…",
+  "Save and open Markdown…": "Enregistrer et ouvrir en Markdown…",
+  "Copy saved.": "Copie enregistrée.",
+  "Couldn’t save copy.": "Impossible d’enregistrer la copie.",
+  "Keep the suggested file extension.": "Conservez l’extension proposée.",
   "File": "Fichier",
   "New Draft": "Nouveau brouillon",
   "Save Draft": "Enregistrer le brouillon",
