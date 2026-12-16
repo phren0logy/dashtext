@@ -227,7 +227,13 @@ Sending leaves Quick Capture open and doesn’t file it. Edits in another app af
 
 ### Capture to an OKF folder
 
-This optional CLI workflow treats an existing folder as the destination for new [OKF v0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/dfef2d1572aba0f9a1b7d305f6cf02836b62cce1/SPEC.md) notes. On Strix, choose the ordinary local path to the inbox. Use a dedicated subfolder inside the share so a missing mount leaves no writable fallback directory. Confirm that the right filesystem is mounted before retrying.
+This optional workflow treats an existing folder as the destination for new [OKF v0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/dfef2d1572aba0f9a1b7d305f6cf02836b62cce1/SPEC.md) notes. On Strix, choose the ordinary local path to the inbox. Use a dedicated subfolder inside the share so a missing mount leaves no writable fallback directory. Confirm that the right filesystem is mounted before retrying.
+
+On desktop, open **Send To** with **Ctrl+Shift+D** (**Cmd+Shift+D** on Mac), press **0** and select the existing **Inbox** folder inside the bundle. Check the displayed path. Press **1** to save a copy of the selection, full draft, Quick Capture text or reviewed result. Press **2** to retry all pending notes for that folder, or **3** to change folders. Changing the folder leaves earlier pending notes with their original destination. Select that folder again to retry. The desktop picker and CLI share the same local queue. The picker remembers its own choice independently of the CLI environment.
+
+On [iPhone](ios/README.md#save-an-okf-note), choose **Share → Save OKF Note…** to send the entire editor text. The phone has its own queue. Neither interface deletes the original or changes its sync settings. Verification checks what the selected filesystem returns. With a remote provider, this does not confirm that the server has received the bytes.
+
+From a terminal, use the same Inbox path.
 
 ```sh
 export DASHTEXT_OKF_FOLDER="$HOME/Notes/Inbox"

@@ -2,7 +2,7 @@ import Foundation
 
 /// A frozen snapshot, never an export of the library record or its metadata.
 struct DraftExport: Identifiable {
-    enum Format { case text, markdown }
+    enum Format { case text, markdown, okf }
 
     let id = UUID()
     let text: String

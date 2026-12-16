@@ -1,5 +1,6 @@
 //! Hand off an immutable text snapshot without filing or changing the source.
 mod append;
+mod folder;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
@@ -23,6 +24,7 @@ enum Destination {
     Plain,
     OpenMarkdown,
     Append,
+    Folder,
     #[cfg(any(target_os = "macos", windows))]
     System,
 }
@@ -57,7 +59,11 @@ pub(crate) fn show(
     cx: &mut App,
 ) {
     if text.is_empty() {
-        window.push_notification(Notification::info(tr("Empty draft")), cx);
+        if folder::configured(cx) {
+            folder::start(text, window, cx);
+        } else {
+            window.push_notification(Notification::info(tr("Empty draft")), cx);
+        }
         return;
     }
     let picker = Rc::new(Picker {
@@ -163,6 +169,7 @@ impl Picker {
             ("5", tr("Append to draft"), Destination::Append),
             #[cfg(any(target_os = "macos", windows))]
             ("6", tr("Share…"), Destination::System),
+            ("0", tr("OKF inbox…"), Destination::Folder),
         ];
         let editing = self.editing.get();
         let favorites = self.favorites.borrow();
@@ -254,6 +261,10 @@ impl Picker {
         }
         w.close_dialog(cx);
         let (name, extension) = match dest {
+            Destination::Folder => {
+                folder::start(self.text.clone(), w, cx);
+                return;
+            }
             Destination::Append => return append::choose(&self.text, self.exclude, w, cx),
             #[cfg(any(target_os = "macos", windows))]
             Destination::System => {

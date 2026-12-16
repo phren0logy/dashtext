@@ -12,6 +12,7 @@ struct ShareDraftMenu: View {
             }
             Button("Share Text", systemImage: "text.alignleft") { share(.text) }
             Button("Share Markdown File", systemImage: "doc") { share(.markdown) }
+            Button("Save OKF Note…", systemImage: "folder") { share(.okf) }
         } label: {
             Label("Share", systemImage: "square.and.arrow.up")
         }
@@ -26,7 +27,9 @@ struct DraftShareSheet: View {
 
     var body: some View {
         Group {
-            if snapshot.format == .text {
+            if snapshot.format == .okf {
+                OKFSheet(text: snapshot.text)
+            } else if snapshot.format == .text {
                 ActivitySheet(item: snapshot.text, attachment: nil)
             } else if let file {
                 ActivitySheet(item: file.url, attachment: file)

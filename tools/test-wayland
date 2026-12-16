@@ -90,42 +90,60 @@ launch() {
 
 # Keep the clipboard and draft library inside the disposable compositor.
 if [[ ${2:-} == --send-to ]]; then
+    # Let GPUI observe the modifier transition before the letter under load.
+    send_menu() { press -M ctrl -M shift -s 80 -k d -s 80 -m shift -m ctrl; }
     command -v wl-paste >/dev/null
     target=$("$bin" new --verbatim "Orchid")
     original=$'Private header\nSend only this  '
     draft=$("$bin" new --verbatim "$original")
+    inbox="$sandbox/Inbox"
+    sql "INSERT INTO settings(key,value) VALUES('send.okf-inbox','$inbox')"
     launch
     press -M ctrl -k End -m ctrl -M shift -k Home -m shift
-    press -M ctrl -M shift -k d -m shift -m ctrl
+    send_menu
     press -k Escape
-    press -M ctrl -M shift -k d -m shift -m ctrl
+    send_menu
     press -k F2 -k 5 -k F2
     press -k 1
     [[ $(timeout 3 wl-paste --no-newline) == 'Send only this  ' ]]
-    press -M ctrl -M shift -k d -m shift -m ctrl
+    send_menu
     press -k 5
     press -d 30 'Orchid'
     press -k Return
     [[ $("$bin" get "$target") == $'Orchid\nSend only this  ' ]]
     # A recent destination must wait for confirmation. Starring it must
     # also leave both drafts alone until we confirm a new append.
-    press -M ctrl -M shift -k d -m shift -m ctrl
+    send_menu
     press -k 7
     press -k Escape
-    press -M ctrl -M shift -k d -m shift -m ctrl
+    send_menu
     press -k F2 -k d
     press -d 30 'Orchid'
     press -k Return
     [[ $("$bin" get "$target") == $'Orchid\nSend only this  ' ]]
-    press -M ctrl -M shift -k d -m shift -m ctrl
+    send_menu
     press -k 7
     press -k Return
     [[ $("$bin" get "$target") == $'Orchid\nSend only this  \nSend only this  ' ]]
+    # The saved folder is offline. Retry must deliver the original selection.
+    send_menu
+    press -k 0
+    press -k 1
+    note=$("$bin" okf --folder "$inbox" pending)
+    [[ $note == *.md && ! -e $inbox ]]
+    mkdir "$inbox"
+    press -M ctrl -k Home -m ctrl
+    send_menu
+    press -k 0
+    press -k 2
+    printf '%s' $'---\ntype: Note\n---\nSend only this  ' | cmp - "$inbox/$note"
+    [[ -z $("$bin" okf --folder "$inbox" pending) ]]
     [[ $("$bin" get "$draft") == "$original" ]]
-    press -M ctrl -k q -m ctrl
+    press -M ctrl -s 200 -k q -s 200 -m ctrl
+    timeout 10 tail --pid="$app" -f /dev/null
     wait "$app"
     unset app
-    echo 'Wayland Send To selection, cancellation, favorites, copy and append passed.'
+    echo 'Wayland Send To selection, cancellation, favorites, append and offline OKF retry passed.'
     exit 0
 fi
 

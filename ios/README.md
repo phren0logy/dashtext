@@ -149,6 +149,14 @@ outside the permanent app’s container. Back up Smoke separately and verify
 the library transfer before removing it. The first-run database copy above
 only handles an existing private library under the same app identity.
 
+## Save an OKF note
+
+In Quick Capture or the editor, open **Share → Save OKF Note… → Choose Inbox Folder…**. Select the existing **Inbox** folder in Files. This copies the entire current text into a new Markdown file with `type: Note` and leaves the original intact. Tags, history and credentials are excluded. No peer setup is required for folder capture. Existing sync settings still apply to the original draft.
+
+Dashtext queues the copy locally before writing to the provider. If the folder goes offline or refuses safe publication, return to **Save OKF Note…** from any nonempty draft and tap the pending item. Choose the same folder to retry under the same filename. Starting another capture makes another file. Changing or renaming the original folder can prevent retry. Pending items are separate from the SQLite export, so keep the app and original drafts until you verify delivery.
+
+The folder must support hard links and exact readback. Some Files providers may not offer these operations. Closing the sheet does not cancel a write. If a provider stalls, other deliveries wait until it returns. A verified local copy alone cannot establish server-side delivery.
+
 ## Optional foreground sync
 
 Build for an actual iPhone with the Xcode build setting
@@ -204,6 +212,8 @@ pass on macOS without starting a node or opening a library.
 ```sh
 cd ios
 out=$(mktemp -d)
+swiftc App/OKFQueue.swift Tests/OKFQueueTests.swift -o "$out/okf"
+"$out/okf"
 swiftc App/SyncBatch.swift Tests/SyncBatchTests.swift -o "$out/check"
 "$out/check"
 swiftc App/DraftExport.swift Tests/DraftExportTests.swift -o "$out/export"
