@@ -107,6 +107,20 @@ if [[ ${2:-} == --send-to ]]; then
     press -d 30 'Orchid'
     press -k Return
     [[ $("$bin" get "$target") == $'Orchid\nSend only this  ' ]]
+    # A recent destination must wait for confirmation. Starring it must
+    # also leave both drafts alone until we confirm a new append.
+    press -M ctrl -M shift -k d -m shift -m ctrl
+    press -k 7
+    press -k Escape
+    press -M ctrl -M shift -k d -m shift -m ctrl
+    press -k F2 -k d
+    press -d 30 'Orchid'
+    press -k Return
+    [[ $("$bin" get "$target") == $'Orchid\nSend only this  ' ]]
+    press -M ctrl -M shift -k d -m shift -m ctrl
+    press -k 7
+    press -k Return
+    [[ $("$bin" get "$target") == $'Orchid\nSend only this  \nSend only this  ' ]]
     [[ $("$bin" get "$draft") == "$original" ]]
     press -M ctrl -k q -m ctrl
     wait "$app"

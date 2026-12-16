@@ -64,6 +64,7 @@ pub(crate) fn show(
         text,
         exclude,
         editing: Cell::new(false),
+        shortcuts: append::shortcuts(Library::global(cx).read(cx), exclude),
         favorites: RefCell::new(
             Library::global(cx)
                 .read(cx)
@@ -87,11 +88,68 @@ struct Picker {
     text: String,
     exclude: Option<DraftId>,
     editing: Cell<bool>,
+    shortcuts: Vec<append::Shortcut>,
     // Destination numbers are stable across sorting, languages and platforms.
     favorites: RefCell<String>,
 }
 
 impl Picker {
+    fn targets(self: &Rc<Self>, key: &str, w: &mut Window, cx: &mut App) -> bool {
+        if self.editing.get() {
+            if key != "d" {
+                return false;
+            }
+            w.close_dialog(cx);
+            append::manage(self.exclude, w, cx);
+        } else if let Some(target) = self.shortcuts.iter().find(|s| s.key == key) {
+            w.close_dialog(cx);
+            append::confirm(target, &self.text, w, cx);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn target_buttons(self: &Rc<Self>) -> Vec<Button> {
+        if self.editing.get() {
+            let picker = Rc::clone(self);
+            return vec![
+                Button::new("draft-stars")
+                    .small()
+                    .label(format!("D  {}", tr("Favorite drafts")))
+                    .on_click(move |_, w, cx| {
+                        picker.targets("d", w, cx);
+                    }),
+            ];
+        }
+        self.shortcuts
+            .iter()
+            .map(|s| {
+                let picker = Rc::clone(self);
+                let key = s.key;
+                let mark = if s.starred { "★" } else { "↶" };
+                let kind = if s.starred {
+                    tr("Favorite")
+                } else {
+                    tr("Recent")
+                };
+                let label = format!("{kind} · {} {}", tr("Append to draft"), s.title);
+                let mut short = s.title.chars().take(14).collect::<String>();
+                if short.len() < s.title.len() {
+                    short.push('…');
+                }
+                Button::new(gpui_kit::ElementId::Uuid(s.id.as_uuid()))
+                    .small()
+                    .label(format!("{mark} {key}  {short}"))
+                    .accessibility_label(label.clone())
+                    .tooltip(label)
+                    .on_click(move |_, w, cx| {
+                        picker.targets(key, w, cx);
+                    })
+            })
+            .collect()
+    }
+
     fn buttons(self: &Rc<Self>, keys: &FocusHandle) -> Div {
         let mut choices = [
             ("1", tr("Copy"), Destination::Clipboard),
@@ -134,6 +192,8 @@ impl Picker {
                     if !event.is_held {
                         picker.choose(key, *dest, w, cx);
                     }
+                } else if !event.is_held && picker.targets(key, w, cx) {
+                    cx.stop_propagation();
                 }
             })
             .children(choices.into_iter().map(|(key, label, dest)| {
@@ -152,6 +212,7 @@ impl Picker {
                     .selected(editing && pinned)
                     .on_click(move |_, w, cx| picker.choose(key, dest, w, cx))
             }))
+            .children(self.target_buttons())
             .child(
                 Button::new("send-favorites")
                     .small()

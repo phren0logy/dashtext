@@ -219,6 +219,8 @@ Press **1** to copy, **2** to save a Markdown file, **3** to save plain text or 
 
 Press **5** to find another draft by title or tag. Choose it to append the text on a new line. Your source draft is excluded. On macOS and Windows, press **6** to open the system share picker, then choose the receiving app.
 
+Press **F2** then **D** to add or remove a favorite draft. The next time you open Send To, **7–9** show up to three destinations, favorites first, followed by recent drafts. Confirm the title before appending. If the destination changed, choose it again.
+
 Use **Edit favorites** (**F2**) to star or unstar destinations by clicking them or pressing their numbers. Press **F2** again to finish. Favorites appear first on this device. Numbers stay the same, and editing favorites never sends text.
 
 Sending leaves Quick Capture open and doesn’t file it. Edits in another app affect only the saved copy.

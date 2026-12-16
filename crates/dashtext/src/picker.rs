@@ -36,14 +36,53 @@ pub struct Entry {
 
 impl Entry {
     pub fn new(d: &Draft, prefix: &str) -> Self {
-        let label = format!("{prefix}{}", d.title().chars().take(80).collect::<String>());
-        let search = format!("{} {}", d.title(), d.tags().join(" ")).to_lowercase();
-        Self {
-            id: d.id(),
-            label,
-            search,
-        }
+        Self::from_title(d.id(), d.title(), &d.tags().join(" "), prefix)
     }
+
+    fn from_title(id: DraftId, title: &str, tags: &str, prefix: &str) -> Self {
+        let label = format!("{prefix}{title:.80}");
+        let search = format!("{title} {tags}").to_lowercase();
+        Self { id, label, search }
+    }
+}
+
+pub fn append_entries(
+    library: &Library,
+    exclude: Option<DraftId>,
+    stars: &HashSet<DraftId>,
+    recent: &[DraftId],
+) -> anyhow::Result<Vec<Entry>> {
+    let pins = library.pins()?;
+    let mut entries = library.recent_titles(|id, title, tags| {
+        let prefix = if stars.contains(&id) {
+            "★  "
+        } else if recent.contains(&id) {
+            "↶  "
+        } else if pins.contains(&id) {
+            "📌  "
+        } else {
+            ""
+        };
+        Entry::from_title(id, title, tags, prefix)
+    })?;
+    if let Some(source) = exclude {
+        entries.retain(|entry| entry.id != source);
+    }
+    // Preserve access order within each group and pinned-first ties among favorites.
+    if !stars.is_empty() || !recent.is_empty() || !pins.is_empty() {
+        entries.sort_by_key(|entry| {
+            let rank = if stars.contains(&entry.id) {
+                0
+            } else {
+                recent
+                    .iter()
+                    .position(|id| *id == entry.id)
+                    .map_or(usize::MAX, |n| n + 1)
+            };
+            (rank, !pins.contains(&entry.id))
+        });
+    }
+    Ok(entries)
 }
 
 pub fn recent(library: &Library) -> anyhow::Result<(Vec<Draft>, HashSet<DraftId>)> {
@@ -230,9 +269,40 @@ impl ListDelegate for Picker {
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui_kit::test]
+    fn append_ranks_destinations_and_searches_beyond_the_label(cx: &mut gpui_kit::TestAppContext) {
+        let heading = format!("# {}Éclair", "β".repeat(80));
+        let _dir = crate::test_support::init(cx, &["Pin", "Recent", &heading, "Other", "Source"]);
+        cx.update(|cx| {
+            let library = Library::global(cx);
+            let lib = library.read(cx);
+            let (drafts, _) = recent(lib).expect("drafts");
+            let [source, other, star, last, pin]: &[Draft; 5] =
+                drafts.as_slice().try_into().expect("five drafts");
+            lib.toggle_pin(pin.id()).expect("pin");
+            let rows = append_entries(
+                lib,
+                Some(source.id()),
+                &HashSet::from([star.id()]),
+                &[last.id(), star.id()],
+            )
+            .expect("entries");
+            assert_eq!(
+                rows.iter().map(|row| row.id).collect::<Vec<_>>(),
+                [star.id(), last.id(), pin.id(), other.id()]
+            );
+            assert_eq!(rows[0].label, format!("★  {}", "β".repeat(80)));
+            assert!(rows[0].search.contains("éclair"));
+            assert_eq!(rows[1].label, "↶  Recent");
+            assert_eq!(rows[2].label, "📌  Pin");
+        });
+    }
+
     #[test]
     fn fuzzy_search_preserves_character_order() {
         assert!(score("résumé reading", "résrd").is_some());

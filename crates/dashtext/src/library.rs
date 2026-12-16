@@ -211,6 +211,13 @@ impl Library {
             .map(|draft| draft.id())
     }
 
+    pub fn recent_titles<T>(
+        &self,
+        map: impl FnMut(DraftId, &str, &str) -> T,
+    ) -> anyhow::Result<Vec<T>> {
+        Ok(self.store.recent_titles(map)?)
+    }
+
     pub fn setting(&self, key: &str) -> Option<String> {
         self.store.setting(key).unwrap_or_else(|e| {
             log::warn!("Unable to read {key}: {e}");

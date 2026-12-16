@@ -21,6 +21,36 @@ pub enum Batch<'a> {
 }
 
 impl Store {
+    /// Map non-trashed drafts in access order to picker rows. Borrow each
+    /// body from SQLite so only the title and space-separated tags escape.
+    pub fn recent_titles<T>(
+        &self,
+        mut map: impl FnMut(DraftId, &str, &str) -> T,
+    ) -> Result<Vec<T>> {
+        let mut query = self.conn.prepare(
+            "SELECT id, content, coalesce((
+                SELECT group_concat(tag, ' ') FROM (
+                    SELECT tag FROM draft_tags WHERE draft_id = drafts.id ORDER BY tag
+                )
+            ), '') FROM drafts WHERE folder != 'trash' ORDER BY accessed_at DESC, id DESC",
+        )?;
+        let mut rows = query.query([])?;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let id = id
+                .parse()
+                .map_err(|_error| StoreError::Corrupt("invalid draft id".into()))?;
+            let content = row
+                .get_ref(1)?
+                .as_str()
+                .map_err(|_error| StoreError::Corrupt("invalid draft content".into()))?;
+            let tags: String = row.get(2)?;
+            entries.push(map(id, crate::draft::title_of(content), &tags));
+        }
+        Ok(entries)
+    }
+
     /// Small title-only snapshot for desktop menus. Keep both groups visible
     /// even in a large library with many pinned drafts.
     pub fn panel_titles(&self) -> Result<Vec<(DraftId, String, bool)>> {
@@ -467,6 +497,36 @@ mod tests {
         assert_eq!(second.tags(), ["daily", "home", "work"]);
         assert!(second.is_flagged());
         assert!(store.setting("capture.buffer").expect("stash").is_none());
+    }
+
+    #[test]
+    fn recent_titles_match_full_drafts_including_long_headings_and_tags() {
+        let store = Store::open_in_memory().expect("store");
+        let content = format!("{}## {}β\nbody", "\n".repeat(600), "a".repeat(100));
+        store
+            .create_tagged(&content, Folder::Archive, false, "z, a/b")
+            .expect("archive");
+        store
+            .create_draft("plain", Folder::Inbox, false)
+            .expect("inbox");
+        store
+            .create_draft("gone", Folder::Trash, false)
+            .expect("trash");
+        let rows = store
+            .recent_titles(|id, title, tags| (id, title.to_owned(), tags.to_owned()))
+            .expect("titles");
+        let sort = crate::Sort {
+            key: crate::SortKey::Accessed,
+            ..crate::Sort::default()
+        };
+        let drafts = store.drafts(crate::Scope::All, sort).expect("drafts");
+        assert_eq!(
+            rows,
+            drafts
+                .iter()
+                .map(|d| (d.id(), d.title().to_owned(), d.tags().join(" ")))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]
