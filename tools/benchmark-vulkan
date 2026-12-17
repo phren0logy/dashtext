@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Compare Quick Capture startup with one unused Vulkan driver omitted.
+set -euo pipefail
+driver=${1:?Usage: tools/benchmark-vulkan MANIFEST_BASENAME [BINARY]}
+bin=${2:-target/release-fast/dashtext}
+if [[ ! $driver =~ ^[a-zA-Z0-9_.-]+\.json$ || ! -f /usr/share/vulkan/icd.d/$driver ]]; then
+    echo "Choose one installed manifest basename from /usr/share/vulkan/icd.d/" >&2
+    exit 2
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+unset VK_DRIVER_FILES VK_ICD_FILENAMES VK_ADD_DRIVER_FILES VK_LOADER_DRIVERS_SELECT VK_LOADER_DRIVERS_DISABLE
+unset DASHTEXT_BENCH_SYNC DASHTEXT_SCREENSHOTS DASHTEXT_TEST_THEMES
+export RUST_LOG=warn,dashtext=info,gpui_wgpu::wgpu_context=info
+for run in baseline filtered; do
+    echo "Running $run benchmark…" >&2
+    if [[ $run == filtered ]]; then
+        export VK_LOADER_DRIVERS_DISABLE="$driver"
+    fi
+    if ! just benchmark-desktop "$bin" >"$tmp/$run" 2>&1; then
+        cat "$tmp/$run" >&2
+        exit 1
+    fi
+    sed -n 's/^.*Selected GPU adapter: //p' "$tmp/$run" >"$tmp/$run.gpus"
+    if [[ $(wc -l <"$tmp/$run.gpus") != 5 ]]; then
+        echo "Could not verify GPUI adapter selection on all five launches." >&2
+        cat "$tmp/$run" >&2
+        exit 1
+    fi
+done
+mapfile -t adapters < <(sort -u "$tmp/"*.gpus)
+if [[ ${#adapters[@]} != 1 || ${adapters[0]} != *'(Vulkan)' ]]; then
+    echo "Expected one consistent Vulkan adapter. Observed:" >&2
+    printf '%s\n' "${adapters[@]}" >&2
+    exit 1
+fi
+echo "Selected GPU on all launches: ${adapters[0]}"
+for run in baseline filtered; do
+    if [[ $run == baseline ]]; then echo "Default discovery"; else echo "Omitting $driver"; fi
+    grep -E '^(First keystroke|New process median|Resident median)' "$tmp/$run"
+done

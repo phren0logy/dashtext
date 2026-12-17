@@ -9,8 +9,31 @@ use crate::paths::Paths;
 
 const INBOX: &str = "send.okf-inbox";
 
-pub(super) fn configured(cx: &App) -> bool {
-    Library::global(cx).read(cx).setting(INBOX).is_some()
+pub(super) fn configured(cx: &App) -> Option<PathBuf> {
+    Library::global(cx)
+        .read(cx)
+        .setting(INBOX)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+// Keep the picker useful offline. Never stat or canonicalize a remote path here.
+pub(super) fn caption(folder: Option<&Path>) -> (String, String) {
+    let Some(folder) = folder else {
+        return (
+            tr("Choose OKF inbox…").to_owned(),
+            tr("Choose the existing Inbox folder inside your OKF bundle").to_owned(),
+        );
+    };
+    let name = folder
+        .parent()
+        .and_then(Path::parent)
+        .and_then(|base| folder.strip_prefix(base).ok())
+        .unwrap_or(folder);
+    (
+        format!("OKF · {}", truncate(&name.to_string_lossy(), 22)),
+        format!("{} · {}", tr("OKF inbox…"), folder.display()),
+    )
 }
 
 pub(super) fn start(text: String, w: &mut Window, cx: &mut App) {
@@ -21,18 +44,14 @@ pub(super) fn start(text: String, w: &mut Window, cx: &mut App) {
 }
 
 fn open(paths: Paths, text: String, w: &mut Window, cx: &mut App) {
-    let folder = Library::global(cx)
-        .read(cx)
-        .setting(INBOX)
-        .map(PathBuf::from);
-    if let Some(folder) = folder.filter(|p| p.is_absolute()) {
+    if let Some(folder) = configured(cx) {
         Inbox::show(paths, text, folder, w, cx);
     } else {
-        choose(paths, text, w, cx);
+        choose(paths, text, None, w, cx);
     }
 }
 
-fn choose(paths: Paths, text: String, w: &mut Window, cx: &mut App) {
+fn choose(paths: Paths, text: String, previous: Option<PathBuf>, w: &mut Window, cx: &mut App) {
     let prompt = cx.prompt_for_paths(PathPromptOptions {
         files: false,
         directories: true,
@@ -54,7 +73,11 @@ fn choose(paths: Paths, text: String, w: &mut Window, cx: &mut App) {
                 }
                 Inbox::show(paths, text, folder, w, cx);
             }
-            Ok(None) => {}
+            Ok(None) => {
+                if let Some(previous) = previous {
+                    Inbox::show(paths, text, previous, w, cx);
+                }
+            }
             Err(err) => report(w, cx, tr("Couldn’t open OKF inbox."), &err),
         });
     })
@@ -114,7 +137,7 @@ impl Inbox {
                 .child(status)
                 .when(matches!(inbox.count.get(), Some(Ok(1..))), |dialog| {
                     dialog.child(div().text_sm().child(tr(
-                        "Retry sends the saved copies. Save new note creates another file.",
+                        "Retry sends the queued copies to this folder. Saving again creates another file. Changing folders leaves these copies pending.",
                     )))
                 })
                 .child(
@@ -162,7 +185,7 @@ impl Inbox {
         let paths = self.paths.clone();
         let text = self.text.clone();
         if key == "3" {
-            choose(paths, text, w, cx);
+            choose(paths, text, Some(self.folder.clone()), w, cx);
             return;
         }
         let folder = self.folder.clone();
@@ -225,6 +248,16 @@ mod tests {
     use super::*;
     use crate::test_support;
 
+    #[test]
+    fn caption_distinguishes_inboxes_without_accessing_the_mount() {
+        let folder = Path::new("offline").join("Personal").join("Inbox");
+        let (short, full) = caption(Some(&folder));
+        assert!(short.contains("Personal") && short.contains("Inbox"));
+        assert!(!short.contains("offline"));
+        assert!(full.ends_with(&folder.display().to_string()));
+        assert_eq!(caption(None).0, tr("Choose OKF inbox…"));
+    }
+
     #[gpui_kit::test]
     fn remember_folder_cancel_and_retry_exact_snapshot(cx: &mut gpui_kit::TestAppContext) {
         let dir = test_support::init(cx, &["Unrelated draft"]);
@@ -263,6 +296,23 @@ mod tests {
         std::fs::create_dir(&folder).expect("online");
         show(cx, "");
         press(cx, "1");
+        press(cx, "3");
+        cx.simulate_path_prompt_response(|_| None);
+        cx.run_until_parked();
+        assert_eq!(cx.update(|c| configured(c)), Some(folder.clone()));
+        assert_eq!(okf::pending(&paths, &folder).expect("still queued"), 1);
+        let other = dir.path().join("Elsewhere");
+        std::fs::create_dir(&other).expect("other folder");
+        press(cx, "3");
+        cx.simulate_path_prompt_response(|_| Some(vec![other.clone()]));
+        cx.run_until_parked();
+        assert_eq!(cx.update(|c| configured(c)), Some(other.clone()));
+        press(cx, "2");
+        assert_eq!(okf::pending(&paths, &folder).expect("original queue"), 1);
+        std::fs::remove_dir(&other).expect("nothing sent to new folder");
+        press(cx, "3");
+        cx.simulate_path_prompt_response(|_| Some(vec![folder.clone()]));
+        cx.run_until_parked();
         press(cx, "2");
         assert_eq!(okf::pending(&paths, &folder).expect("retried"), 0);
         let files = std::fs::read_dir(&folder)

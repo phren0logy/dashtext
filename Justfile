@@ -58,6 +58,11 @@ package-arch:
 test-agent binary="target/release-fast/dashtext":
     python3 tools/test-agent.py "$1"
 
+# Check offline capture, retry and proposal review with disposable libraries.
+[positional-arguments]
+test-okf binary="target/release-fast/dashtext":
+    python3 tools/test-okf-workflow.py "$1"
+
 # Test an existing Linux build under a disposable headless Sway compositor.
 [positional-arguments]
 test-wayland binary="target/release-fast/dashtext":

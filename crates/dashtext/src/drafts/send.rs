@@ -58,8 +58,9 @@ pub(crate) fn show(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let inbox = folder::configured(cx);
     if text.is_empty() {
-        if folder::configured(cx) {
+        if inbox.is_some() {
             folder::start(text, window, cx);
         } else {
             window.push_notification(Notification::info(tr("Empty draft")), cx);
@@ -69,6 +70,7 @@ pub(crate) fn show(
     let picker = Rc::new(Picker {
         text,
         exclude,
+        inbox: folder::caption(inbox.as_deref()),
         editing: Cell::new(false),
         shortcuts: append::shortcuts(Library::global(cx).read(cx), exclude),
         favorites: RefCell::new(
@@ -93,6 +95,7 @@ const FAVORITES: &str = "send.favorites";
 struct Picker {
     text: String,
     exclude: Option<DraftId>,
+    inbox: (String, String),
     editing: Cell<bool>,
     shortcuts: Vec<append::Shortcut>,
     // Destination numbers are stable across sorting, languages and platforms.
@@ -169,13 +172,14 @@ impl Picker {
             ("5", tr("Append to draft"), Destination::Append),
             #[cfg(any(target_os = "macos", windows))]
             ("6", tr("Share…"), Destination::System),
-            ("0", tr("OKF inbox…"), Destination::Folder),
+            ("0", self.inbox.0.as_str(), Destination::Folder),
         ];
         let editing = self.editing.get();
         let favorites = self.favorites.borrow();
         if !editing {
             choices.sort_by_key(|(key, _, _)| !favorites.contains(key));
         }
+        let shortcuts = choices.map(|(key, _, dest)| (key, dest));
         let picker = Rc::clone(self);
         let toggle = Rc::clone(self);
         h_flex()
@@ -192,9 +196,7 @@ impl Picker {
                     if !event.is_held {
                         picker.toggle(w);
                     }
-                } else if let Some((_, _, dest)) =
-                    choices.iter().find(|(digit, _, _)| *digit == key)
-                {
+                } else if let Some((_, dest)) = shortcuts.iter().find(|(digit, _)| *digit == key) {
                     cx.stop_propagation();
                     if !event.is_held {
                         picker.choose(key, *dest, w, cx);
@@ -216,6 +218,11 @@ impl Picker {
                 Button::new(key)
                     .small()
                     .label(format!("{star}{key}  {label}"))
+                    .when(matches!(dest, Destination::Folder), |button| {
+                        button
+                            .tooltip(self.inbox.1.clone())
+                            .accessibility_label(format!("{star}{key}  {}", self.inbox.1))
+                    })
                     .selected(editing && pinned)
                     .on_click(move |_, w, cx| picker.choose(key, dest, w, cx))
             }))

@@ -1,7 +1,8 @@
 {
   "Checking pending notes…": "Checking pending notes…",
   "Couldn’t check pending notes.": "Couldn’t check pending notes.",
-  "Retry sends the saved copies. Save new note creates another file.": "Retry sends the saved copies. Save new note creates another file.",
+  "Retry sends the queued copies to this folder. Saving again creates another file. Changing folders leaves these copies pending.": "Retry sends the queued copies to this folder. Saving again creates another file. Changing folders leaves these copies pending.",
+  "Choose OKF inbox…": "Choose OKF inbox…",
   "Retrying pending notes…": "Retrying pending notes…",
   "Queued locally. Use Retry pending.": "Queued locally. Use Retry pending.",
   "Retry incomplete.": "Retry incomplete.",

@@ -118,6 +118,29 @@ build reads the private database and cannot see later group writes. The
 extension uses an offline Rust build. Tailscale credentials stay in the
 main app’s private Application Support directory.
 
+### Try a round trip with T3
+
+Use a fictional note for the first test. Shared text can persist in T3 and
+in the model provider’s history. Save the original before leaving Dashtext.
+
+1. In Dashtext, choose **Share Selection** for an excerpt or **Share Text**
+   for the whole note. Choose T3 if it appears in the system share sheet.
+2. Inspect the destination and the entire T3 composer. Shared text may join
+   an unfinished request. Remove unrelated text and choose the intended
+   project and agent. For example, ask for a two-line invitation based on
+   a seed exchange on March 6 at 10 AM in the Cedar Room. Send explicitly.
+3. Use **Share response** on the individual reply. Check for private commentary
+   or extra text before sharing. Choose Dashtext, then **Review later**.
+4. Open the incoming tray. Review and save as a separate Inbox draft.
+   Keep any unfinished capture separate. Compare with the original before
+   accepting changes.
+
+This is a manual handoff through the [T3 composer](https://github.com/pingdotgg/t3code/blob/f8bb70f05e99ebe10e4c8548f7be11e2237e4fb5/apps/mobile/src/features/sharing/IncomingShareProvider.tsx).
+The [reply share action](https://github.com/pingdotgg/t3code/blob/f8bb70f05e99ebe10e4c8548f7be11e2237e4fb5/apps/mobile/src/features/threads/ThreadFeed.tsx#L664-L683)
+sends text without a Dashtext draft ID. Confirm the original yourself.
+If either app is missing in the share sheet, copy the selected text and
+paste it into a new request or capture. Check T3 for a pending request before retrying.
+
 ## Build on Apple Silicon
 
 Use Xcode with an iOS simulator runtime, XcodeGen and a rustup toolchain meeting

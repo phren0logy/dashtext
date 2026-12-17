@@ -3,10 +3,18 @@
 //! Use panel-only actions so a native command can never edit that library.
 use gpui_kit::Action;
 use gpui_kit::AnyWindowHandle;
+use gpui_kit::App;
+use gpui_kit::Menu;
+use gpui_kit::MenuItem;
 use gpui_kit::Window;
 use gpui_kit::WindowId;
+use gpui_kit::component::input;
 
-use super::*;
+use super::MenuState;
+use super::clipboard_item;
+use super::native_menus;
+use crate::commands;
+use crate::i18n::tr;
 
 #[derive(Clone, Action)]
 #[action(no_json, no_register)]
@@ -143,6 +151,7 @@ pub(crate) fn activation(window: &Window, flagged: bool, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    use dashtext_core::Folder;
     use gpui_kit::AppContext as _;
     use gpui_kit::TestAppContext;
 

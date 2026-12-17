@@ -18,6 +18,13 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+## 0.15.0 — release candidate
+
+- Send a selection, capture or reviewed result to a chosen OKF v0.3 inbox. Desktop and CLI share a local queue. Retry writes the original snapshot under its original name and checks the final contents before clearing it.
+- Show note titles from the Markdown body while preserving front matter when editing and exporting.
+- Pin frequent append destinations. The picker loads titles without keeping full draft bodies in memory.
+- The experimental iPhone source adds an independent OKF queue, opt-in foreground sync, dictation settings and library backup. Files providers must support safe publication and readback.
+
 ## 0.14.0 — 2026-12-16
 
 - Open **Send To…** with **Ctrl+Shift+D** (**Cmd+Shift+D** on Mac) in Quick Capture, the editor or result review. Send selected text or the reviewed result without changing the source.

@@ -1,7 +1,8 @@
 {
   "Checking pending notes…": "Comprobando notas pendientes…",
   "Couldn’t check pending notes.": "No se pudieron comprobar las notas pendientes.",
-  "Retry sends the saved copies. Save new note creates another file.": "Reintentar envía las copias guardadas. Guardar una nota nueva crea otro archivo.",
+  "Retry sends the queued copies to this folder. Saving again creates another file. Changing folders leaves these copies pending.": "Reintentar envía las copias pendientes a esta carpeta. Guardar de nuevo crea otro archivo. Si cambias de carpeta, las copias siguen pendientes.",
+  "Choose OKF inbox…": "Elegir bandeja OKF…",
   "Retrying pending notes…": "Reintentando el envío de notas pendientes…",
   "Queued locally. Use Retry pending.": "En cola local. Reintenta el envío.",
   "Retry incomplete.": "Reintento incompleto.",

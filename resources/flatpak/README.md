@@ -52,10 +52,10 @@ To repeat the staging test against a complete trusted release directory from the
 
 ## Verify the published release
 
-From the matching checkout, point both checks at the complete local release directory. For v0.14.0 this downloads about 200 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
+From the matching checkout, point both checks at the complete local release directory. Once published, this downloads about 200 MiB from public GitHub endpoints. It needs no account and writes nothing to the release.
 
 ```sh
-release=target/release-arch/dashtext-omarchy-0.14.0
+release=target/release-arch/dashtext-omarchy-0.15.0
 DASHTEXT_RELEASE_DIR="$release" DASHTEXT_FLATHUB_DIR="$release" just test-release
 ```
 
@@ -79,7 +79,7 @@ flatpak-builder --sandbox --state-dir="$work/state" --repo="$work/repo" \
     "$work/app" "$manifest"
 flatpak-builder-lint repo "$work/repo"
 flatpak build-bundle "$work/repo" "$work/$id.flatpak" "$id"
-tools/test-flatpak --previous /path/to/previous.flatpak --expected-version 0.14.0 "$work/$id.flatpak"
+tools/test-flatpak --previous /path/to/previous.flatpak --expected-version 0.15.0 "$work/$id.flatpak"
 ```
 
 ## Test an installed bundle

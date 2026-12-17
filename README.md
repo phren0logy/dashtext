@@ -19,6 +19,11 @@ Dashtext is an open-source desktop app for quick capture and keyboard-driven tex
 > [!IMPORTANT]
 > **[Back up your library](#back-up-and-recover-a-library) before upgrading.** Native Linux, Mac and Windows builds [sync drafts](#draft-sync) by default between eligible devices on your Tailscale account. To start offline, quit Dashtext and run `DASHTEXT_SYNC_OFF=1 dashtext inbox`. Keep your pre-upgrade backup for rollback. The old Tauri 0.3 database cannot be imported directly.
 
+## Coming in 0.15.0
+
+- Send text to an [OKF Markdown inbox](#capture-to-an-okf-folder) with **Send To → 0**. If delivery fails after queuing, choose **Retry pending** in the same folder to avoid a second copy.
+- Pin frequently used drafts in the append picker. Large libraries use less memory when choosing a destination.
+
 ## What’s new in 0.14.0
 
 - Open **Send To…** with **Ctrl+Shift+D** (**Cmd+Shift+D** on Mac) in Quick Capture, the editor or result review. Send selected text or the reviewed result without changing the source.
@@ -469,7 +474,7 @@ To build locally on Omarchy or x86-64 Arch Linux, run these commands from this c
 
 ```bash
 just package-arch
-sudo pacman -U target/arch/dashtext-omarchy-0.14.0-1-x86_64.pkg.tar.zst
+sudo pacman -U target/arch/dashtext-omarchy-0.15.0-1-x86_64.pkg.tar.zst
 ```
 
 If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.
@@ -687,6 +692,8 @@ HEDDLY_TEST_BIN="$(command -v heddly)" cargo test -p dashtext -- --ignored share
 `tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to Quick Capture focus, checks the first keystroke on each launch, and records windowless memory (RSS and PSS) and five seconds of idle CPU. The virtual keyboard connects before launch and types as soon as Sway reports focus. Set `DASHTEXT_BENCH_KEY_DELAY_MS=150` to test delayed input. The delay is excluded from focus timings. On a connected Tailscale device, use `DASHTEXT_BENCH_SYNC=1 just benchmark-desktop` to include discovery. The benchmark hides all peers so it cannot exchange drafts. Add `DASHTEXT_BENCH_WRITER=1` to hold a database write lock until Quick Capture receives focus on subsequent launches.
 
 Look for GPUI’s **Selected GPU** line in each run. A headless compositor can fall back to software even when a hardware adapter is listed. Unset `RUST_LOG` to use the benchmark’s default diagnostics. To try a GPU-backed headless compositor, use `DASHTEXT_BENCH_DRM_DEVICE=/dev/dri/renderD128 just benchmark-desktop` with the render node for your GPU.
+
+If cold launches are slow and an unused GPU driver is installed, compare startup with and without its Vulkan manifest. For example, on an AMD-only machine with an unused NVIDIA driver, run `DASHTEXT_BENCH_DRM_DEVICE=/dev/dri/renderD128 tools/benchmark-vulkan nvidia_icd.json`. Use your own render node and an exact filename from `/usr/share/vulkan/icd.d/`. The tool checks that GPUI selected the same Vulkan adapter throughout both runs. If the filtered run is consistently faster, try `env VK_LOADER_DRIVERS_DISABLE=nvidia_icd.json dashtext capture` with Dashtext fully quit. This setting applies to the launched process and its children. Avoid setting it globally or hiding a driver your machine needs.
 
 To refresh the two desktop screenshots from synthetic drafts, run `DASHTEXT_SCREENSHOTS="$PWD/assets" just test-wayland` with a built binary and Omarchy’s Tokyo Night theme installed. This mode writes the screenshots and skips the interaction tests.
 

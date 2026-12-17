@@ -442,14 +442,26 @@ press -M ctrl -k q -m ctrl
 wait "$app"
 unset app
 
+# A 500 ms keyboard pause leaves little margin after the editor's 400 ms
+# debounce. Wait for the exact saved text without sending another key.
+expect_autosave() {
+    local attempt
+    for ((attempt=0; attempt<20; attempt++)); do
+        kill -0 "$app"
+        if [[ $(sql "$1") == "$2" ]]; then return; fi
+        sleep .05
+    done
+    expect "$1" "$2"
+}
+
 # Check list continuation with real keyboard input and an autosave.
 launch
 press -M ctrl -k n -m ctrl
 press -d 20 '1. [x] First' -k Return -k Tab 'Second'
-expect "SELECT count(*) FROM drafts WHERE content='1. [x] First
+expect_autosave "SELECT count(*) FROM drafts WHERE content='1. [x] First
   2. [ ] Second'" 1
 press -M shift -k Tab -m shift -k Return -k Return 'Done'
-expect "SELECT count(*) FROM drafts WHERE content='1. [x] First
+expect_autosave "SELECT count(*) FROM drafts WHERE content='1. [x] First
 2. [ ] Second
 Done'" 1
 
@@ -458,12 +470,12 @@ press -M ctrl -k p -m ctrl
 press -d 20 ' in preview'
 press -M ctrl -M shift -k m -m shift -m ctrl
 press -d 20 '!'
-expect "SELECT count(*) FROM drafts WHERE content LIKE '%Done in preview!'" 1
+expect_autosave "SELECT count(*) FROM drafts WHERE content LIKE '%Done in preview!'" 1
 
 # Move out of the last table cell and type into the new row.
 press -M ctrl -k n -m ctrl
 press -d 15 '| A | B |' -k Return '| --- | --- |' -k Return '| one | two |' -k Left -k Left -k Tab 'extra'
-expect "SELECT count(*) FROM drafts WHERE content LIKE '%| one | two |
+expect_autosave "SELECT count(*) FROM drafts WHERE content LIKE '%| one | two |
 | extra%'" 1
 
 # The processing bar regains focus after editing local tags.
