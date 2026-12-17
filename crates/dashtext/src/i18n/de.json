@@ -1,4 +1,11 @@
 {
+  "Checking pending notes…": "Ausstehende Notizen werden geprüft…",
+  "Couldn’t check pending notes.": "Ausstehende Notizen konnten nicht geprüft werden.",
+  "Retry sends the saved copies. Save new note creates another file.": "Beim erneuten Versuch werden die gespeicherten Kopien gesendet. Eine neue Notiz erzeugt eine weitere Datei.",
+  "Retrying pending notes…": "Ausstehende Notizen werden erneut gesendet…",
+  "Queued locally. Use Retry pending.": "Lokal vorgemerkt. Erneut senden.",
+  "Retry incomplete.": "Erneuter Versuch unvollständig.",
+  "Couldn’t queue this note.": "Notiz konnte nicht vorgemerkt werden.",
   "Saving to OKF inbox…": "Speichern im OKF-Eingang…",
   "OKF inbox…": "OKF-Eingang…",
   "Couldn’t open OKF inbox.": "OKF-Eingang konnte nicht geöffnet werden.",

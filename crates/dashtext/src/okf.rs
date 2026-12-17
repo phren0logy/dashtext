@@ -31,12 +31,21 @@ pub fn capture(paths: &Paths, folder: &Path, text: &str) -> Result<String> {
     Ok(format!("{id}.md"))
 }
 
+/// The outbox entry exists. Starting a new capture would duplicate it.
+#[derive(Debug)]
+pub struct Pending(DraftId);
+
+impl std::fmt::Display for Pending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Pending {}.md. Retry in the same folder", self.0)
+    }
+}
+
 pub fn save(paths: &Paths, folder: &Path, note: &str, offline: bool) -> Result<DraftId> {
     let queue = queue_for(paths, folder)?;
     let id = enqueue(&queue, note.as_bytes())?;
     if !offline {
-        deliver(&queue, folder, id)
-            .with_context(|| format!("Pending {id}.md. Retry in the same folder"))?;
+        deliver(&queue, folder, id).context(Pending(id))?;
     }
     Ok(id)
 }
@@ -155,7 +164,7 @@ fn enqueue(queue: &Path, bytes: &[u8]) -> Result<DraftId> {
     stage(queue, bytes)?.persist_noclobber(queue.join(format!("{id}.pending")))?;
     // Flush newly created queue components as well as the capture.
     for dir in queue.ancestors().take(3) {
-        sync_dir(dir)?;
+        sync_dir(dir).context(Pending(id))?;
     }
     Ok(id)
 }
@@ -272,6 +281,18 @@ mod tests {
 #[cfg(test)]
 mod workflow {
     use super::*;
+
+    #[test]
+    fn only_a_queued_capture_suggests_retry() {
+        let home = tempfile::tempdir().expect("home");
+        let paths = Paths::in_dir(home.path());
+        let folder = home.path().join("Inbox");
+        let failure = capture(&paths, &folder, " ").expect_err("blank capture");
+        assert!(!failure.is::<Pending>());
+        let offline = capture(&paths, &folder, "first").expect_err("offline");
+        assert!(offline.is::<Pending>());
+        assert_eq!(pending(&paths, &folder).expect("count"), 1);
+    }
 
     #[test]
     fn busy_provider_leaves_new_captures_available_for_retry() {

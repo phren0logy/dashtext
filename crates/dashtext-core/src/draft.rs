@@ -209,7 +209,7 @@ impl Draft {
         self.modified_at
     }
 
-    /// The first non-blank line, without Markdown heading markers.
+    /// The first non-blank body line, without Markdown heading markers.
     ///
     /// Empty when the draft has no visible text.
     #[must_use]
@@ -252,11 +252,37 @@ impl TextStats {
     }
 }
 
+// Only recognize a bounded, closed OKF header for display. Keep the original
+// bytes for editing and export. Never treat metadata as library settings.
+fn display_body(content: &str) -> &str {
+    let Some(header) = content
+        .strip_prefix("---\n")
+        .or_else(|| content.strip_prefix("---\r\n"))
+    else {
+        return content;
+    };
+    let mut typed = false;
+    let mut offset = 0;
+    let prefix = &header[..header.floor_char_boundary(16_384)];
+    for line in prefix.split_inclusive('\n') {
+        offset += line.len();
+        if line == "---\n" || line == "---\r\n" {
+            return if typed { &header[offset..] } else { content };
+        }
+        if let Some(value) = line.strip_prefix("type:") {
+            typed = value.starts_with([' ', '\t'])
+                && !value.trim().is_empty()
+                && !value.trim_start().starts_with('#');
+        }
+    }
+    content
+}
+
 /// Returns the display title of `content`: its first non-blank line with any
 /// leading Markdown heading markers removed.
 #[must_use]
 pub(crate) fn title_of(content: &str) -> &str {
-    content
+    display_body(content)
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
@@ -275,7 +301,7 @@ fn strip_heading_marker(line: &str) -> &str {
 }
 
 fn preview_of(content: &str, max_chars: usize) -> String {
-    let mut lines = content
+    let mut lines = display_body(content)
         .lines()
         .map(str::trim)
         .skip_while(|line| line.is_empty());
@@ -307,6 +333,21 @@ fn preview_of(content: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn okf_headers_do_not_hide_the_note_title_or_preview() {
+        let note = "---\r\nunknown: [keep]\r\ntype: Note\r\n---\r\n# Invitation\r\nBring seeds.";
+        assert_eq!(title_of(note), "Invitation");
+        assert_eq!(preview_of(note, 40), "Bring seeds.");
+        for plain in [
+            "---\ntype: Note\nUnclosed",
+            "---\n  type: Note\n---\nNested",
+            "---\ntext\n---\nbody",
+            "---\ntype: # none\n---\nbody",
+        ] {
+            assert_eq!(title_of(plain), "---");
+        }
+    }
 
     #[test]
     fn title_is_first_non_blank_line() {

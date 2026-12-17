@@ -65,7 +65,7 @@ struct Inbox {
     paths: Paths,
     text: String,
     folder: PathBuf,
-    count: Cell<Option<usize>>,
+    count: Cell<Option<Result<usize, ()>>>,
 }
 
 impl Inbox {
@@ -83,10 +83,12 @@ impl Inbox {
                 .await;
             _ = cx.update(|w, cx| match count {
                 Ok(n) => {
-                    updating.count.set(Some(n));
+                    updating.count.set(Some(Ok(n)));
                     w.refresh();
                 }
                 Err(err) => {
+                    updating.count.set(Some(Err(())));
+                    w.refresh();
                     w.push_notification(Notification::error(format!("{err:#}")), cx);
                 }
             });
@@ -96,10 +98,11 @@ impl Inbox {
         let keys = focus.clone();
         w.open_dialog(cx, move |dialog, _, _| {
             let handler = Rc::clone(&inbox);
-            let count = inbox
-                .count
-                .get()
-                .map_or_else(|| "…".to_owned(), |n| n.to_string());
+            let status = match inbox.count.get() {
+                None => tr("Checking pending notes…").to_owned(),
+                Some(Err(())) => tr("Couldn’t check pending notes.").to_owned(),
+                Some(Ok(n)) => tr("Pending in this inbox · %1").replace("%1", &n.to_string()),
+            };
             let actions = [
                 ("1", tr("Save new note")),
                 ("2", tr("Retry pending")),
@@ -108,7 +111,12 @@ impl Inbox {
             dialog
                 .title(tr("OKF inbox…"))
                 .child(div().text_sm().child(inbox.folder.display().to_string()))
-                .child(tr("Pending in this inbox · %1").replace("%1", &count))
+                .child(status)
+                .when(matches!(inbox.count.get(), Some(Ok(1..))), |dialog| {
+                    dialog.child(div().text_sm().child(tr(
+                        "Retry sends the saved copies. Save new note creates another file.",
+                    )))
+                })
                 .child(
                     h_flex()
                         .gap_1()
@@ -141,7 +149,7 @@ impl Inbox {
     fn disabled(&self, key: &str) -> bool {
         match key {
             "1" => self.text.trim().is_empty(),
-            "2" => self.count.get().unwrap_or_default() == 0,
+            "2" => !matches!(self.count.get(), Some(Ok(1..))),
             _ => false,
         }
     }
@@ -159,6 +167,7 @@ impl Inbox {
         }
         let folder = self.folder.clone();
         let retry = key == "2";
+        let destination = folder.display().to_string();
         let request = DraftId::default().to_string();
         let format = if retry {
             tr("Notes delivered · %1")
@@ -166,7 +175,12 @@ impl Inbox {
             tr("Saved %1")
         };
         w.push_notification(
-            Notification::info(tr("Saving to OKF inbox…"))
+            Notification::info(destination.clone())
+                .title(if retry {
+                    tr("Retrying pending notes…")
+                } else {
+                    tr("Saving to OKF inbox…")
+                })
                 .id1::<Inbox>(request.clone())
                 .autohide(false),
             cx,
@@ -184,7 +198,18 @@ impl Inbox {
             _ = cx.update(|w, cx| {
                 let notice = match result {
                     Ok(message) => Notification::success(message),
-                    Err(err) => Notification::error(format!("{err:#}")),
+                    Err(err) if err.is::<okf::Pending>() => {
+                        Notification::warning(format!("{destination}\n{}", err.root_cause()))
+                            .title(tr("Queued locally. Use Retry pending."))
+                            .autohide(false)
+                    }
+                    Err(err) => {
+                        Notification::error(format!("{destination}\n{err:#}")).title(if retry {
+                            tr("Retry incomplete.")
+                        } else {
+                            tr("Couldn’t queue this note.")
+                        })
+                    }
                 };
                 w.push_notification(notice.id1::<Inbox>(request), cx);
             });

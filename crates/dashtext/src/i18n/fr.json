@@ -1,4 +1,11 @@
 {
+  "Checking pending notes…": "Vérification des notes en attente…",
+  "Couldn’t check pending notes.": "Impossible de vérifier les notes en attente.",
+  "Retry sends the saved copies. Save new note creates another file.": "Réessayer envoie les copies enregistrées. Enregistrer une nouvelle note crée un autre fichier.",
+  "Retrying pending notes…": "Nouvel envoi des notes en attente…",
+  "Queued locally. Use Retry pending.": "En attente sur cet appareil. Réessayez l’envoi.",
+  "Retry incomplete.": "Nouvel envoi incomplet.",
+  "Couldn’t queue this note.": "Impossible de mettre cette note en attente.",
   "Saving to OKF inbox…": "Enregistrement dans la boîte de réception OKF…",
   "OKF inbox…": "Réception OKF…",
   "Couldn’t open OKF inbox.": "Impossible d’ouvrir la boîte de réception OKF.",
