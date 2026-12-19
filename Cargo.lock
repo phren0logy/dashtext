@@ -2503,6 +2503,7 @@ dependencies = [
  "http",
  "http-body-util",
  "if-addrs",
+ "libc",
  "log",
  "markdown",
  "notify",

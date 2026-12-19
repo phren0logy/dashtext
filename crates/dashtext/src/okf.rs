@@ -25,8 +25,13 @@ fn queue_for(paths: &Paths, folder: &Path) -> Result<PathBuf> {
     Ok(queue)
 }
 
-pub fn capture(paths: &Paths, folder: &Path, text: &str) -> Result<String> {
-    let note = render(text, &[], None, &[])?;
+pub fn capture(paths: &Paths, folder: &Path, text: &str, source: Option<&str>) -> Result<String> {
+    let note = if let Some(name) = source {
+        let resource = format!("./{name}");
+        render_note(text, &[], None, &[resource], true)?
+    } else {
+        render(text, &[], None, &[])?
+    };
     let id = save(paths, folder, &note, false)?;
     Ok(format!("{id}.md"))
 }
@@ -105,6 +110,16 @@ pub fn render(
     resource: Option<&url::Url>,
     sources: &[String],
 ) -> Result<String> {
+    render_note(body, tags, resource, sources, false)
+}
+
+fn render_note(
+    body: &str,
+    tags: &[String],
+    resource: Option<&url::Url>,
+    sources: &[String],
+    proposal: bool,
+) -> Result<String> {
     use std::fmt::Write as _;
     ensure!(!body.trim().is_empty(), "empty capture");
     for value in tags.iter().chain(sources) {
@@ -117,6 +132,9 @@ pub fn render(
         );
     }
     let mut note = String::from("---\ntype: Note\n");
+    if proposal {
+        note.push_str("status: draft\n");
+    }
     if !tags.is_empty() {
         writeln!(note, "tags: {}", serde_json::to_string(tags)?)?;
     }
@@ -287,9 +305,9 @@ mod workflow {
         let home = tempfile::tempdir().expect("home");
         let paths = Paths::in_dir(home.path());
         let folder = home.path().join("Inbox");
-        let failure = capture(&paths, &folder, " ").expect_err("blank capture");
+        let failure = capture(&paths, &folder, " ", None).expect_err("blank capture");
         assert!(!failure.is::<Pending>());
-        let offline = capture(&paths, &folder, "first").expect_err("offline");
+        let offline = capture(&paths, &folder, "first", None).expect_err("offline");
         assert!(offline.is::<Pending>());
         assert_eq!(pending(&paths, &folder).expect("count"), 1);
     }
@@ -301,7 +319,7 @@ mod workflow {
         let folder = home.path().join("Inbox");
         fs::create_dir(&folder).expect("inbox");
         let lock = publication_lock(&queue_for(&paths, &folder).expect("queue")).expect("lock");
-        assert!(capture(&paths, &folder, "new").is_err());
+        assert!(capture(&paths, &folder, "new", None).is_err());
         assert_eq!(pending(&paths, &folder).expect("count"), 1);
         assert_eq!(folder.read_dir().expect("list").count(), 0);
         drop(lock);
@@ -313,7 +331,7 @@ mod workflow {
         let home = tempfile::tempdir().expect("fixture");
         let paths = Paths::in_dir(home.path());
         let folder = home.path().join("Inbox");
-        assert!(capture(&paths, &folder, "β  \n").is_err());
+        assert!(capture(&paths, &folder, "β  \n", None).is_err());
         assert_eq!(pending(&paths, &folder).expect("count"), 1);
         assert_eq!(retry(&paths, home.path()).expect("other"), 0);
         fs::create_dir(&folder).expect("mount");
@@ -324,7 +342,7 @@ mod workflow {
         assert_eq!(pending(&paths, &folder).expect("remaining"), 1);
         assert_eq!(fs::read_to_string(conflict).expect("existing"), "existing");
         assert_eq!(folder.read_dir().expect("list").count(), 2);
-        let name = capture(&paths, &folder, "new").expect("online");
+        let name = capture(&paths, &folder, "new", None).expect("online");
         assert_eq!(
             fs::read_to_string(folder.join(name)).expect("new"),
             "---\ntype: Note\n---\nnew"

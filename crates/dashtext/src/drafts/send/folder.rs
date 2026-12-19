@@ -1,4 +1,5 @@
 //! Explicit Send To destination. Never infer a folder from the draft.
+mod live;
 use std::path::PathBuf;
 
 use gpui_kit::PathPromptOptions;
@@ -88,6 +89,7 @@ struct Inbox {
     paths: Paths,
     text: String,
     folder: PathBuf,
+    live: live::Live,
     count: Cell<Option<Result<usize, ()>>>,
 }
 
@@ -97,8 +99,10 @@ impl Inbox {
             paths: paths.clone(),
             text,
             folder: folder.clone(),
+            live: live::Live::default(),
             count: Cell::new(None),
         });
+        live::Live::start(&inbox, w, cx);
         let updating = Rc::clone(&inbox);
         w.spawn(cx, async move |cx| {
             let count = cx
@@ -135,6 +139,7 @@ impl Inbox {
                 .title(tr("OKF inbox…"))
                 .child(div().text_sm().child(inbox.folder.display().to_string()))
                 .child(status)
+                .child(live::Live::view(&inbox))
                 .when(matches!(inbox.count.get(), Some(Ok(1..))), |dialog| {
                     dialog.child(div().text_sm().child(tr(
                         "Retry sends the queued copies to this folder. Saving again creates another file. Changing folders leaves these copies pending.",
@@ -181,21 +186,27 @@ impl Inbox {
         if self.disabled(key) {
             return;
         }
-        w.close_dialog(cx);
-        let paths = self.paths.clone();
-        let text = self.text.clone();
         if key == "3" {
+            w.close_dialog(cx);
+            let paths = self.paths.clone();
+            let text = self.text.clone();
             choose(paths, text, Some(self.folder.clone()), w, cx);
             return;
         }
+        self.publish(key == "2", None, w, cx);
+    }
+
+    fn publish(&self, retry: bool, source: Option<String>, w: &mut Window, cx: &mut App) {
+        w.close_dialog(cx);
+        let paths = self.paths.clone();
+        let text = self.text.clone();
         let folder = self.folder.clone();
-        let retry = key == "2";
         let destination = folder.display().to_string();
         let request = DraftId::default().to_string();
         let format = if retry {
-            tr("Notes delivered · %1")
+            tr("Notes saved locally · %1")
         } else {
-            tr("Saved %1")
+            tr("Saved locally · %1")
         };
         w.push_notification(
             Notification::info(destination.clone())
@@ -214,7 +225,8 @@ impl Inbox {
                     if retry {
                         okf::retry(&paths, &folder).map(|n| format.replace("%1", &n.to_string()))
                     } else {
-                        okf::capture(&paths, &folder, &text).map(|file| format.replace("%1", &file))
+                        okf::capture(&paths, &folder, &text, source.as_deref())
+                            .map(|file| format.replace("%1", &file))
                     }
                 })
                 .await;

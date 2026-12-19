@@ -18,6 +18,19 @@ struct OKFSheet: View {
     @ObservedObject private var delivery = OKFDelivery.shared
     @State private var notice: String?
     @State private var saved = false
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("okf.browse.bookmark") private var bookmark = Data()
+    @State private var browsing = false
+    @State private var selected: String?
+    @State private var snapshot: OKFInbox?
+    @State private var destination: URL?
+    @State private var folderError: String?
+
+    private struct Query: Equatable {
+        let bookmark: Data
+        let selected: String?
+        let active: Bool
+    }
 
     var body: some View {
         NavigationStack {
@@ -28,6 +41,38 @@ struct OKFSheet: View {
                     Button("Choose Inbox Folder…") { choose(nil) }.disabled(saved)
                 } footer: {
                     Text("Choose the existing Inbox folder inside your OKF root. Save a new Markdown note with the entire draft. Your draft stays here. A private copy stays pending until the file is verified.")
+                }
+                Section("Live Inbox") {
+                    Button("Choose Folder to Browse…") {
+                        browsing = true
+                        choosing = true
+                    }
+                    if !bookmark.isEmpty {
+                        Button("Forget Folder") { resetFolder() }
+                        if let folderError { Text(folderError) }
+                        if let destination, let snapshot {
+                            Text(destination.path).font(.caption)
+                            Button("Save New Note Here") { send(destination, fromBrowser: true) }.disabled(saved)
+                            if snapshot.names.isEmpty { Text("No Markdown files") }
+                            ForEach(snapshot.names, id: \.self) { name in
+                                Button {
+                                    selectNote(name)
+                                } label: {
+                                    Label(name, systemImage: name.contains(".sync-conflict-")
+                                          ? "exclamationmark.triangle" : "doc.text")
+                                }
+                                if selected == name, let preview = snapshot.preview {
+                                    Text(verbatim: OKFInbox.hints(preview)).font(.caption)
+                                    Text(verbatim: preview).textSelection(.enabled)
+                                    Button("Save Current Draft as Separate Proposal") {
+                                        send(destination, fromBrowser: true, source: name)
+                                    }.disabled(saved)
+                                }
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("Choose a local folder such as SyncUp’s Inbox. Dashtext remembers it and checks for changes while this sheet is active. A warning marks a possible conflict. Only UTF-8 notes up to 64 KiB can be previewed.")
                 }
                 if !pending.isEmpty {
                     Section("Pending notes") {
@@ -51,9 +96,14 @@ struct OKFSheet: View {
 
             .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
                 switch result {
-                case .success(let folder): send(folder)
+                case .success(let folder):
+                    if browsing { remember(folder) } else { send(folder) }
                 case .failure(let error): notice = error.localizedDescription
                 }
+            }
+            .task(id: Query(bookmark: bookmark, selected: selected, active: phase == .active)) {
+                guard phase == .active, !bookmark.isEmpty else { return }
+                await observe(bookmark, name: selected)
             }
             .task(id: delivery.working) { if !delivery.working { await refresh() } }
         }
@@ -61,11 +111,64 @@ struct OKFSheet: View {
     }
 
     private func choose(_ id: UUID?) {
+        browsing = false
         retry = id
         choosing = true
     }
 
-    private func send(_ folder: URL) {
+    private func selectNote(_ name: String) {
+        guard name != selected else { return }
+        selected = name
+        if let old = snapshot { snapshot = OKFInbox(names: old.names, preview: nil) }
+    }
+
+    private func resetFolder() {
+        bookmark = Data()
+        destination = nil
+        selected = nil
+        snapshot = nil
+        folderError = nil
+    }
+
+    private func remember(_ folder: URL) {
+        guard folder.startAccessingSecurityScopedResource() else {
+            notice = OKFQueue.Failure.denied.localizedDescription
+            return
+        }
+        defer { folder.stopAccessingSecurityScopedResource() }
+        do {
+            let data = try folder.bookmarkData(options: .minimalBookmark,
+                includingResourceValuesForKeys: nil, relativeTo: nil)
+            resetFolder()
+            bookmark = data
+        } catch { notice = error.localizedDescription }
+    }
+
+    private func observe(_ data: Data, name: String?) async {
+        await OKFInbox.observe {
+            var stale = false
+            let url = try URL(resolvingBookmarkData: data, options: [],
+                relativeTo: nil, bookmarkDataIsStale: &stale)
+            guard !stale, url.startAccessingSecurityScopedResource() else {
+                throw OKFQueue.Failure.denied
+            }
+            defer { url.stopAccessingSecurityScopedResource() }
+            return (url, try OKFInbox.read(url, selected: name))
+        } update: { result in
+            switch result {
+            case .success(let (url, next)):
+                if destination != url { destination = url }
+                if snapshot != next { snapshot = next }
+                if folderError != nil { folderError = nil }
+            case .failure(let error):
+                destination = nil
+                snapshot = nil
+                folderError = error.localizedDescription
+            }
+        }
+    }
+
+    private func send(_ folder: URL, fromBrowser: Bool = false, source: String? = nil) {
         guard !delivery.working else { return }
         delivery.working = true
         notice = nil
@@ -73,10 +176,10 @@ struct OKFSheet: View {
             defer { delivery.working = false }
             do {
                 let itemID: UUID
-                if let retry { itemID = retry }
+                if let retry, !fromBrowser { itemID = retry }
                 else {
                     itemID = try await Task.detached { [text] in
-                        try OKFQueue.local().enqueue(text, for: folder).id
+                        try OKFQueue.local().enqueue(text, for: folder, source: source).id
                     }.value
                     saved = true
                 }
@@ -85,9 +188,9 @@ struct OKFSheet: View {
                         continuation.resume(with: Result { try OKFQueue.local().retry(itemID, in: folder) })
                     }
                 }
-                notice = "Note saved and verified."
+                notice = "Saved and verified in the folder. Peer delivery is unconfirmed."
             } catch {
-                notice = (saved || retry != nil ? "Still pending. " : "") + error.localizedDescription
+                notice = (saved || (!fromBrowser && retry != nil) ? "Still pending. " : "") + error.localizedDescription
             }
         }
     }

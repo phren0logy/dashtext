@@ -238,6 +238,27 @@ On desktop, open **Send To** with **Ctrl+Shift+D** (**Cmd+Shift+D** on Mac), pre
 
 On [iPhone](ios/README.md#save-an-okf-note), choose **Share → Save OKF Note…** to send the entire editor text. The phone has its own queue. Neither interface deletes the original or changes its sync settings. Verification checks what the selected filesystem returns. With a remote provider, this does not confirm that the server has received the bytes.
 
+#### Portable Context Pilot 01 and Syncthing
+
+Start with a separate folder per tester. Use fictional Markdown in an existing `Inbox` directory. Local use needs no server. For automatic replication, pair only your own devices in Syncthing, share the containing folder as Send & Receive, enable Watch for Changes on both ends and keep a periodic rescan as a fallback. Select the local `Inbox` on each device. Keep the Dashtext database, private queues and backups outside the share. Use one replication tool per folder.
+
+An explicit OKF save creates a new file. Ordinary private draft autosaves stay in Dashtext. Syncthing handles propagation, including after daemon restart or reconnection. A successful local save gives no peer receipt. Check the other device before repeating a save. A missing folder or failed safe write leaves a pending copy for **Retry pending**.
+
+While the desktop OKF dialog is open it checks the chosen folder every three seconds. Click a Markdown filename to follow its contents. The view covers direct, visible `.md` files and previews UTF-8 up to 64 KiB. It skips links and leaves optional PortableAI metadata intact. A ⚠ marks a possible Syncthing conflict. Compare both files before resolving them. No file is imported, merged or sent automatically by the viewer.
+
+The same viewer works with a selected collection root or a different working folder. It skips `index.md` (bundle metadata such as `okf_version: "0.3"`) and `log.md`. It shows all concept types, including PortableAI 0.3 personas and projects, without executing instructions or applying preferences. Simple top-level `status` and `stale_after` fields are display hints. Omitted status defaults to stable in frontmatter. A draft needs review, and a deprecated note may point to its successor through `superseded_by`. A date warning means overdue or unrecognized. Neither status nor freshness establishes verification. Inspect the original for complex YAML, provenance and verification history. No bundle or profile is created automatically.
+
+For a handoff, select only the passage you intend to share in the editor. Check the scope in **Send To**, then copy it to your chosen tool. Review the reply in a separate draft. With the reply selected, open the OKF dialog, choose the original file and press **Save outgoing text as a separate proposal**. This creates a new sibling with `status: draft` and a relative `sources[].resource` link. The original and its citations stay intact. The link names a file, so review it again if the source changed offline.
+
+To reproduce the Linux loopback test, use a trusted checkout of the Portable Context kit containing `tests/folders/loopback.py` and a Syncthing v2 binary. The test generates temporary identities and profiles, disables discovery and relays, and uses no forced rescans.
+
+```sh
+just build --locked
+python3 -B tools/test-okf-autosync.py ../portable-context-and-interchange "$(command -v syncthing)" target/debug/dashtext
+```
+
+#### Command-line capture
+
 From a terminal, use the same Inbox path.
 
 ```sh

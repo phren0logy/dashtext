@@ -8,9 +8,10 @@ struct OKFQueue {
         let id: UUID
         let folder: String
         let text: String
+        let source: String?
 
         var filename: String { id.uuidString.lowercased() + ".md" }
-        var bytes: Data { Data(("---\ntype: Note\n---\n" + text).utf8) }
+        var bytes: Data { OKFInbox.note(text, source: source) }
     }
 
     enum Failure: LocalizedError {
@@ -53,9 +54,9 @@ struct OKFQueue {
             .map { try read($0) }
     }
 
-    func enqueue(_ text: String, for folder: URL) throws -> Item {
+    func enqueue(_ text: String, for folder: URL, source: String? = nil) throws -> Item {
         guard text.contains(where: { !$0.isWhitespace }) else { throw Failure.empty }
-        let item = Item(id: UUID(), folder: folder.path, text: text)
+        let item = Item(id: UUID(), folder: folder.path, text: text, source: source)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(item).write(to: path(item.id), options: [.atomic, .completeFileProtection])
         return item

@@ -35,5 +35,19 @@ struct OKFQueueTests {
         precondition(files == [item.filename])
         let stillPending = try queue.pending()
         precondition(stillPending.count == 1)
+        let proposal = try queue.enqueue("revision", for: inbox, source: item.filename)
+        let restored = try OKFQueue(directory: queue.directory).pending()
+        guard let copy = restored.first(where: { $0.id == proposal.id }) else {
+            fatalError("proposal lost on restart")
+        }
+        precondition(copy.source == item.filename)
+        try OKFQueue.publish(copy, in: inbox)
+        try OKFQueue.publish(copy, in: inbox)
+        let finalSource = try Data(contentsOf: target)
+        let finalProposal = try Data(contentsOf: inbox.appendingPathComponent(copy.filename))
+        precondition(finalSource == old && finalProposal == copy.bytes)
+        precondition(String(decoding: finalProposal, as: UTF8.self).contains("status: draft"))
+        let finalFiles = try fm.contentsOfDirectory(atPath: inbox.path)
+        precondition(finalFiles.count == 2)
     }
 }

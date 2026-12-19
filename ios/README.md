@@ -180,6 +180,16 @@ Dashtext queues the copy locally before writing to the provider. If the folder g
 
 The folder must support hard links and exact readback. Some Files providers may not offer these operations. Closing the sheet does not cancel a write. If a provider stalls, other deliveries wait until it returns. A verified local copy alone cannot establish server-side delivery.
 
+### Live Inbox with SyncUp
+
+For [Portable Context Pilot 01](../README.md#portable-context-pilot-01-and-syncthing), pair your devices in SyncUp and Syncthing and share a dedicated local folder with file watching enabled. Keep a separate folder per tester. Open **Share → Save OKF Note… → Choose Folder to Browse…** and pick **On My iPhone → SyncUp → your folder → Inbox**. An ordinary local folder also works. This choice only grants access for browsing and explicit saves. **Forget Folder** removes the bookmark. Rechoose the folder if access expires.
+
+**Save New Note Here** writes the entire draft. To share only an excerpt with another app, select it in the editor and choose **Share Selection**. Check the destination and text before sending. Keep any response in a separate draft. Tap an original filename in Live Inbox, review its preview and use **Save Current Draft as Separate Proposal** to write the response alongside it with a relative source link. A warning triangle marks possible conflict copies. Compare them before acting.
+
+As on desktop, `index.md` and `log.md` are excluded. The preview retains optional PortableAI sections and shows simple status and review-date hints. A stable label does not verify a claim. Check the raw frontmatter for source history and complex YAML. No profile is attached to a share automatically.
+
+The sheet checks direct Markdown files every three seconds while active and immediately on resume. It never imports files into your library. SyncUp controls replication. iOS may suspend it, so foreground SyncUp to let it catch up, then return to Dashtext. No continuous mode is required. Check the receiving folder before assuming delivery or retrying. Local verification gives no guarantee of background delivery. The optional Rust sync below is independent.
+
 ## Optional foreground sync
 
 Build for an actual iPhone with the Xcode build setting
@@ -235,7 +245,9 @@ pass on macOS without starting a node or opening a library.
 ```sh
 cd ios
 out=$(mktemp -d)
-swiftc App/OKFQueue.swift Tests/OKFQueueTests.swift -o "$out/okf"
+swiftc App/OKFInbox.swift Tests/OKFInboxTests.swift -o "$out/inbox"
+"$out/inbox"
+swiftc App/OKFInbox.swift App/OKFQueue.swift Tests/OKFQueueTests.swift -o "$out/okf"
 "$out/okf"
 swiftc App/SyncBatch.swift Tests/SyncBatchTests.swift -o "$out/check"
 "$out/check"

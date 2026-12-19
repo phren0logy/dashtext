@@ -1,0 +1,77 @@
+import Foundation
+
+@main
+struct OKFInboxTests {
+    @MainActor
+    static func main() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = root.appendingPathComponent("Inbox")
+        let source = folder.appendingPathComponent("trial.md")
+        let conflict = folder.appendingPathComponent("trial.sync-conflict-20261219-ABC.md")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let privateURL = root.appendingPathComponent("private.md")
+        try Data("private".utf8).write(to: privateURL)
+        let load: @Sendable () throws -> (URL, OKFInbox) = {
+            (folder, try OKFInbox.read(folder, selected: "trial.md"))
+        }
+        var updates = 0
+        var last: OKFInbox?
+        let watch = Task {
+            await OKFInbox.observe(interval: .milliseconds(20), load: load) { result in
+                updates += 1
+                last = try? result.get().1
+            }
+        }
+        func wait(_ condition: () -> Bool) async throws {
+            for _ in 0..<200 {
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            fatalError("Inbox did not refresh")
+        }
+        try await wait { updates > 0 && last == nil }
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        try fm.createSymbolicLink(at: folder.appendingPathComponent("link.md"), withDestinationURL: privateURL)
+        try Data().write(to: folder.appendingPathComponent(".hidden.md"))
+        try Data("---\nokf_version: \"0.3\"\n---".utf8).write(to: folder.appendingPathComponent("index.md"))
+        try Data("log".utf8).write(to: folder.appendingPathComponent("log.md"))
+        try Data("first".utf8).write(to: source)
+        try await wait { last?.names == ["trial.md"] && last?.preview == "first" }
+        try Data("second".utf8).write(to: source, options: .atomic)
+        try Data("other".utf8).write(to: conflict)
+        try await wait { last?.preview == "second" && last?.names.count == 2 }
+        watch.cancel()
+        await watch.value
+        let paused = updates
+        try Data("after resume".utf8).write(to: source)
+        try await Task.sleep(for: .milliseconds(60))
+        precondition(updates == paused && last?.preview == "second")
+        let resumed = Task {
+            await OKFInbox.observe(load: load) { result in last = try? result.get().1 }
+        }
+        try await wait { last?.preview == "after resume" }
+        resumed.cancel()
+        await resumed.value
+        let proposal = OKFInbox.note("reply", source: "trial.md")
+        precondition(proposal == Data("---\ntype: Note\nstatus: draft\nsources:\n  - resource: './trial.md'\n---\nreply".utf8))
+        let files = try fm.contentsOfDirectory(atPath: folder.path)
+        precondition(files.count == 6)
+        let kit = "---\nstandard: PortableAI\ndocument_type: persona\nspec_version: \"0.3\"\ndocument_name: Kit\ntype: Persona\ntitle: Kit\nx-extra: keep\n---\n# Notes\nPrivate purple umbrella"
+        let kitURL = folder.appendingPathComponent("kit.md")
+        try Data(kit.utf8).write(to: kitURL)
+        let view = try OKFInbox.read(folder, selected: "kit.md")
+        precondition(view.preview == kit && OKFInbox.hints(kit) == "status: stable")
+        let old = "---\ntype: Note\nstatus: deprecated\nsuperseded_by: orchard.md\n---"
+        let trial = "---\ntype: Note\nstatus: draft\nstale_after: \"2026-12-18T00:00:00Z\"\n---"
+        let now = ISO8601DateFormatter().date(from: "2026-12-19T00:00:00Z")!
+        precondition(OKFInbox.hints(old) == "status: deprecated")
+        precondition(OKFInbox.hints(trial, now: now) == "status: draft · ⚠ stale_after")
+        let handoff = OKFInbox.note("Save locally. Tap Send explicitly.", source: nil)
+        precondition(handoff == Data("---\ntype: Note\n---\nSave locally. Tap Send explicitly.".utf8))
+        let preserved = try Data(contentsOf: kitURL)
+        precondition(preserved == Data(kit.utf8))
+        print("Inbox recovery, foreground changes, pause/resume, isolation and proposal passed")
+    }
+}

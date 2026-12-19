@@ -49,6 +49,7 @@ futures-lite = "2"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 if-addrs = "0.14"
+libc = "0.2"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
 automerge = "=0.12.0"
