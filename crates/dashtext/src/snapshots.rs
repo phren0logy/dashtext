@@ -107,12 +107,14 @@ pub fn run(paths: &Paths, keep: u16) -> anyhow::Result<()> {
         .parent()
         .context("library directory")?
         .join("backups");
-    let mut builder = fs::DirBuilder::new();
+    let builder = fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let builder = {
         use std::os::unix::fs::DirBuilderExt as _;
+        let mut builder = builder;
         builder.mode(0o700);
-    }
+        builder
+    };
     if !dir.exists() {
         builder.create(&dir)?;
     }

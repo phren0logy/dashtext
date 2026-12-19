@@ -105,6 +105,7 @@ impl Paths {
         self.data_dir.join("library.db")
     }
 
+    #[cfg(unix)]
     pub fn socket(&self) -> PathBuf {
         self.runtime_dir.join("dashtext.sock")
     }

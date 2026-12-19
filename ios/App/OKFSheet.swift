@@ -42,7 +42,7 @@ struct OKFSheet: View {
                 } footer: {
                     Text("Choose the existing Inbox folder inside your OKF root. Save a new Markdown note with the entire draft. Your draft stays here. A private copy stays pending until the file is verified.")
                 }
-                Section("Live Inbox") {
+                Section {
                     Button("Choose Folder to Browse…") {
                         browsing = true
                         choosing = true
@@ -71,6 +71,8 @@ struct OKFSheet: View {
                             }
                         }
                     }
+                } header: {
+                    Text("Live Inbox")
                 } footer: {
                     Text("Choose a local folder such as SyncUp’s Inbox. Dashtext remembers it and checks for changes while this sheet is active. A warning marks a possible conflict. Only UTF-8 notes up to 64 KiB can be previewed.")
                 }

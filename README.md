@@ -240,6 +240,8 @@ On [iPhone](ios/README.md#save-an-okf-note), choose **Share → Save OKF Note…
 
 #### Portable Context Pilot 01 and Syncthing
 
+See the [GUI tester guide](resources/portable-context.md) for platform setup, offline checks and a selected-text handoff.
+
 Start with a separate folder per tester. Use fictional Markdown in an existing `Inbox` directory. Local use needs no server. For automatic replication, pair only your own devices in Syncthing, share the containing folder as Send & Receive, enable Watch for Changes on both ends and keep a periodic rescan as a fallback. Select the local `Inbox` on each device. Keep the Dashtext database, private queues and backups outside the share. Use one replication tool per folder.
 
 An explicit OKF save creates a new file. Ordinary private draft autosaves stay in Dashtext. Syncthing handles propagation, including after daemon restart or reconnection. A successful local save gives no peer receipt. Check the other device before repeating a save. A missing folder or failed safe write leaves a pending copy for **Retry pending**.

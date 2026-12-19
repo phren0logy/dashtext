@@ -99,12 +99,14 @@ pub fn export_markdown_with_frontmatter(dir: &Path, drafts: &[Draft]) -> io::Res
 }
 
 fn export(dir: &Path, drafts: &[Draft], frontmatter: bool) -> io::Result<()> {
-    let mut builder = fs::DirBuilder::new();
+    let builder = fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let builder = {
         use std::os::unix::fs::DirBuilderExt as _;
+        let mut builder = builder;
         builder.mode(0o700);
-    }
+        builder
+    };
     builder.create(dir)?;
     let mut created = Vec::new();
     let result = write_export(dir, drafts, frontmatter, &mut created);
