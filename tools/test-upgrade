@@ -76,6 +76,14 @@ sha256sum "$stock" >"$HOME/stock.sha256"
 state=$XDG_STATE_HOME/dashtext
 cp "$state/omarchy.json" "$HOME/before.json"
 echo 'prior helper' >"$HOME/.local/bin/dashtext-share"
+# Refuse an upgrade if the candidate cannot produce a valid recovery copy.
+mkdir -p "$HOME/broken/dashtext"
+echo invalid >"$HOME/broken/dashtext/library.db"
+if XDG_DATA_HOME="$HOME/broken" "$tools/upgrade-omarchy" "$pkg" >"$HOME/invalid" 2>&1; then exit 1; fi
+grep -Fq 'Library backup failed.' "$HOME/invalid"
+sha256sum -c "$HOME/previous.sha256"
+grep -qx 'prior helper' "$HOME/.local/bin/dashtext-share"
+test ! -e "$state/installed-files.json"
 if FAIL=1 "$tools/upgrade-omarchy" "$pkg" --scratchpad >"$HOME/failure" 2>&1; then exit 1; fi
 grep -q 'widget.*install' "$HOME/failure"
 sha256sum -c "$HOME/previous.sha256"
@@ -84,7 +92,38 @@ check_drafts
 test ! -e "$state/installed-files.json"
 cmp "$state/omarchy.json" "$HOME/before.json"
 grep -qx 'prior helper' "$HOME/.local/bin/dashtext-share"
-"$tools/upgrade-omarchy" "$pkg" --scratchpad
+# Keep a committed change in the WAL while the upgrade runs. Copying only
+# library.db would lose the unresolved conflict and the version it protects.
+python3 - "$library" "$tools/upgrade-omarchy" "$pkg" "$state" <<'PYTHON'
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+
+library, tool, package, state = sys.argv[1:]
+snapshots = set(Path(state).glob("upgrade-*/library.db"))
+assert len(snapshots) == 1, "rollback must retain a recovery copy"
+with sqlite3.connect(library) as db:
+    assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+    db.execute("PRAGMA wal_autocheckpoint=0")
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS draft_sync (
+            draft_id TEXT PRIMARY KEY REFERENCES drafts(id) ON DELETE RESTRICT,
+            content TEXT NOT NULL, tags TEXT NOT NULL, flagged INTEGER NOT NULL,
+            folder TEXT NOT NULL, document BLOB NOT NULL, conflict INTEGER NOT NULL
+        ) STRICT;
+        INSERT INTO draft_sync SELECT id,content,'[]',flagged,folder,X'01',1
+            FROM drafts WHERE flagged=1;
+    """)
+    assert Path(library + "-wal").stat().st_size > 32
+    subprocess.run([tool, package, "--scratchpad"], check=True)
+    snapshot, = set(Path(state).glob("upgrade-*/library.db")) - snapshots
+    assert not (snapshot.stat().st_mode & 0o077)
+    with sqlite3.connect(snapshot) as copy:
+        rows = "SELECT * FROM draft_sync WHERE conflict=1"
+        expected = db.execute(rows).fetchall()
+        assert len(expected) == 1 and copy.execute(rows).fetchall() == expected
+PYTHON
 test -f "$XDG_DATA_HOME/icons/$icon"
 test ! -e "$stock"
 sha256sum <"$HOME/.local/bin/dashtext" | cmp - "$HOME/candidate.sha256"
@@ -116,6 +155,8 @@ PYTHON
 )
 cp "$state/installed-files.json" "$HOME/installed.json"
 "$tools/upgrade-omarchy" "$pkg"
+snapshots=("$state"/upgrade-*/library.db)
+test "${#snapshots[@]}" = 2
 cmp "$state/installed-files.json" "$HOME/installed.json"
 grep -Fq 'local use_scratchpad = true' "$XDG_CONFIG_HOME/hypr/dashtext.lua"
 check_drafts

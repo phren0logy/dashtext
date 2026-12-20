@@ -164,6 +164,15 @@ pub(super) fn controls(
     }
     for previous in &data.predecessors {
         let owner = Rc::clone(inbox);
+        let target = Compare::Previous(previous.clone());
+        let compare = Rc::clone(inbox);
+        row = row.child(
+            Button::new(SharedString::from(format!("compare-history-{previous}")))
+                .small()
+                .label(format!("{} · {previous}", tr("Compare")))
+                .selected(inbox.live.citation.borrow().as_ref() == Some(&target))
+                .on_click(move |_, w, _| compare.live.compare_with(Some(target.clone()), w)),
+        );
         let previous = previous.clone();
         row = row.child(
             Button::new(SharedString::from(format!("history-{previous}")))
@@ -189,11 +198,7 @@ pub(super) fn controls(
                 .small()
                 .label(tr("Stop comparing"))
                 .on_click(move |_, w, _| {
-                    owner.live.citation.replace(None);
-                    if let Some(wake) = owner.live.wake.get() {
-                        _ = wake.try_send(());
-                    }
-                    w.refresh();
+                    owner.live.compare_with(None, w);
                 }),
         );
     }
@@ -212,6 +217,7 @@ pub(super) fn controls(
             continue;
         }
         let owner = Rc::clone(inbox);
+        let citation = Compare::Source(citation);
         if inbox.live.citation.borrow().as_ref() == Some(&citation) {
             continue;
         }
@@ -220,11 +226,7 @@ pub(super) fn controls(
                 .small()
                 .label(format!("{} · {reference}", tr("Compare source")))
                 .on_click(move |_, w, _| {
-                    owner.live.citation.replace(Some(citation.clone()));
-                    if let Some(wake) = owner.live.wake.get() {
-                        _ = wake.try_send(());
-                    }
-                    w.refresh();
+                    owner.live.compare_with(Some(citation.clone()), w);
                 }),
         );
     }
@@ -307,8 +309,20 @@ mod tests {
             fs::write(folder.join(name), retired).expect("history");
         }
         fs::write(folder.join("current.md"), "7 pm").expect("current");
-        let data = snapshot(folder, Some("current.md"), false, true).expect("scan");
+        let mut data = snapshot(folder, Some("current.md"), false, true).expect("scan");
         assert_eq!(data.predecessors, ["a.md", "b.md"]);
+        data.compare_history(folder, "current.md", "a.md");
+        assert_eq!(data.original.as_ref().expect("comparison").1, retired);
+        assert!(data.pair(folder, "current.md").is_none());
+        data.compare_history(folder, "current.md", "c.sync-conflict-x.md");
+        assert!(data.original.is_none());
+        fs::write(
+            folder.join("b.md"),
+            retired.replace("./current.md", "./other.md"),
+        )
+        .expect("retarget");
+        data.compare_history(folder, "current.md", "b.md");
+        assert!(data.original.is_none());
         assert!(open_file(folder, "current.md", "7 pm").is_ok());
         assert!(open_file(folder, "a.md", retired).is_err());
         fs::write(folder.join("current.md"), "8 pm").expect("peer edit");

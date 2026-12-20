@@ -81,7 +81,75 @@ pub(super) fn review_action(
     })
 }
 
+pub(super) fn reviews(
+    owner: WeakEntity<DraftsWindow>,
+    selected: Option<DraftId>,
+    w: &mut Window,
+    c: &mut App,
+) {
+    match sync::review_status(Library::global(c).read(c).sync_reader()) {
+        Ok(mut status) => {
+            status
+                .conflicts
+                .sort_by_key(|item| Some(item.id) != selected);
+            Panel {
+                owner,
+                status: c.new(|_| status),
+            }
+            .open_reviews(w, c);
+        }
+        Err(error) => report(w, c, tr("Couldn’t load sync status."), &error),
+    }
+}
+
 impl Panel {
+    fn open_reviews(self, w: &mut Window, c: &mut App) {
+        w.open_dialog(c, move |dialog, _, cx| {
+            let status = self.status.read(cx);
+            dialog
+                .title(tr("Review"))
+                .when(!status.conflicts.is_empty(), |d| {
+                    d.child(tr("Draft sync")).child(self.conflict_rows(status))
+                })
+                .child(control(
+                    "review-collections",
+                    tr("Review collections…"),
+                    |w, c| {
+                        w.close_dialog(c);
+                        send::browse(true, w, c);
+                    },
+                ))
+        });
+    }
+
+    fn conflict_rows(&self, status: &sync::Status) -> gpui_kit::Stateful<Div> {
+        v_flex()
+            .id("sync-rows")
+            .gap_2()
+            .max_h_64()
+            .overflow_y_scroll()
+            .children(status.conflicts.iter().map(|item| {
+                let panel = self.clone();
+                let id = item.id;
+                let version = item.version.clone();
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .child(item.title.clone()),
+                    )
+                    .child(control(
+                        format!("review-{id}"),
+                        tr("Review"),
+                        move |w, c| panel.review(id, &version, w, c),
+                    ))
+            }))
+    }
+
     fn open(self, window: &mut Window, cx: &mut App) {
         window.open_dialog(cx, move |dialog, _, cx| {
             let status = self.status.read(cx);
@@ -109,37 +177,12 @@ impl Panel {
                 .child(control("refresh-sync", tr("Refresh"), move |w, c| {
                     refresh.refresh(Ok(()), w, c);
                 }));
-            let rows = v_flex()
-                .id("sync-rows")
-                .gap_2()
-                .max_h_64()
-                .overflow_y_scroll()
-                .children(status.conflicts.iter().map(|item| {
-                    let panel = self.clone();
-                    let id = item.id;
-                    let version = item.version.clone();
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .truncate()
-                                .child(item.title.clone()),
-                        )
-                        .child(control(
-                            format!("review-{id}"),
-                            tr("Review"),
-                            move |w, c| panel.review(id, &version, w, c),
-                        ))
-                }))
-                .children(
-                    status
-                        .devices
-                        .iter()
-                        .map(|device| self.device(device, enabled, cx)),
-                );
+            let rows = self.conflict_rows(status).children(
+                status
+                    .devices
+                    .iter()
+                    .map(|device| self.device(device, enabled, cx)),
+            );
             dialog
                 .title(tr("Draft sync"))
                 .children(status.message())
@@ -342,6 +385,52 @@ mod tests {
             test_support::contents(cx, Scope::Inbox),
             ["Original changed"]
         );
+    }
+
+    #[gpui_kit::test]
+    fn review_queue_opens_the_pending_draft_and_cancel_keeps_both_versions(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = test_support::init(cx, &["Edited offline"]);
+        let path = dir.path().join("library.db");
+        let store = dashtext_core::Store::open(&path).expect("store");
+        store.sync_init().expect("sync");
+        let db = rusqlite::Connection::open(path).expect("fixture");
+        db.execute(
+            "INSERT INTO draft_sync (draft_id,content,tags,flagged,folder,document,conflict)
+            SELECT id,content,'[]',flagged,folder,X'01',1 FROM drafts",
+            [],
+        )
+        .expect("conflict");
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        let ids = store.sync_conflicts().expect("pending");
+        assert_eq!(ids.len(), 1);
+        let before = store.sync_state(ids[0]).expect("snapshot");
+        cx.update_window(window.into(), |_, w, c| {
+            // The disposable harness disables the network worker.
+            drafts.update(c, |d, _| d.pending_reviews.clone_from(&ids));
+            w.dispatch_action(commands::ShowReview.boxed_clone(), c);
+        })
+        .expect("show review");
+        cx.run_until_parked();
+        for key in ["tab", "enter", "escape"] {
+            cx.update_window(window.into(), |_, w, c| {
+                assert!(w.has_active_dialog(c));
+                w.render_frame(c);
+                w.press(key, c);
+            })
+            .expect("review key");
+            cx.run_until_parked();
+        }
+        cx.update_window(window.into(), |_, w, c| {
+            assert!(w.has_active_dialog(c), "returned to review queue");
+            w.press("escape", c);
+        })
+        .expect("dismiss queue");
+        cx.run_until_parked();
+        assert_eq!(store.sync_state(ids[0]).expect("unchanged"), before);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), ["Edited offline"]);
     }
 
     #[gpui_kit::test]

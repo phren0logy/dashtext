@@ -160,6 +160,8 @@ Press `Ctrl+Alt+N` to save the current search as a workspace. Dashtext combines 
 
 ### Writing
 
+Jump to the previous or next Markdown heading with `Ctrl+Page Up` or `Ctrl+Page Down` in a draft or standalone file. Use Command on Mac. The outline parser skips headings inside fenced code.
+
 Press `Enter` at the end of a Markdown list item to continue it. Numbers advance and new tasks start unchecked. With the caret in a list item, press `Tab` to indent that line or `Shift+Tab` to outdent it. Tab aligns a child with the parent’s text, including after wider markers like `10.`. Press `Enter` on an empty nested item to return to the parent list and continue its numbering. At the top level, an empty item ends the list. Use `Shift+Enter` for a plain line break.
 
 When you paste a multiline list into an empty top-level item with the same marker, Dashtext reuses that marker. Undo restores the empty item.
@@ -186,7 +188,7 @@ Press `F8` to select the next suggestion in the draft or `Shift+F8` for the prev
 - `D` adds a spelling word to this library’s personal dictionary. The dictionary ignores capitalization and leaves grammar checks active.
 - `Esc` returns to the draft. Editing clears outdated suggestions.
 
-Click the eye button or press `Ctrl+P` (`Command+P` on Mac) to toggle Markdown Preview. Keep typing in the source on the left. If you scroll away from the caret, toggling preview tries to keep the same paragraph at the top of the editor. The rendered text on the right is selectable and read-only. The editor shortcut `Ctrl+Shift+M` toggles the same pane. In both drafts and standalone files, the preview tries to show the corresponding passage when you stop scrolling the source. Scrolling the preview leaves the source in place. For documents larger than 32 KiB, the preview refreshes after a 400 ms pause or every two seconds during continuous typing. Shorter notes update as you type.
+Click the eye button or press `Ctrl+P` (`Command+P` on Mac) to toggle Markdown Preview. Keep typing in the source on the left. If you scroll away from the caret, toggling preview tries to keep the same passage at the top of the editor, even within a paragraph that spans several screens. The rendered text on the right is selectable and read-only. The editor shortcut `Ctrl+Shift+M` toggles the same pane. In both drafts and standalone files, the preview tries to show the corresponding passage when you stop scrolling the source. Scrolling the preview leaves the source in place. For documents larger than 32 KiB, the preview refreshes after a 400 ms pause or every two seconds during continuous typing. Shorter notes update as you type.
 
 **Focus Mode** (`Ctrl+Shift+F`) hides navigation and centers the text. Choose a width of 60, 72 (default) or 90 columns in Settings, or use the full window. The measure follows your font size and shrinks to fit narrow tiles. Settings also lets you change the typeface and line spacing or select **Reduce motion** to skip the brief fades when switching drafts and workspaces.
 
@@ -283,6 +285,8 @@ Collections and Review follow the same active folder. Use **Switch collection** 
 To combine tags, type a prefix such as `#wo` and press Tab on desktop or tap a suggestion on iPhone. Counts show how many notes matching your completed filters carry each tag directly. Use quotes for spaces, as in `#"design team"`. Suggestions come from the current collection using Heddly’s shared index. Filtering never changes a note’s tags or contacts a model.
 
 **Send To** and **Save OKF Note** remember their own destinations. On iPhone, use **Choose Saved Destination** to explicitly select a remembered collection. Check the path before saving.
+
+In **Review** and the proposal source picker, narrow the list by filename, title or `#tag`. Review searches the notes already eligible for review. The proposal picker searches current notes. Use Tab to complete tags. When comparing a proposal with its source or a note with its previous version, highlighted lines and the removal and addition counts include Markdown frontmatter.
 
 Review checks simple frontmatter in the first 8 KiB for `status: draft` or an overdue or unrecognized `stale_after`. It also lists filenames containing `.sync-conflict-`. For a proposal written by Dashtext, Review can show the current source file alongside it on desktop or under **Source** on iPhone. Only visible Markdown siblings in that folder qualify. The comparison reflects the file as it exists now. Opening a proposal leaves both files unchanged and grants no approval.
 
@@ -546,7 +550,7 @@ just package-arch
 sudo pacman -U target/arch/dashtext-omarchy-0.15.0-1-x86_64.pkg.tar.zst
 ```
 
-If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.
+If you already installed Dashtext under `~/.local`, run `just upgrade-omarchy` from an updated checkout to rebuild and refresh the app and any managed widget and desktop integration together. For an existing trusted Arch package, use `tools/upgrade-omarchy path/to/package.pkg.tar.zst`. Quit Dashtext first. Before the first managed upgrade or a binary change, the helper backs up an existing library to `~/.local/state/dashtext/upgrade-*/library.db`. It includes committed changes from the SQLite write-ahead log. Verification must pass before files are replaced. As with other library backups, capture client credentials and the active editor setting are omitted. The first upgrade saves previous files under `~/.local/state/dashtext/` and records checksums to detect subsequent local edits. For a system installation, use pacman and repeat the integration commands you originally enabled.
 
 Run `tools/update-omarchy` to check public GitHub releases. Add `--channel beta` to include prereleases. The command only downloads and applies an upgrade when you pass `--install` for a user-local installation. Quit Dashtext before installing. The updater checks GitHub’s SHA-256 digest before running the installer. It never runs in the background.
 
@@ -675,6 +679,8 @@ On native Linux, macOS and Windows, **sync is on by default** while Dashtext is 
 Tailscale authenticates the device. Any process on an eligible device can claim to be Dashtext, so only use sync with devices you trust.
 
 To keep a first launch offline, run `DASHTEXT_SYNC_OFF=1 dashtext inbox` before opening any other Dashtext window. This affects that process only. Flatpak has no network access.
+
+The number beside **Review** counts drafts awaiting a sync decision. Affected drafts also show a **Review** button in the toolbar. The current draft appears first when it needs attention. Choose **Review collections…** to inspect collection proposals instead. When there are no pending sync decisions, **Review** opens collections directly.
 
 If a move is blocked by a sync conflict, choose **Review** in the notification or go to **Settings → Draft sync… → Review**. Check the edited text, then choose **Keep in Trash** or **Move to Inbox**. Both choices preserve the edited text. Closing the review leaves the conflict unresolved.
 

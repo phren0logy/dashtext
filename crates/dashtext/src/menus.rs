@@ -190,6 +190,8 @@ fn format_menu(writable: bool) -> Menu {
         )
         .disabled(!writable),
         MenuItem::action(tr("Draft Outline…"), commands::DraftOutline),
+        MenuItem::action(tr("Previous Heading"), commands::PreviousHeading),
+        MenuItem::action(tr("Next Heading"), commands::NextHeading),
         MenuItem::action(tr("Select Section"), commands::SelectSection),
         MenuItem::action(tr("Focus Mode"), commands::ToggleFocusMode),
         MenuItem::action(tr("Typewriter Mode"), commands::ToggleTypewriter),

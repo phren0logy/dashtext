@@ -51,7 +51,7 @@ fn commit(sender: &Sender<Request>, edit: impl Into<Mutation>, session: &Session
     rx.recv()?
 }
 
-fn conflicts(store: &Store) -> Result<Vec<Conflict>> {
+pub(super) fn conflicts(store: &Store) -> Result<Vec<Conflict>> {
     let mut conflicts = Vec::new();
     for id in store.sync_conflicts()? {
         if let Some(state) = store.sync_state(id)?

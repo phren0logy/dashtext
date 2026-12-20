@@ -358,6 +358,56 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn preview_toggle_anchors_inside_a_screen_spanning_paragraph(cx: &mut TestAppContext) {
+        let root = test_support::init(cx, &[]);
+        let p = root.path().join("long.md");
+        let source = "Weather café 🍵 over the mountains. ".repeat(440);
+        fs::write(&p, &source).expect("write");
+        let file = MarkdownFile::open(&p).expect("open");
+        let (handle, view) = test_support::open(cx, |w, c| {
+            c.new(|cx| FileEditor::new(file, root.path().join("recovery"), w, cx))
+        });
+        let draw = |cx: &mut TestAppContext| {
+            for _ in 0..4 {
+                cx.run_until_parked();
+                cx.update_window(handle.into(), |_, w, c| {
+                    w.simulate_next_frame(c);
+                    w.render_frame(c);
+                })
+                .expect("frame");
+            }
+        };
+        draw(cx);
+        cx.update(|c| {
+            view.read(c).input.clone().update(c, |i, c| {
+                let mut offset = i.scroll_offset();
+                offset.y = -i.line_height().expect("height") * 48.;
+                i.set_scroll_offset(offset, c);
+            });
+        });
+        draw(cx);
+        let anchor = cx.update(|c| {
+            let i = view.read(c).input.read(c);
+            super::super::preview::wrapped_anchor(i, 0, i.input_bounds().origin.y)
+        });
+        assert!(anchor > 100 && anchor < source.len() && source.is_char_boundary(anchor));
+        for _ in 0..2 {
+            cx.update_window(handle.into(), |_, w, c| w.press("secondary-p", c))
+                .expect("toggle");
+            draw(cx);
+            cx.update(|c| {
+                let i = view.read(c).input.read(c);
+                let bounds = i.range_to_bounds(&(anchor..anchor)).expect("paragraph");
+                let delta = bounds.origin.y - i.input_bounds().origin.y;
+                assert!(
+                    delta.abs() <= i.line_height().expect("height"),
+                    "shift: {delta:?}"
+                );
+            });
+        }
+    }
+
+    #[gpui_kit::test]
     fn standalone_preview_follows_the_source_and_reuses_its_parse(cx: &mut TestAppContext) {
         let root = test_support::init(cx, &[]);
         let p = root.path().join("file.md");

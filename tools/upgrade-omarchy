@@ -71,6 +71,25 @@ def upgrade(package, scratchpad):
                 raise ValueError(f"Keeping edited file at {target}")
             files[str(relative)] = digest(source)
         backup = Path(tempfile.mkdtemp(prefix="upgrade-", dir=state))
+        # Use the existing verified SQLite backup path, including committed WAL
+        # frames. A failed backup must leave the installed files untouched.
+        data = Path(os.environ.get("XDG_DATA_HOME") or prefix / "share")
+        if not data.is_absolute():
+            data = prefix / "share"
+        library = data / "dashtext/library.db"
+        snapshot = backup / "library.db"
+        if known.get("bin/dashtext") != files["bin/dashtext"]:
+            try:
+                library.lstat()
+            except FileNotFoundError:
+                pass  # Installed, but never launched.
+            else:
+                try:
+                    subprocess.run([new, "backup", snapshot], check=True, stdout=subprocess.DEVNULL)
+                    subprocess.run([new, "verify", snapshot], check=True, stdout=subprocess.DEVNULL)
+                except subprocess.CalledProcessError as error:
+                    raise ValueError("Library backup failed. Dashtext was not upgraded.") from error
+                print(f"Verified library backup at {snapshot}", flush=True)
         changed = []
         # A widget failure can follow successful shortcut setup. Restore
         # the actual prior files, including the previous opt-in preference.
@@ -142,7 +161,7 @@ def upgrade(package, scratchpad):
                 subprocess.run(["hyprctl", "reload"], check=False)
                 subprocess.run(["omarchy", "theme", "refresh"], check=False)
             raise
-        if not changed and not applied and not desktop:
+        if not changed and not applied and not desktop and not snapshot.exists():
             backup.rmdir()
     print("Dashtext upgraded. Reopen any running Dashtext windows to use the new build.")
 

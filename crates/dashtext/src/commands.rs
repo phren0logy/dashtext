@@ -55,6 +55,8 @@ gpui_kit::actions!(
         MarkdownCode,
         MarkdownHeading,
         DraftOutline,
+        PreviousHeading,
+        NextHeading,
         SelectSection,
         CheckWriting,
         NextWritingSuggestion,
@@ -120,7 +122,25 @@ gpui_kit::actions!(
 #[cfg(unix)]
 gpui_kit::actions!(dashtext, [ManageActions]);
 
+fn bind_markdown_keys(cx: &mut App) {
+    let file = Some("MarkdownFile");
+    for context in [Some(EDITOR_CONTEXT), file] {
+        cx.bind_keys([
+            KeyBinding::new("secondary-shift-o", DraftOutline, context),
+            KeyBinding::new("secondary-pageup", PreviousHeading, context),
+            KeyBinding::new("secondary-pagedown", NextHeading, context),
+            KeyBinding::new("secondary-shift-r", FindReplace, context),
+        ]);
+    }
+    cx.bind_keys([
+        KeyBinding::new("secondary-p", ToggleSplitPreview, file),
+        KeyBinding::new("secondary-shift-m", ToggleSplitPreview, file),
+        KeyBinding::new("secondary-s", SaveMarkdown, file),
+    ]);
+}
+
 pub fn bind_keys(cx: &mut App) {
+    bind_markdown_keys(cx);
     let drafts = Some(DRAFTS_CONTEXT);
     let capture = Some(CAPTURE_CONTEXT);
     let editor = Some(EDITOR_CONTEXT);
@@ -147,8 +167,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-e", MarkdownCode, editor),
         KeyBinding::new("secondary-alt-h", MarkdownHeading, editor),
         KeyBinding::new("secondary-shift-x", ToggleChecklist, editor),
-        KeyBinding::new("secondary-shift-r", FindReplace, editor),
-        KeyBinding::new("secondary-shift-o", DraftOutline, editor),
         KeyBinding::new("f7", CheckWriting, editor),
         KeyBinding::new("f8", NextWritingSuggestion, editor),
         KeyBinding::new("shift-f8", PreviousWritingSuggestion, editor),
@@ -176,15 +194,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-shift-n", QuickCapture, None),
         KeyBinding::new("secondary-n", NewDraft, drafts),
         KeyBinding::new("secondary-s", SaveDraft, drafts),
-        KeyBinding::new("secondary-p", ToggleSplitPreview, Some("MarkdownFile")),
-        KeyBinding::new(
-            "secondary-shift-m",
-            ToggleSplitPreview,
-            Some("MarkdownFile"),
-        ),
-        KeyBinding::new("secondary-shift-o", DraftOutline, Some("MarkdownFile")),
-        KeyBinding::new("secondary-shift-r", FindReplace, Some("MarkdownFile")),
-        KeyBinding::new("secondary-s", SaveMarkdown, Some("MarkdownFile")),
         KeyBinding::new("secondary-shift-p", RunAction, drafts),
         KeyBinding::new("secondary-alt-shift-p", TextActions, drafts),
         KeyBinding::new("secondary-j", AssistText, drafts),

@@ -405,6 +405,12 @@ impl Render for FileEditor {
                 this.toggle_preview(w, c);
             }))
             .on_action(cx.listener(|this, _: &commands::FindReplace, w, c| this.find(w, c)))
+            .on_action(cx.listener(|this, _: &commands::PreviousHeading, w, c| {
+                crate::drafts::jump_heading(&this.input, false, w, c);
+            }))
+            .on_action(cx.listener(|this, _: &commands::NextHeading, w, c| {
+                crate::drafts::jump_heading(&this.input, true, w, c);
+            }))
             .on_action(cx.listener(|this, _: &commands::DraftOutline, w, c| {
                 crate::drafts::open_outline(&this.input, w, c);
             }))

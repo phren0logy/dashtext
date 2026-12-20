@@ -6,6 +6,7 @@ pub(crate) use actions::assist::SAVE_AS_KEY;
 pub(crate) use actions::assist::assist_capture;
 mod clients;
 mod editor;
+pub(crate) use editor::outline::jump_heading;
 pub(crate) use editor::outline::open_outline;
 mod list;
 mod navigation;
@@ -100,6 +101,7 @@ fn switch_animation() -> gpui_kit::Animation {
 
 pub struct DraftsWindow {
     welcome: bool,
+    pending_reviews: Vec<DraftId>,
     library: Entity<Library>,
     workspace: Workspace,
     workspaces: Vec<Workspace>,
@@ -198,6 +200,7 @@ impl DraftsWindow {
 
         let mut this = Self {
             welcome,
+            pending_reviews: Self::pending_reviews(library.read(cx)),
             library,
             workspace,
             workspaces,
@@ -289,8 +292,23 @@ impl DraftsWindow {
         }
     }
 
+    fn pending_reviews(library: &Library) -> Vec<DraftId> {
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        if crate::sync::available() {
+            return library
+                .sync_reader()
+                .sync_conflicts()
+                .unwrap_or_else(|error| {
+                    log::warn!("Could not count sync conflicts: {error}");
+                    Vec::new()
+                });
+        }
+        Vec::new()
+    }
+
     /// Re-reads the whole scope. Used when many drafts may have changed.
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_reviews = Self::pending_reviews(self.library.read(cx));
         if self.welcome {
             let counts = self.library.read(cx).counts();
             self.welcome = counts.get(Scope::All) == 0 && counts.get(Scope::Trash) == 0;
@@ -700,7 +718,7 @@ impl DraftsWindow {
         });
     }
 
-    fn primary_menu(inbox: SidebarMenuItem) -> SidebarMenu {
+    fn primary_menu(inbox: SidebarMenuItem, pending: usize) -> SidebarMenu {
         SidebarMenu::new()
             .child(inbox)
             .child(
@@ -712,6 +730,12 @@ impl DraftsWindow {
             )
             .child(
                 SidebarMenuItem::new(tr("Review"))
+                    .suffix(move |_, cx| {
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().warning)
+                            .when(pending > 0, |item| item.child(pending.to_string()))
+                    })
                     .icon(IconName::Eye)
                     .on_click(|_, w, c| w.dispatch_action(commands::ShowReview.boxed_clone(), c)),
             )
@@ -733,7 +757,7 @@ impl DraftsWindow {
                 })
                 .on_click(cx.listener(move |this, _, window, cx| this.set_scope(scope, window, cx)))
         };
-        let main = Self::primary_menu(scope_item(Scope::Inbox));
+        let main = Self::primary_menu(scope_item(Scope::Inbox), self.pending_reviews.len());
         let items = Scope::ALL.into_iter().skip(1).map(scope_item);
         let sidebar = Sidebar::new("scopes")
             .collapsible(false)
@@ -980,26 +1004,7 @@ impl DraftsWindow {
             .border_b_1()
             .border_color(cx.theme().border)
             .map(title_bar_area)
-            .child(
-                toolbar_button(
-                    "toggle-library",
-                    if single {
-                        tr("Show library")
-                    } else {
-                        tr("Hide library")
-                    },
-                    &commands::ToggleLibrary,
-                    window,
-                )
-                .icon(if single {
-                    ComponentIconName::PanelLeftOpen
-                } else {
-                    ComponentIconName::PanelLeftClose
-                })
-                .on_click(|_, w, c| {
-                    w.dispatch_action(commands::ToggleLibrary.boxed_clone(), c);
-                }),
-            )
+            .child(library_toggle(single, window))
             .child(
                 div()
                     .flex_1()
@@ -1008,6 +1013,23 @@ impl DraftsWindow {
                     .min_w_0()
                     .truncate()
                     .children(location),
+            )
+            .when(
+                draft
+                    .as_ref()
+                    .is_some_and(|d| self.pending_reviews.contains(&d.id())),
+                |bar| {
+                    bar.child(
+                        Button::new("pending-review")
+                            .small()
+                            .icon(IconName::Eye)
+                            .label(tr("Review"))
+                            .tooltip(tr("Review the sync conflict before moving this draft."))
+                            .on_click(|_, w, c| {
+                                w.dispatch_action(commands::ShowReview.boxed_clone(), c);
+                            }),
+                    )
+                },
             )
             .child(
                 toolbar_button("send-to", tr("Send To…"), &commands::SendTo, window)
@@ -1498,7 +1520,14 @@ impl Render for DraftsWindow {
             .on_action(
                 cx.listener(|_, _: &commands::ShowCollections, w, c| send::browse(false, w, c)),
             )
-            .on_action(cx.listener(|_, _: &commands::ShowReview, w, c| send::browse(true, w, c)))
+            .on_action(cx.listener(|this, _: &commands::ShowReview, w, c| {
+                #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+                if !this.pending_reviews.is_empty() {
+                    sync::reviews(c.weak_entity(), this.current_draft(c).map(|d| d.id()), w, c);
+                    return;
+                }
+                send::browse(true, w, c);
+            }))
             .on_action(cx.listener(|this, _: &commands::ShowInbox, window, cx| {
                 this.set_scope(Scope::Inbox, window, cx);
             }))
@@ -1531,6 +1560,27 @@ impl Render for DraftsWindow {
             })
             .child(self.render_panes(window, cx))
     }
+}
+
+fn library_toggle(single: bool, window: &Window) -> Button {
+    toolbar_button(
+        "toggle-library",
+        if single {
+            tr("Show library")
+        } else {
+            tr("Hide library")
+        },
+        &commands::ToggleLibrary,
+        window,
+    )
+    .icon(if single {
+        ComponentIconName::PanelLeftOpen
+    } else {
+        ComponentIconName::PanelLeftClose
+    })
+    .on_click(|_, w, c| {
+        w.dispatch_action(commands::ToggleLibrary.boxed_clone(), c);
+    })
 }
 
 fn toolbar_button(

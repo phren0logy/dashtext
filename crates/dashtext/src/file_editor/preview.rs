@@ -99,14 +99,24 @@ impl MarkdownPreview {
                 if editor.text() != rendered.source() || state.read(c).is_selecting() {
                     return;
                 }
-                let row = if editor.scroll_offset().y == Pixels::default() {
+                let text = editor.text();
+                let end = text.line_end_offset(rows.end.saturating_sub(1));
+                let start = if editor.scroll_offset().y == Pixels::default() {
                     0
                 } else {
-                    rows.start + rows.len() / 2
+                    let center = editor.input_bounds().center().y;
+                    let row = rows
+                        .clone()
+                        .find(|&row| {
+                            let last = text.line_end_offset(row);
+                            editor
+                                .range_to_bounds(&(last..last))
+                                .is_some_and(|b| b.bottom() > center)
+                        })
+                        .unwrap_or(rows.start);
+                    wrapped_anchor(editor, row, center)
                 };
-                let text = editor.text();
-                let range =
-                    text.line_start_offset(row)..text.line_end_offset(rows.end.saturating_sub(1));
+                let range = start..end;
                 if let Some(range) = rendered.range_for_source(range) {
                     state.update(c, |s, c| {
                         _ = s.reveal_range(range, c);
@@ -116,6 +126,33 @@ impl MarkdownPreview {
         }));
     }
 }
+
+// A logical row can span many screens. Locate the start of the wrapped
+// line containing y using the current layout and UTF-8 byte boundaries.
+pub(super) fn wrapped_anchor(input: &EditorState, row: usize, target: Pixels) -> usize {
+    let text = input.text();
+    let mut start = text.line_start_offset(row);
+    let mut end = text.line_end_offset(row);
+    if input
+        .range_to_bounds(&(start..start))
+        .is_none_or(|b| b.bottom() > target)
+    {
+        return start;
+    }
+    while start < end {
+        let mid = text.floor_char_boundary(usize::midpoint(start, end));
+        if input
+            .range_to_bounds(&(mid..mid))
+            .is_none_or(|b| b.bottom() > target)
+        {
+            end = mid;
+        } else {
+            start = text.ceil_char_boundary(mid + 1);
+        }
+    }
+    start
+}
+
 // GPUI keeps the previous pixel offset when paragraphs rewrap. Preserve
 // the caret when editing, or the first visible paragraph when reading.
 pub(crate) fn preserve_position<T: 'static, K: Eq + 'static>(
@@ -138,7 +175,7 @@ pub(crate) fn preserve_position<T: 'static, K: Eq + 'static>(
         let Some(rows) = input.visible_row_range() else {
             return;
         };
-        let start = input.text().line_start_offset(rows.start);
+        let start = wrapped_anchor(input, rows.start, viewport.origin.y);
         let Some(bounds) = input.range_to_bounds(&(start..start)) else {
             return;
         };

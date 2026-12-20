@@ -366,6 +366,11 @@ fn interrupted_multi_round_relay_preserves_edits_and_one_recovery_copy() -> Resu
 
 #[test]
 fn offline_edit_reopens_trash_review_after_restart_and_lost_ack() -> Result<()> {
+    resolve_after_restart(Folder::Inbox)?;
+    resolve_after_restart(Folder::Trash)
+}
+
+fn resolve_after_restart(choice: Folder) -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("a.db");
     let mut a = Peer::open(&path)?;
@@ -404,7 +409,9 @@ fn offline_edit_reopens_trash_review_after_restart_and_lost_ack() -> Result<()> 
 
     // A decision that includes all edits must survive stale, out-of-order
     // deliveries without recreating the conflict or adding revisions.
-    Edit::build(&a.reader, id, None, Some(Folder::Inbox))?.apply(&mut a.writer)?;
+    Edit::build(&a.reader, id, None, Some(choice))?.apply(&mut a.writer)?;
+    let mut expected = expected;
+    expected.folder = choice;
     let resolved = a.snapshot()?;
     b.deliver(&resolved)?;
     for peer in [&mut a, &mut b] {

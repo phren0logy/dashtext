@@ -1,5 +1,6 @@
 //! A read-only view of the selected directory. Replication belongs to the
 //! folder provider. Never feed incoming files back into the capture queue.
+mod changes;
 mod links;
 mod review;
 use std::fs;
@@ -18,12 +19,18 @@ struct Snapshot {
     compared_status: String,
     collisions: std::collections::HashSet<String>,
     cards: dashtext_core::collection::Catalog,
+    review_index: Option<dashtext_core::collection::Catalog>,
+    changes: changes::Lines,
     preview: Option<String>,
     original: Option<(String, String)>,
     decision: Option<dashtext_core::ReviewChoice>,
 }
 
 impl Snapshot {
+    fn searchable(&self) -> &dashtext_core::collection::Catalog {
+        self.review_index.as_ref().unwrap_or(&self.cards)
+    }
+
     fn compare(&mut self, name: &str, reference: &links::Citation) {
         self.comparing = true;
         self.original = None;
@@ -34,6 +41,21 @@ impl Snapshot {
         {
             self.compared_status = Card::read(&reference.name, &body).status;
             self.original = Some((label, body));
+        }
+    }
+
+    fn compare_history(&mut self, folder: &Path, name: &str, previous: &str) {
+        self.comparing = true;
+        self.original = None;
+        if self.predecessors.iter().any(|file| file == previous)
+            && self.preview.is_some()
+            && let Some(body) = read_note(&folder.join(previous), false)
+        {
+            let card = Card::read(previous, &body);
+            if card.status == "deprecated" && card.replacement.as_deref() == Some(name) {
+                self.compared_status = card.status;
+                self.original = Some((previous.to_owned(), body));
+            }
         }
     }
 
@@ -206,7 +228,10 @@ fn snapshot(
     review: bool,
     discover: bool,
 ) -> std::io::Result<Snapshot> {
-    let mut result = Snapshot::default();
+    let mut result = Snapshot {
+        review_index: review.then(dashtext_core::collection::Catalog::default),
+        ..Snapshot::default()
+    };
     let mut candidates = std::collections::HashMap::new();
     let mut seen = std::collections::HashSet::new();
     for entry in fs::read_dir(folder)? {
@@ -252,6 +277,18 @@ fn snapshot(
                 || result.ambiguous(name)
                 || !matches!(card.status.as_str(), "" | "stable" | "deprecated")
                 || matches!(meta, Some((_, true)));
+            if include && let Some(index) = &mut result.review_index {
+                // Review searches its own visible rows, including overdue
+                // history and unknown statuses. Keep lifecycle metadata intact.
+                index.insert(
+                    name.clone(),
+                    Card {
+                        title: card.title.clone(),
+                        tags: card.tags.clone(),
+                        ..Card::default()
+                    },
+                );
+            }
             result.cards.insert(name.clone(), card);
             if !include {
                 continue;
@@ -287,13 +324,19 @@ fn snapshot(
     Ok(result)
 }
 
+#[derive(Clone, Eq, PartialEq)]
+enum Compare {
+    Source(links::Citation),
+    Previous(String),
+}
+
 #[derive(Default)]
 pub(super) struct Live {
     pub(super) filter: RefCell<String>,
     checking: Cell<bool>,
     wake: std::cell::OnceCell<async_channel::Sender<()>>,
     selected: RefCell<Option<String>>,
-    citation: RefCell<Option<links::Citation>>,
+    citation: RefCell<Option<Compare>>,
     files: RefCell<Option<Result<Snapshot, ()>>>,
 }
 
@@ -304,7 +347,7 @@ impl Live {
             return;
         }
         let review = matches!(inbox.mode, Mode::Review);
-        let discover = matches!(inbox.mode, Mode::Collections);
+        let discover = matches!(inbox.mode, Mode::Collections | Mode::Proposal(_));
         let weak = Rc::downgrade(inbox);
         w.spawn(cx, async move |cx| {
             while let Some((folder, selected, citation)) = weak.upgrade().map(|i| {
@@ -321,7 +364,15 @@ impl Live {
                         let mut data = snapshot(&folder, query.as_deref(), review, discover)
                             .map_err(|_error| ())?;
                         if let (Some(reference), Some(name)) = (compare, query) {
-                            data.compare(&name, &reference);
+                            match reference {
+                                Compare::Source(source) => data.compare(&name, &source),
+                                Compare::Previous(previous) => {
+                                    data.compare_history(&folder, &name, &previous);
+                                }
+                            }
+                        }
+                        if let (Some((_, before)), Some(after)) = (&data.original, &data.preview) {
+                            data.changes = changes::Lines::between(before, after);
                         }
                         Ok(data)
                     })
@@ -361,7 +412,7 @@ impl Live {
         let Some(Ok(snapshot)) = &*state else {
             return Vec::new();
         };
-        snapshot.cards.suggestions(&self.filter.borrow())
+        snapshot.searchable().suggestions(&self.filter.borrow())
     }
 
     fn visible<'a>(&self, data: &'a Snapshot) -> Vec<&'a str> {
@@ -369,7 +420,7 @@ impl Live {
         if query.is_empty() {
             data.names.iter().map(String::as_str).collect()
         } else {
-            data.cards.search(&query)
+            data.searchable().search(&query)
         }
     }
 
@@ -393,6 +444,14 @@ impl Live {
             names[i].to_owned()
         };
         self.select(next, w);
+    }
+
+    fn compare_with(&self, choice: Option<Compare>, w: &mut Window) {
+        self.citation.replace(choice);
+        if let Some(wake) = self.wake.get() {
+            _ = wake.try_send(());
+        }
+        w.refresh();
     }
 
     pub(super) fn select(&self, name: String, w: &mut Window) {
@@ -472,7 +531,7 @@ impl Live {
         }
     }
 
-    pub(super) fn view(inbox: &Rc<Inbox>, folders: &Folders) -> impl IntoElement + use<> {
+    pub(super) fn view(inbox: &Rc<Inbox>, folders: &Folders, cx: &App) -> impl IntoElement + use<> {
         let files = inbox.live.files.borrow();
         let view = v_flex().gap_1().text_sm();
         let Some(result) = &*files else {
@@ -511,14 +570,21 @@ impl Live {
         let owner = Rc::clone(inbox);
         let source = (name.clone(), text.clone());
         let compact = matches!(inbox.mode, Mode::Send(_) | Mode::Proposal(_));
-        let note = preview("okf-preview", name, text, compact, snapshot.status(name));
+        let note = preview(
+            "okf-preview",
+            name,
+            text,
+            compact,
+            snapshot.status(name),
+            snapshot.changes.added.paint(text, cx.theme().success),
+        );
         let view = view.when(!compact && snapshot.status(name) == "deprecated", |v| {
             v.child(Self::replacement_link(inbox, snapshot, name))
         });
         let view = view.when(!compact, |v| {
             v.child(links::controls(inbox, snapshot, name, text, folders))
         });
-        let view = view.child(comparison(snapshot, note));
+        let view = view.child(comparison(snapshot, note, cx));
         let view = if snapshot.ambiguous(name) {
             view.child(tr("Copy to recover separately. No file will be changed."))
         } else if snapshot.original.is_none()
@@ -562,23 +628,26 @@ impl Live {
     }
 }
 
-fn comparison(snapshot: &Snapshot, note: impl IntoElement) -> impl IntoElement {
+fn comparison(snapshot: &Snapshot, note: impl IntoElement, cx: &App) -> impl IntoElement {
     let row = h_flex().gap_3().items_start();
     if let Some((original, body)) = &snapshot.original {
-        row.child(preview(
-            "okf-original",
-            &format!("{} · {original}", tr("Source")),
-            body,
-            false,
-            if snapshot.comparing {
-                &snapshot.compared_status
-            } else {
-                snapshot.status(original)
-            },
-        ))
-        .child(note)
+        v_flex().gap_1().child(snapshot.changes.summary()).child(
+            row.child(preview(
+                "okf-original",
+                &format!("{} · {original}", tr("Source")),
+                body,
+                false,
+                if snapshot.comparing {
+                    &snapshot.compared_status
+                } else {
+                    snapshot.status(original)
+                },
+                snapshot.changes.removed.paint(body, cx.theme().danger),
+            ))
+            .child(note),
+        )
     } else {
-        row.child(note)
+        v_flex().child(note)
     }
 }
 
@@ -588,6 +657,7 @@ fn preview(
     text: &str,
     compact: bool,
     status: &str,
+    styled: gpui_kit::StyledText,
 ) -> impl IntoElement {
     v_flex()
         .flex_1()
@@ -608,7 +678,7 @@ fn preview(
                     gpui_kit::Styled::max_h_64,
                 )
                 .overflow_y_scroll()
-                .child(text.to_owned()),
+                .child(styled),
         )
 }
 
@@ -715,6 +785,82 @@ mod tests {
                 .search("")
                 .is_empty()
         );
+    }
+
+    #[gpui_kit::test]
+    fn filter_and_confirm_a_proposal_then_review_only_eligible_sources(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::test::TestWindowExt as _;
+
+        use crate::test_support;
+        let dir = test_support::init(cx, &[]);
+        let folder = dir.path().join("Inbox");
+        fs::create_dir(&folder).expect("folder");
+        let original =
+            "---\ntype: Note\ntitle: Cedar\nstatus: stable\ntags: [Seeds]\n---\nSaturday";
+        fs::write(folder.join("original.md"), original).expect("original");
+        fs::write(folder.join("other.md"), "Cedar").expect("other");
+        let (window, _) = test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        let paths = Paths::in_dir(dir.path());
+        let owner = cx
+            .update_window(window.into(), |_, w, c| {
+                let inbox = Inbox::watch(
+                    paths.clone(),
+                    Mode::Proposal("Seed swap Sunday".into()),
+                    folder.clone(),
+                    None,
+                    w,
+                    c,
+                );
+                let (input, keep) = Inbox::filter(&inbox, w, c);
+                let focus = input.focus_handle(c);
+                let owner = Rc::clone(&inbox);
+                w.open_dialog(c, move |dialog, _, c| {
+                    let _keep = &keep;
+                    dialog
+                        .child(tag_filter::view(&owner, &input))
+                        .child(Live::view(&owner, &Folders::default(), c))
+                });
+                focus.focus(w, c);
+                inbox
+            })
+            .expect("picker");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, w, c| w.input("Cedar #seeds", c))
+            .expect("filter");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, w, c| w.press("down", c))
+            .expect("select");
+        cx.run_until_parked();
+        let source = {
+            let files = owner.live.files.borrow();
+            let scan = files.as_ref().expect("ready").as_ref().expect("available");
+            assert_eq!(owner.live.visible(scan), ["original.md"]);
+            let name = owner.live.selected.borrow().clone().expect("selection");
+            let body = scan.preview.clone().expect("preview");
+            assert_eq!(body, original);
+            (name, body)
+        };
+        assert_eq!(fs::read_dir(&folder).expect("untouched").count(), 2);
+        cx.update_window(window.into(), |_, w, c| {
+            owner.publish(false, Some(source), w, c);
+        })
+        .expect("explicit publish");
+        cx.run_until_parked();
+        let queue = snapshot(&folder, None, true, false).expect("review");
+        assert_eq!(queue.names.len(), 1);
+        assert!(queue.searchable().search("#seeds").is_empty());
+        let name = &queue.names[0];
+        let scan = snapshot(&folder, Some(name), true, false).expect("review");
+        let pair = scan.pair(&folder, name).expect("source");
+        assert_eq!(pair.original, original);
+        assert!(pair.text.contains("Seed swap Sunday"));
+        assert_eq!(
+            fs::read_to_string(folder.join("original.md")).expect("unchanged"),
+            original
+        );
+        assert!(test_support::contents(cx, Scope::Inbox).is_empty());
     }
 
     #[gpui_kit::test]

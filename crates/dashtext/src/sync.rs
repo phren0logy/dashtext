@@ -185,6 +185,14 @@ pub fn last_sync(last: Option<u64>) -> String {
         )
 }
 
+pub(crate) fn review_status(store: &Store) -> Result<Status> {
+    // The worker snapshot can lag a newly committed folder conflict.
+    Ok(Status {
+        conflicts: worker::conflicts(store)?,
+        ..Status::default()
+    })
+}
+
 pub fn status() -> Result<Status> {
     Ok(runtime()?
         .status
@@ -215,6 +223,7 @@ pub fn set_excluded(peer: &PeerStatus, exclude: bool) -> Result<()> {
 impl Edit {
     pub fn visible(&self) -> bool {
         self.local.as_ref() != Some(&self.next.draft)
+            || self.previous.as_ref().is_some_and(|old| old.conflict) != self.next.conflict
     }
     fn build(
         store: &Store,

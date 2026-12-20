@@ -84,7 +84,26 @@ pub(crate) fn open_outline(
     window: &mut Window,
     cx: &mut App,
 ) {
+    request_outline(editor, None, window, cx);
+}
+
+pub(crate) fn jump_heading(
+    editor: &gpui_kit::Entity<EditorState>,
+    forward: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    request_outline(editor, Some(forward), window, cx);
+}
+
+fn request_outline(
+    editor: &gpui_kit::Entity<EditorState>,
+    direction: Option<bool>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     editor.focus_handle(cx).focus(window, cx);
+    let selection = editor.read(cx).selected_range();
     let input = editor.downgrade();
     let source = editor.read(cx).value();
     window
@@ -95,7 +114,8 @@ pub(crate) fn open_outline(
                 let Some(editor) = input.upgrade() else {
                     return;
                 };
-                if editor.read(c).value() != source || !editor.focus_handle(c).is_focused(w) {
+                if editor.read(c).text() != source.as_ref() || !editor.focus_handle(c).is_focused(w)
+                {
                     return;
                 }
                 if headings.is_empty() {
@@ -103,6 +123,21 @@ pub(crate) fn open_outline(
                         Notification::info(tr("No Markdown headings in this draft.")),
                         c,
                     );
+                    return;
+                }
+                if let Some(forward) = direction {
+                    // Ignore a late parse after the user has moved elsewhere.
+                    if editor.read(c).selected_range() != selection {
+                        return;
+                    }
+                    let target = if forward {
+                        headings.iter().find(|h| h.offset > selection.start)
+                    } else {
+                        headings.iter().rev().find(|h| h.offset < selection.start)
+                    };
+                    if let Some(h) = target {
+                        editor.update(c, |s, c| s.set_selected_range(h.offset..h.offset, c));
+                    }
                     return;
                 }
                 let cursor = editor.read(c).selected_range().start;

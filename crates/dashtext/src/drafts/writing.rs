@@ -92,6 +92,12 @@ impl DraftEditor {
             .on_action(cx.listener(|this, _: &commands::SelectSection, w, c| {
                 crate::file_editor::select_section(&this.input, w, c);
             }))
+            .on_action(cx.listener(|this, _: &commands::PreviousHeading, w, c| {
+                crate::drafts::jump_heading(&this.input, false, w, c);
+            }))
+            .on_action(cx.listener(|this, _: &commands::NextHeading, w, c| {
+                crate::drafts::jump_heading(&this.input, true, w, c);
+            }))
             .on_action(cx.listener(|this, _: &commands::DraftOutline, w, c| {
                 this.outline(w, c);
             }))
@@ -1026,6 +1032,29 @@ mod tests {
             ["# A\n## New\n# B"]
         );
         keys(cx, window, &["secondary-z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [text]);
+    }
+
+    #[gpui_kit::test]
+    fn outline_keys_skip_code_and_stop_at_document_edges(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let text = "# First\n\n~~~md\n## Example\n~~~\n\nRésumé\n---\n\n# Last";
+        keys(cx, window, &[&format!("text:{text}")]);
+        let middle = text.find("Résumé").expect("middle");
+        let last = text.rfind('#').expect("last");
+        for (key, offset) in [
+            ("secondary-pageup", last),
+            ("secondary-pageup", middle),
+            ("secondary-pageup", 0),
+            ("secondary-pageup", 0),
+            ("secondary-pagedown", middle),
+            ("secondary-pagedown", last),
+            ("secondary-pagedown", last),
+        ] {
+            keys(cx, window, &[key]);
+            assert_eq!(cx.update(|c| editor.read(c).input.read(c).cursor()), offset);
+        }
         assert_eq!(test_support::contents(cx, Scope::Inbox), [text]);
     }
 

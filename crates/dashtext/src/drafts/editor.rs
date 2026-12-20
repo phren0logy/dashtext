@@ -78,6 +78,7 @@ pub struct DraftEditor {
     checkpoint: Option<Task<()>>,
     /// Counts for the status bar, refreshed alongside the preview.
     stats: TextStats,
+    count_task: Option<Task<()>>,
     summary_pending: bool,
     error: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -140,6 +141,7 @@ impl DraftEditor {
             save_task: Task::ready(()),
             checkpoint: None,
             stats: TextStats::default(),
+            count_task: None,
             summary_pending: false,
             error: None,
             _subscriptions: subscriptions,
@@ -423,7 +425,24 @@ impl DraftEditor {
 
     fn refresh_summary(&mut self, text: &SharedString, cx: &mut Context<Self>) {
         self.summary_pending = false;
-        self.stats = TextStats::of(text);
+        // Counting the entire document on a middle edit must not delay
+        // the write. A new summary cancels delivery of the previous count.
+        self.count_task = None;
+        if text.len() > LIVE_UPDATE_LIMIT {
+            let text = text.clone();
+            let count = cx.background_spawn(async move { TextStats::of(&text) });
+            self.count_task = Some(cx.spawn(async move |view, cx| {
+                let stats = count.await;
+                _ = view.update(cx, |this, c| {
+                    if this.stats != stats {
+                        this.stats = stats;
+                        c.notify();
+                    }
+                });
+            }));
+        } else {
+            self.stats = TextStats::of(text);
+        }
         if self.split_preview() {
             self.open_preview(text.clone(), cx);
         }

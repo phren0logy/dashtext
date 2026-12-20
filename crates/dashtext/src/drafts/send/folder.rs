@@ -208,28 +208,29 @@ impl Inbox {
         cx: &mut App,
     ) {
         let inbox = Self::watch(paths, mode, folder, selected, w, cx);
-        let search = matches!(inbox.mode, Mode::Collections).then(|| Self::filter(&inbox, w, cx));
+        let search = (!matches!(inbox.mode, Mode::Send(_))).then(|| Self::filter(&inbox, w, cx));
         let focus = search
             .as_ref()
             .map_or_else(|| cx.focus_handle(), |(input, _)| input.focus_handle(cx));
         let folders = Folders::for_mode(&inbox.mode, cx);
         let keys = focus.clone();
-        w.open_dialog(cx, move |dialog, window, _| {
+        w.open_dialog(cx, move |dialog, window, cx| {
             let handler = Rc::clone(&inbox);
             if let Mode::Proposal(response) = &inbox.mode {
                 return dialog.width(window.rem_size() * 46.).title(inbox.mode.title())
-                    .child(div().track_focus(&keys).text_sm().child(inbox.folder.display().to_string()))
+                    .child(div().text_sm().child(inbox.folder.display().to_string()))
                     .child(tr("Response to save"))
                     .child(div().id("proposal-response").max_h(window.viewport_size().height * 0.14).overflow_y_scroll().text_sm().child(response.clone()))
                     .child(tr("Choose the original Markdown file to cite."))
-                    .child(live::Live::view(&inbox, &folders))
+                    .when_some(search.as_ref(),|d,(input,_)| d.child(tag_filter::view(&inbox,input)))
+                    .child(live::Live::view(&inbox,&folders,cx))
                     .child(Button::new("proposal-folder").small().label(tr("Change folder…"))
                         .on_click(move |_,w,c| handler.act("3",w,c)));
             }
             if !matches!(inbox.mode, Mode::Send(_)) {
                 let review = matches!(inbox.mode, Mode::Review);
                 let switching = Rc::clone(&inbox);
-                let keyboard = Rc::clone(&inbox);
+
                 return dialog.width(window.rem_size() * 46.).title(inbox.mode.title())
                     .child(div().text_sm().child(inbox.folder.display().to_string()))
                     .child(collections::controls(&inbox,&folders))
@@ -237,17 +238,8 @@ impl Inbox {
                     .when_some(search.as_ref(),|d,(input,_)| {
                         d.child(tag_filter::view(&inbox,input))
                     })
-                    .child(live::Live::view(&inbox,&folders))
-                    .child(h_flex().gap_1().when(review,|f| f.track_focus(&keys))
-                        .on_key_down(move |event,w,c| {
-                            if event.keystroke.modifiers.modified() { return; }
-                            match event.keystroke.key.as_str() {
-                                "up" => keyboard.live.step(false,w),
-                                "down" => keyboard.live.step(true,w),
-                                _ => return,
-                            }
-                            c.stop_propagation();
-                        })
+                    .child(live::Live::view(&inbox,&folders,cx))
+                    .child(h_flex().gap_1()
                         .child(Button::new("change-collection").small().label(tr("Add folder…"))
                             .on_click(move |_,w,c|handler.act("3",w,c)))
                         .child(Button::new("switch-collection").small().label(if review {tr("Collections")} else {tr("Review")})
@@ -265,7 +257,7 @@ impl Inbox {
                 .title(tr("OKF inbox…"))
                 .child(div().text_sm().child(inbox.folder.display().to_string()))
                 .child(queue_status(inbox.count.get()))
-                .child(live::Live::view(&inbox,&folders))
+                .child(live::Live::view(&inbox,&folders,cx))
                 .when(matches!(inbox.count.get(), Some(Ok(1..))), |dialog| {
                     dialog.child(div().text_sm().child(tr(
                         "Retry sends the queued copies to this folder. Saving again creates another file. Changing folders leaves these copies pending.",
