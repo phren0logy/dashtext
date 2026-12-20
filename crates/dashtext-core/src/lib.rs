@@ -3,6 +3,7 @@
 //! This crate has no UI dependencies so the desktop app, the command line and
 //! future front ends (and an actions runtime) can share one library format.
 
+pub mod collection;
 mod draft;
 mod query;
 mod store;

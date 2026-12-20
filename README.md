@@ -252,6 +252,8 @@ Start with a separate folder per tester. Use fictional Markdown in an existing `
 
 An explicit OKF save creates a new file. Ordinary private draft autosaves stay in Dashtext. Syncthing handles propagation, including after daemon restart or reconnection. A successful local save gives no peer receipt. Check the other device before repeating a save. A missing folder or failed safe write leaves a pending copy for **Retry pending**.
 
+In **Collections**, try `pilot #work #team` to find files containing “pilot” in their filename, title or tags and carrying both tags. `#work` also matches `work/design`. The filter uses a local, in-memory index. It reads simple OKF metadata from complete frontmatter with a `type` in the first 8 KiB of each file. Files without usable metadata remain searchable by filename. Body text stays out of search. The [pinned okf-index snapshot](crates/dashtext-core/vendor/okf-index/ORIGIN) is shared with the iPhone bridge.
+
 Collections and Review share one browsing location. On desktop, **Send To** remembers its destination separately. On iPhone, **Save OKF Note** shows the bookmarked folder for an explicit save. Check the path before saving.
 
 Review checks simple frontmatter in the first 8 KiB for `status: draft` or an overdue or unrecognized `stale_after`. It also lists filenames containing `.sync-conflict-`. For a proposal written by Dashtext, Review can show the current source file alongside it on desktop or under **Source** on iPhone. Only visible Markdown siblings in that folder qualify. The comparison reflects the file as it exists now. Opening a proposal leaves both files unchanged and grants no approval.

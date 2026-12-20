@@ -87,6 +87,16 @@ struct OKFInboxTests {
         try Data("status: draft".utf8).write(to: proposalURL)
         let changed = try OKFInbox.read(folder, selected: "proposal.md", review: true)
         precondition(changed.preview == nil && !changed.names.contains("proposal.md"))
+        let concept = folder.appendingPathComponent("concept.md")
+        try Data("---\ntype: Note\ntitle: Straße\ntags: [Work/Plan, Team, 1.10, 1.1]\n---\nsecret".utf8).write(to: concept)
+        let indexed = try OKFInbox.read(folder, selected: nil, discover: true)
+        precondition(indexed.cards["concept.md"]?.tags == ["Work/Plan", "Team", "1.10", "1.1"])
+        let hits = try Library.Filter(query: "STRASSE #work #team #1.10", cards: indexed.cards).matches()
+        precondition(hits == ["concept.md"])
+        let plain = try Library.Filter(query: "trial.md", cards: indexed.cards).matches()
+        precondition(plain == ["trial.md"])
+        let body = try Library.Filter(query: "secret", cards: indexed.cards).matches()
+        precondition(body.isEmpty && review.cards.isEmpty)
         print("Inbox recovery, foreground changes, pause/resume, isolation and proposal passed")
     }
 }

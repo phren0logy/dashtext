@@ -184,6 +184,8 @@ The folder must support hard links and exact readback. Some Files providers may 
 
 **Inbox** holds your drafts and incoming shares. Open **Collections** to browse a folder directly from Files. **Review** filters that same folder to drafts, overdue or unrecognized freshness dates and possible conflict copies. Tap a proposal and expand **Source** to compare it with the current linked Markdown file in the same folder when available. Browsing leaves the files and your private library unchanged.
 
+In **Collections**, filter by filename, title or tag. For example, `pilot #work #team` requires the text “pilot” and both tags. A parent tag includes descendants such as `work/design`. The search uses local metadata, never body text. Plain files and files without readable metadata remain listed by filename.
+
 ### Using SyncUp
 
 For [Portable Context Pilot 01](../README.md#portable-context-pilot-01-and-syncthing), pair your devices in SyncUp and Syncthing and share a dedicated local folder with file watching enabled. Keep a separate folder per tester. Open **Collections → Choose Folder to Browse…** and pick **On My iPhone → SyncUp → your folder → Inbox**. An ordinary local folder also works. This choice only grants access for browsing and explicit saves. **Forget Folder** removes the bookmark. Rechoose the folder if access expires.
@@ -249,9 +251,10 @@ pass on macOS without starting a node or opening a library.
 ```sh
 cd ios
 out=$(mktemp -d)
-swiftc App/OKFInbox.swift Tests/OKFInboxTests.swift -o "$out/inbox"
+cargo build --locked --manifest-path ffi/Cargo.toml
+swiftc -import-objc-header ffi/dashtext.h App/Library.swift App/OKFInbox.swift Tests/OKFInboxTests.swift ffi/target/debug/libdashtext_mobile.a -o "$out/inbox"
 "$out/inbox"
-swiftc App/OKFInbox.swift App/OKFQueue.swift Tests/OKFQueueTests.swift -o "$out/okf"
+swiftc -import-objc-header ffi/dashtext.h App/Library.swift App/OKFInbox.swift App/OKFQueue.swift Tests/OKFQueueTests.swift ffi/target/debug/libdashtext_mobile.a -o "$out/okf"
 "$out/okf"
 swiftc App/SyncBatch.swift Tests/SyncBatchTests.swift -o "$out/check"
 "$out/check"

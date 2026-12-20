@@ -3,3 +3,4 @@ imports_granularity = "Item"
 imports_layout = "Vertical"
 reorder_imports = true
 unstable_features = true
+ignore = ["crates/dashtext-core/vendor/okf-index/src/lib.rs"]

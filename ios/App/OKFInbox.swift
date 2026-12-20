@@ -15,6 +15,7 @@ struct OKFInbox: Equatable, Sendable {
         let text: String
     }
     var original: Original?
+    var cards: [String: Library.Card] = [:]
 
     // Only match references against enumerated files. Never open a path
     // constructed from note content or follow an external link.
@@ -49,16 +50,17 @@ struct OKFInbox: Equatable, Sendable {
         }
     }
 
-    static func read(_ folder: URL, selected: String?, review: Bool = false) throws -> Self {
+    static func read(_ folder: URL, selected: String?, review: Bool = false, discover: Bool = false) throws -> Self {
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
         let urls = try FileManager.default.contentsOfDirectory(at: folder,
             includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
         var names: [String] = []
         var preview: String?
+        var cards: [String: Library.Card] = [:]
         var candidates: [String: URL] = [:]
         for url in urls where url.pathExtension.lowercased() == "md" {
             let name = url.lastPathComponent
-            guard !["index.md", "log.md"].contains(name.lowercased()), !name.hasPrefix("."), name.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
+            guard !["index.md", "log.md"].contains(name), !name.hasPrefix("."), name.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
                   let values = try? url.resourceValues(forKeys: keys),
                   values.isRegularFile == true, values.isSymbolicLink != true else { continue }
             if review && selected != nil && selected != name { candidates[name] = url }
@@ -68,10 +70,14 @@ struct OKFInbox: Equatable, Sendable {
                       let fields = metadata(header, now: Date()),
                       fields.status == "draft" || fields.overdue else { continue }
             }
+            if discover {
+                let prefix = (try? readText(url, headerOnly: true)) ?? ""
+                cards[name] = Library.discover(name, prefix)
+            }
             names.append(name)
             if selected == name { preview = try? readText(url) }
         }
-        var result = Self(names: names.sorted(), preview: preview)
+        var result = Self(names: names.sorted(), preview: preview, cards: cards)
         if let preview, let name = sibling(preview), let url = candidates[name],
            let text = try? readText(url) {
             result.original = Original(name: name, text: text)

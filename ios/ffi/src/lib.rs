@@ -56,6 +56,14 @@ use serde_json::json;
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Request {
+    Filter {
+        query: String,
+        cards: std::collections::BTreeMap<String, dashtext_core::collection::Card>,
+    },
+    Discover {
+        name: String,
+        prefix: String,
+    },
     #[cfg(feature = "phone-sync")]
     Sync {
         peer: Option<String>,
@@ -136,6 +144,18 @@ fn document(d: &Draft) -> Value {
 }
 
 fn execute(path: &Path, request: Request) -> Result<Value, Box<dyn std::error::Error>> {
+    if let Request::Filter { query, cards } = request {
+        let mut catalog = dashtext_core::collection::Catalog::default();
+        for (name, card) in cards {
+            catalog.insert(name, card);
+        }
+        return Ok(json!(catalog.search(&query)));
+    }
+    if let Request::Discover { name, prefix } = request {
+        return Ok(serde_json::to_value(
+            dashtext_core::collection::Card::read(&name, &prefix),
+        )?);
+    }
     if let Request::Migrate { source } = request {
         // Use SQLite backup for committed WAL pages. Never overwrite a group library.
         Store::backup_library(&source, path)?;
@@ -155,7 +175,9 @@ fn execute(path: &Path, request: Request) -> Result<Value, Box<dyn std::error::E
                 peer.as_deref(),
             )?
         }
-        Request::Migrate { .. } => return Err("Invalid migration.".into()),
+        Request::Filter { .. } | Request::Migrate { .. } | Request::Discover { .. } => {
+            return Err("Invalid request.".into());
+        }
         Request::Targets { query } => {
             let drafts = store.search(Scope::All, &SearchQuery::parse(&query), 30)?;
             Value::Array(drafts.iter().map(summary).collect())
@@ -284,4 +306,25 @@ pub unsafe extern "C" fn dashtext_free(reply: *mut c_char) {
         // SAFETY: Ownership transfers back to Rust once per reply.
         drop(unsafe { CString::from_raw(reply) });
     }
+}
+
+#[test]
+fn discovery_never_opens_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("absent.db");
+    let result = execute(
+        &path,
+        Request::Discover {
+            name: "file.md".into(),
+            prefix: "---\ntype: Note\ntitle: Pilot\ntags: [work]\n---\nprivate".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(result, json!({"title":"Pilot","tags":["work"]}));
+    let query = json!({"op":"filter","query":"pilot #WORK","cards":{"file.md":result,"other.md":{"title":"Pilot","tags":[]}}});
+    assert_eq!(
+        execute(&path, serde_json::from_value(query).unwrap()).unwrap(),
+        json!(["file.md"])
+    );
+    assert!(!path.exists());
 }

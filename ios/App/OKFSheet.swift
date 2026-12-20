@@ -28,6 +28,10 @@ struct OKFSheet: View {
     @Environment(\.scenePhase) private var phase
     @AppStorage("okf.browse.bookmark") private var bookmark = Data()
     @State private var browsing = false
+    @State private var search = ""
+    @State private var matches: [String] = []
+    @State private var failed = false
+    @State private var filtering = false
     @State private var selected: String?
     @State private var snapshot: OKFInbox?
     @State private var destination: URL?
@@ -37,6 +41,67 @@ struct OKFSheet: View {
         let bookmark: Data
         let selected: String?
         let active: Bool
+    }
+
+    private var filter: Library.Filter {
+        Library.Filter(query: search.trimmingCharacters(in: .whitespacesAndNewlines),
+                       cards: snapshot?.cards ?? [:])
+    }
+
+    private func filtered(_ snapshot: OKFInbox) -> [String] {
+        guard !filter.query.isEmpty else { return snapshot.names }
+        let allowed = Set(matches)
+        return snapshot.names.filter { allowed.contains($0) }
+    }
+
+    @ViewBuilder
+    private func files(_ snapshot: OKFInbox, in destination: URL) -> some View {
+        if mode == .collections {
+            TextField("Filter by filename, title or #tag", text: $search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+        }
+        let names = filtered(snapshot)
+        if filtering {
+            ProgressView("Filtering…")
+        } else if failed {
+            Text("Couldn’t filter files. Clear the search to see all files.")
+        } else if names.isEmpty && !snapshot.names.isEmpty {
+            Text("No matching files")
+        } else if snapshot.names.isEmpty {
+            Text(mode == .review ? "No matching notes to review" : "No Markdown files")
+        }
+        ForEach(names, id: \.self) { name in
+            Button {
+                selectNote(name)
+            } label: {
+                VStack(alignment: .leading) {
+                    Label(name, systemImage: name.contains(".sync-conflict-")
+                          ? "exclamationmark.triangle" : "doc.text")
+                    if let card = snapshot.cards[name] {
+                        if !card.title.isEmpty { Text(verbatim: card.title).lineLimit(1) }
+                        if !card.tags.isEmpty {
+                            Text(verbatim: card.tags.map { "#" + $0 }.joined(separator: " "))
+                                .font(.caption).lineLimit(2)
+                        }
+                    }
+                }
+            }
+            if selected == name, let preview = snapshot.preview {
+                Text(verbatim: OKFInbox.hints(preview)).font(.caption)
+                if let original = snapshot.original {
+                    DisclosureGroup("Source · \(original.name)") {
+                        Text(verbatim: original.text).textSelection(.enabled)
+                    }
+                }
+                Text(verbatim: preview).textSelection(.enabled)
+                if mode == .save {
+                    Button("Save Current Draft as Separate Proposal") {
+                        send(destination, fromBrowser: true, source: name)
+                    }.disabled(saved)
+                }
+            }
+        }
     }
 
     var body: some View {
@@ -67,31 +132,7 @@ struct OKFSheet: View {
                             if mode == .save {
                                 Button("Save New Note Here") { send(destination, fromBrowser: true) }.disabled(saved)
                             }
-                            if snapshot.names.isEmpty {
-                                Text(mode == .review ? "No matching notes to review" : "No Markdown files")
-                            }
-                            ForEach(snapshot.names, id: \.self) { name in
-                                Button {
-                                    selectNote(name)
-                                } label: {
-                                    Label(name, systemImage: name.contains(".sync-conflict-")
-                                          ? "exclamationmark.triangle" : "doc.text")
-                                }
-                                if selected == name, let preview = snapshot.preview {
-                                    Text(verbatim: OKFInbox.hints(preview)).font(.caption)
-                                    if let original = snapshot.original {
-                                        DisclosureGroup("Source · \(original.name)") {
-                                            Text(verbatim: original.text).textSelection(.enabled)
-                                        }
-                                    }
-                                    Text(verbatim: preview).textSelection(.enabled)
-                                    if mode == .save {
-                                        Button("Save Current Draft as Separate Proposal") {
-                                            send(destination, fromBrowser: true, source: name)
-                                        }.disabled(saved)
-                                    }
-                                }
-                            }
+                            files(snapshot, in: destination)
                         }
                     }
                 } header: {
@@ -128,7 +169,26 @@ struct OKFSheet: View {
                 case .failure(let error): notice = error.localizedDescription
                 }
             }
+            .task(id: filter) {
+                let request = filter
+                matches = []
+                failed = false
+                filtering = !request.query.isEmpty
+                guard filtering else { return }
+                defer { if !Task.isCancelled { filtering = false } }
+                do {
+                    try await Task.sleep(for: .milliseconds(140))
+                    let names = try await Task.detached(priority: .userInitiated) {
+                        try request.matches()
+                    }.value
+                    if !Task.isCancelled { matches = names }
+                } catch {
+                    if !Task.isCancelled { failed = true }
+                }
+            }
             .onChange(of: bookmark) {
+                search = ""
+                matches = []
                 selected = nil
                 snapshot = nil
                 destination = nil
@@ -152,7 +212,7 @@ struct OKFSheet: View {
     private func selectNote(_ name: String) {
         guard name != selected else { return }
         selected = name
-        if let old = snapshot { snapshot = OKFInbox(names: old.names, preview: nil) }
+        if let old = snapshot { snapshot = OKFInbox(names: old.names, preview: nil, cards: old.cards) }
     }
 
     private func resetFolder() {
@@ -178,6 +238,7 @@ struct OKFSheet: View {
     }
 
     private func observe(_ data: Data, name: String?) async {
+        let discover = mode == .collections
         let review = mode == .review
         await OKFInbox.observe {
             var stale = false
@@ -187,7 +248,7 @@ struct OKFSheet: View {
                 throw OKFQueue.Failure.denied
             }
             defer { url.stopAccessingSecurityScopedResource() }
-            return (url, try OKFInbox.read(url, selected: name, review: review))
+            return (url, try OKFInbox.read(url, selected: name, review: review, discover: discover))
         } update: { result in
             switch result {
             case .success(let (url, next)):

@@ -129,6 +129,32 @@ enum Library {
         if fields["op"] == "backup", let target = fields["target"] {
             return try call(target, ["op": "migrate", "source": path], as: T.self)
         }
+        return try bridge(path, fields, as: T.self)
+    }
+
+    // These operations return before Rust opens a database. They run on the
+    // collection worker, independently of the private draft queue.
+    struct Card: Codable, Equatable, Sendable {
+        let title: String
+        let tags: [String]
+    }
+
+    static func discover(_ name: String, _ prefix: String) -> Card {
+        (try? bridge("", ["op": "discover", "name": name, "prefix": prefix], as: Card.self))
+            ?? Card(title: "", tags: [])
+    }
+
+    struct Filter: Encodable, Equatable, Sendable {
+        let op = "filter"
+        let query: String
+        let cards: [String: Card]
+
+        func matches() throws -> [String] {
+            try Library.bridge("", self, as: [String].self)
+        }
+    }
+
+    private static func bridge<T: Decodable>(_ path: String, _ fields: some Encodable, as: T.Type) throws -> T {
         let input = String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
         guard let reply = dashtext_request(path, input) else {
             throw LibraryError(error: "Could not read the library response.")

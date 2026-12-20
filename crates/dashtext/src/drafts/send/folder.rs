@@ -3,6 +3,10 @@ mod live;
 use std::path::PathBuf;
 
 use gpui_kit::PathPromptOptions;
+use gpui_kit::component::input::Input;
+use gpui_kit::component::input::InputEvent;
+use gpui_kit::component::input::MoveDown;
+use gpui_kit::component::input::MoveUp;
 
 use super::*;
 use crate::okf;
@@ -149,6 +153,27 @@ struct Inbox {
 }
 
 impl Inbox {
+    fn filter(
+        inbox: &Rc<Self>,
+        w: &mut Window,
+        cx: &mut App,
+    ) -> (Entity<gpui_kit::component::input::InputState>, Subscription) {
+        let input = crate::drafts::tools::field("", tr("Filter by filename, title or #tag"), w, cx);
+        let weak = Rc::downgrade(inbox);
+        let subscription = w.subscribe(&input, cx, move |input, event: &InputEvent, w, c| {
+            if matches!(event, InputEvent::Change)
+                && let Some(inbox) = weak.upgrade()
+            {
+                inbox
+                    .live
+                    .filter
+                    .replace(input.read(c).value().trim().to_owned());
+                w.refresh();
+            }
+        });
+        (input, subscription)
+    }
+
     fn show(paths: Paths, mode: Mode, folder: PathBuf, w: &mut Window, cx: &mut App) {
         let inbox = Rc::new(Self {
             paths: paths.clone(),
@@ -159,7 +184,10 @@ impl Inbox {
         });
         live::Live::start(&inbox, w, cx);
         Self::load_pending(&inbox, paths, folder, w, cx);
-        let focus = cx.focus_handle();
+        let search = matches!(inbox.mode, Mode::Collections).then(|| Self::filter(&inbox, w, cx));
+        let focus = search
+            .as_ref()
+            .map_or_else(|| cx.focus_handle(), |(input, _)| input.focus_handle(cx));
         let keys = focus.clone();
         w.open_dialog(cx, move |dialog, window, _| {
             let handler = Rc::clone(&inbox);
@@ -170,8 +198,15 @@ impl Inbox {
                 return dialog.width(window.rem_size() * 46.).title(inbox.mode.title())
                     .child(div().text_sm().child(inbox.folder.display().to_string()))
                     .when(review, |d| d.child(tr("Proposals, overdue notes and conflict copies")))
+                    .when_some(search.as_ref(),|d,(input,_)| {
+                        let up=Rc::clone(&inbox);
+                        let down=Rc::clone(&inbox);
+                        d.child(div().capture_action(move |_: &MoveUp,w,_|up.live.step(false,w))
+                            .capture_action(move |_: &MoveDown,w,_|down.live.step(true,w))
+                            .child(Input::new(input)))
+                    })
                     .child(live::Live::view(&inbox))
-                    .child(h_flex().gap_1().track_focus(&keys)
+                    .child(h_flex().gap_1().when(review,|f| f.track_focus(&keys))
                         .on_key_down(move |event,w,c| {
                             if event.keystroke.modifiers.modified() { return; }
                             match event.keystroke.key.as_str() {
