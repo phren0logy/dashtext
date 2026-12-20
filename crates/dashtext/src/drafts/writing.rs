@@ -48,7 +48,7 @@ impl DraftEditor {
 
     fn close_preview(&mut self) {
         if let Some(preview) = &mut self.preview {
-            preview.visible = false;
+            preview.hide();
         }
     }
 
@@ -229,8 +229,7 @@ impl DraftEditor {
             let Some(marker) = marker_line(text, start..cursor) else {
                 return;
             };
-            if marker.starts_with(char::is_whitespace)
-                || list_prefix(&marker).as_deref() != Some("")
+            if list_prefix(split_quote(&marker).1).as_deref() != Some("")
                 || !in_list_context(text, start, &marker)
             {
                 return;
@@ -239,7 +238,7 @@ impl DraftEditor {
                 && let Some(suffix) = list_paste_suffix(&marker, &clipboard)
             {
                 c.stop_propagation();
-                input.replace(suffix.to_owned(), window, c);
+                input.replace(suffix, window, c);
             }
         });
     }
@@ -543,15 +542,30 @@ fn code_indent(line: &str) -> bool {
     line.starts_with("    ") || line.trim_start_matches(' ').starts_with('\t')
 }
 
-// Limit smart paste to complete list blocks. A single item, mixed prose,
-// quoted text or a selection gets the editor's normal paste semantics.
-fn list_paste_suffix<'a>(marker: &str, clipboard: &'a str) -> Option<&'a str> {
-    let suffix = clipboard.strip_prefix(marker)?;
+// Reuse the empty marker and carry its quote and indentation to each sibling.
+// Leave single items, prefixed clipboard blocks and mixed prose to native paste.
+fn list_paste_suffix(marker: &str, clipboard: &str) -> Option<String> {
+    let item = split_quote(marker).1.trim_start_matches([' ', '\t']);
+    let prefix = &marker[..marker.len() - item.len()];
+    let suffix = clipboard.strip_prefix(item)?;
     clipboard.lines().nth(1)?;
-    clipboard
+    if !clipboard
         .lines()
         .all(|line| list_prefix(line).is_some_and(|prefix| !prefix.is_empty()))
-        .then_some(suffix)
+    {
+        return None;
+    }
+    if prefix.is_empty() {
+        return Some(suffix.to_owned());
+    }
+    let mut result = String::with_capacity(suffix.len());
+    for (index, line) in suffix.split_inclusive('\n').enumerate() {
+        if index > 0 {
+            result.push_str(prefix);
+        }
+        result.push_str(line);
+    }
+    Some(result)
 }
 
 fn ordered_indent(text: &Rope, row: usize, line: &str, forward: bool) -> Option<usize> {
@@ -1408,6 +1422,36 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn paste_keeps_tasks_inside_their_quoted_parent_and_undo_restores_marker(
+        cx: &mut TestAppContext,
+    ) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _) = open(cx);
+        let source = "> 10. café\n>     - [ ] ";
+        let pasted = "- [ ] tea\n  * [x] 🍵\n- [x] milk";
+        cx.update(|c| c.write_to_clipboard(gpui_kit::ClipboardItem::new_string(pasted.into())));
+        keys(cx, window, &[&format!("text:{source}")]);
+        keys(cx, window, &["secondary-v"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [format!("{source}tea\n>       * [x] 🍵\n>     - [x] milk")]
+        );
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [source]);
+    }
+
+    #[test]
+    fn paste_preserves_line_endings_without_adding_a_trailing_prefix() {
+        assert_eq!(
+            list_paste_suffix("  - ", "- one\r\n- two\r\n").as_deref(),
+            Some("one\r\n  - two\r\n")
+        );
+        assert!(list_paste_suffix("> - ", "> - one\n> - two").is_none());
+        assert!(list_paste_suffix("  - ", "  - one\n  - two").is_none());
+        assert!(list_paste_suffix("  - [ ] ", "- [x] one\n- two").is_none());
+    }
+
+    #[gpui_kit::test]
     fn pasted_nested_quote_continues_and_exits_one_level_per_enter(cx: &mut TestAppContext) {
         let _dir = test_support::init(cx, &[]);
         let (window, _) = open(cx);
@@ -1854,6 +1898,37 @@ mod tests {
         }
     }
 
+    fn measure_paging(
+        cx: &mut TestAppContext,
+        window: WindowHandle<Root>,
+    ) -> (Duration, Duration, Duration) {
+        use std::time::Instant;
+        let mut page = || {
+            let start = Instant::now();
+            cx.update_window(window.into(), |_, w, c| {
+                w.press("pageup", c);
+                w.render_frame(c);
+            })
+            .expect("scroll");
+            cx.run_until_parked();
+            start.elapsed()
+        };
+        let page_up = page();
+        // The first frame can include a preview refresh after save.
+        // Measure continued paging separately, then drain the delayed
+        // preview follow once, as when the reader releases the key.
+        let mut pages: [Duration; 5] = std::array::from_fn(|_| page());
+        pages.sort_unstable();
+        let paging = pages[2];
+        let start = Instant::now();
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, w, c| w.render_frame(c))
+            .expect("render after scrolling");
+        let follow = start.elapsed();
+        (page_up, paging, follow)
+    }
+
     // Run with --ignored --nocapture. These are GPUI test frames, not GPU timings.
     #[gpui_kit::test]
     #[ignore = "manual Markdown editor benchmark"]
@@ -1941,16 +2016,9 @@ mod tests {
                     })
                 });
                 cx.run_until_parked();
-                let start = Instant::now();
-                cx.update_window(window.into(), |_, w, c| {
-                    w.press("pageup", c);
-                    w.render_frame(c);
-                })
-                .expect("scroll");
-                cx.run_until_parked();
-                let page_up = start.elapsed();
+                let (page_up, paging, follow) = measure_paging(cx, window);
                 eprintln!(
-                    "{} bytes preview={preview} append={append} type={:?} settled={settled:?} save={save:?} pageup={page_up:?}",
+                    "{} bytes preview={preview} append={append} type={:?} settled={settled:?} save={save:?} pageup={page_up:?} paging={paging:?} follow={follow:?}",
                     text.len(),
                     typing[5]
                 );

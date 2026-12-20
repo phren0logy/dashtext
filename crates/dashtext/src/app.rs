@@ -514,6 +514,7 @@ fn window_options() -> WindowOptions {
 mod tests {
     use dashtext_core::Scope;
     use gpui_kit::AppContext as _;
+    use gpui_kit::Focusable as _;
     use gpui_kit::TestAppContext;
     use gpui_kit::test::TestWindowExt as _;
 
@@ -914,11 +915,20 @@ mod tests {
     #[gpui_kit::test]
     fn repeated_capture_refocuses_the_same_text(cx: &mut TestAppContext) {
         let _library = test_support::init(cx, &[]);
-        let window = cx.update(|cx| {
+        let (window, body) = cx.update(|cx| {
             cx.set_global(Windows::default());
-            open_capture(cx);
-            cx.global::<Windows>().capture.as_ref().expect("capture").0
+            super::handle(Request::Capture, cx);
+            let (window, view) = cx.global::<Windows>().capture.as_ref().expect("capture");
+            (
+                *window,
+                view.upgrade().expect("live panel").focus_handle(cx),
+            )
         });
+        // A shortcut can be followed immediately by typing, before idle tasks run.
+        cx.update_window(window.into(), |_, window, _| {
+            assert!(body.is_focused(window));
+        })
+        .expect("initial body focus");
         cx.run_until_parked();
         cx.update_window(window.into(), |_, window, cx| {
             window.input("First", cx);
@@ -927,7 +937,11 @@ mod tests {
         .expect("capture window is open");
         cx.run_until_parked();
 
-        cx.update(open_capture);
+        cx.update(|cx| super::handle(Request::Capture, cx));
+        cx.update_window(window.into(), |_, window, _| {
+            assert!(body.is_focused(window));
+        })
+        .expect("restored body focus");
         cx.run_until_parked();
         assert_eq!(cx.update(|cx| cx.windows().len()), 1);
         cx.update_window(window.into(), |_, window, cx| {

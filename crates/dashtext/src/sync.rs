@@ -185,6 +185,13 @@ pub fn last_sync(last: Option<u64>) -> String {
         )
 }
 
+pub(crate) fn review_version(store: &Store, id: DraftId) -> Result<Option<Vec<u8>>> {
+    Ok(store
+        .sync_state(id)?
+        .filter(|state| state.conflict)
+        .map(|state| Sha256::digest(&state.bytes).to_vec()))
+}
+
 pub(crate) fn review_status(store: &Store) -> Result<Status> {
     // The worker snapshot can lag a newly committed folder conflict.
     Ok(Status {

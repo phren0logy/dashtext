@@ -160,6 +160,7 @@ mod platform {
     use std::io::ErrorKind;
     use std::io::Read as _;
     use std::io::Write as _;
+    use std::os::unix::fs::FileTypeExt as _;
     use std::os::unix::net::UnixListener;
     use std::os::unix::net::UnixStream;
     use std::path::Path;
@@ -182,11 +183,22 @@ mod platform {
     /// Becomes the primary instance, or forwards `request` to the running one.
     pub fn claim(paths: &Paths, request: &Request) -> anyhow::Result<Claim> {
         let path = paths.socket();
+        // Serialize bind through stale-socket recovery. Two shortcuts arriving
+        // together must not unlink each other's newly bound listener. Keep the
+        // lock file in place so every launcher locks the same inode.
+        let lock = std::fs::File::options()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(path.with_extension("lock"))
+            .context("could not open the instance lock")?;
+        lock.lock().context("could not lock the instance socket")?;
         match UnixListener::bind(&path) {
             Ok(listener) => Ok(Claim::Primary(Listener { listener, path })),
             Err(error) if error.kind() == ErrorKind::AddrInUse => {
                 match UnixStream::connect(&path) {
                     Ok(stream) => {
+                        drop(lock);
                         // Someone is listening. If it is slow to answer, it
                         // is still alive: report that rather than taking
                         // over its socket.
@@ -198,19 +210,23 @@ mod platform {
                         })?;
                         return Ok(Claim::Forwarded);
                     }
-                    Err(error)
-                        if matches!(
-                            error.kind(),
-                            ErrorKind::ConnectionRefused | ErrorKind::NotFound
-                        ) => {}
+                    // The previous instance can unlink its socket during quit.
+                    Err(error) if error.kind() == ErrorKind::NotFound => {}
+                    Err(error) if error.kind() == ErrorKind::ConnectionRefused => {
+                        anyhow::ensure!(
+                            path.symlink_metadata()?.file_type().is_socket(),
+                            "expected an instance socket at {}",
+                            path.display()
+                        );
+                        std::fs::remove_file(&path).with_context(|| {
+                            format!("could not remove stale socket {}", path.display())
+                        })?;
+                    }
                     Err(error) => {
                         return Err(error)
                             .with_context(|| format!("could not connect to {}", path.display()));
                     }
                 }
-                // Nobody is listening: a previous instance exited without cleaning up.
-                std::fs::remove_file(&path)
-                    .with_context(|| format!("could not remove stale socket {}", path.display()))?;
                 let listener = UnixListener::bind(&path)
                     .with_context(|| format!("could not listen on {}", path.display()))?;
                 Ok(Claim::Primary(Listener { listener, path }))
@@ -376,6 +392,53 @@ mod tests {
             claim(&paths, &Request::Open),
             Ok(Claim::Primary(_))
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_regular_file_is_never_treated_as_a_stale_socket() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let paths = paths(&dir);
+        std::fs::write(paths.socket(), b"keep").expect("fixture");
+        assert!(claim(&paths, &Request::Capture).is_err());
+        assert_eq!(std::fs::read(paths.socket()).expect("original"), b"keep");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn simultaneous_shortcuts_recover_one_primary_after_a_crash() {
+        const COUNT: usize = 8;
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let paths = paths(&dir);
+        drop(UnixListener::bind(paths.socket()).expect("stale socket"));
+        let start = std::sync::Barrier::new(COUNT);
+        let (sender, requests) = async_channel::bounded(COUNT);
+        let guards = std::thread::scope(|scope| {
+            let workers = (0..COUNT)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        claim(&paths, &Request::Capture)
+                            .expect("launch")
+                            .into_primary()
+                            .map(|listener| listener.serve(sender.clone()).expect("serve"))
+                    })
+                })
+                .collect::<Vec<_>>();
+            workers
+                .into_iter()
+                .filter_map(|worker| worker.join().expect("launcher"))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(guards.len(), 1);
+        assert!(matches!(
+            claim(&paths, &Request::Inbox),
+            Ok(Claim::Forwarded)
+        ));
+        for _ in 1..COUNT {
+            assert_eq!(requests.try_recv(), Ok(Request::Capture));
+        }
+        assert_eq!(requests.try_recv(), Ok(Request::Inbox));
     }
 
     #[cfg(unix)]

@@ -58,27 +58,29 @@ pub(super) fn review_action(
         Button::new("review-blocked-move")
             .small()
             .label(tr("Review"))
-            .on_click(move |_, w, c| {
-                let status = match sync::status() {
-                    Ok(status) => status,
-                    Err(e) => return report(w, c, tr("Couldn’t load sync status."), &e),
-                };
-                let version = status
-                    .conflicts
-                    .iter()
-                    .find(|item| item.id == id)
-                    .map(|item| item.version.clone());
-                let panel = Panel {
-                    owner: owner.clone(),
-                    status: c.new(|_| status),
-                };
-                if let Some(version) = version {
-                    panel.review(id, &version, w, c);
-                } else {
-                    panel.open(w, c);
-                }
-            })
+            .on_click(move |_, w, c| review_blocked(owner.clone(), id, w, c))
     })
+}
+
+// The worker can still be showing the previous sync round when a move
+// fails. Read the local conflict that blocked this specific draft.
+fn review_blocked(owner: WeakEntity<DraftsWindow>, id: DraftId, w: &mut Window, c: &mut App) {
+    let version = match sync::review_version(Library::global(c).read(c).sync_reader(), id) {
+        Ok(Some(version)) => version,
+        Ok(None) => {
+            w.push_notification(
+                Notification::warning(tr("This draft changed. Review it again.")),
+                c,
+            );
+            return;
+        }
+        Err(e) => return report(w, c, tr("Couldn’t load sync status."), &e),
+    };
+    Panel {
+        owner,
+        status: c.new(|_| sync::Status::default()),
+    }
+    .review(id, &version, w, c);
 }
 
 pub(super) fn reviews(
@@ -140,7 +142,11 @@ impl Panel {
                             .min_w_0()
                             .flex_1()
                             .truncate()
-                            .child(item.title.clone()),
+                            .child(if item.title.is_empty() {
+                                tr("Empty draft").to_owned()
+                            } else {
+                                item.title.clone()
+                            }),
                     )
                     .child(control(
                         format!("review-{id}"),
@@ -258,8 +264,8 @@ impl Panel {
         let panel = self.clone();
         w.open_dialog(c, move |dialog, _, _| {
             let choices = [
-                (Folder::Inbox, tr("Move to Inbox")),
-                (Folder::Trash, tr("Keep in Trash")),
+                (Folder::Inbox, tr("Keep in Inbox")),
+                (Folder::Trash, tr("Move to Trash")),
             ];
             let buttons = choices.map(|(folder, text)| {
                 let preview = Rc::clone(&preview);
@@ -268,10 +274,11 @@ impl Panel {
                 let id = if folder == Folder::Inbox { "keep-draft" } else { "keep-trash" };
                 control(id, text, move |w, c| panel.resolve(&preview, &version, folder, w, c))
             });
+            let copy = Rc::clone(&preview);
             dialog
                 .title(tr("Review"))
                 .child(tr(
-                    "A draft was edited while another device moved it to Trash. Both choices keep the edited text.",
+                    "Another device moved this draft to Trash while it was being edited. The edited draft is in your Inbox until you decide.",
                 ))
                 .child(
                     div()
@@ -279,13 +286,23 @@ impl Panel {
                         .text_sm()
                         .max_h_48()
                         .overflow_y_scroll()
-                        .child(preview.content().to_owned()),
+                        .child(if preview.content().trim().is_empty() {
+                            tr("Empty draft").to_owned()
+                        } else {
+                            preview.content().to_owned()
+                        }),
                 )
+                .child(div().text_xs().child(tr("Drafts in the trash are deleted after 30 days.")))
                 .child(
                     h_flex()
                         .gap_2()
                         .flex_wrap()
-                        .child(control("cancel-review", tr("Cancel"), Window::close_dialog))
+                        .child(control("cancel-review", tr("Review later"), Window::close_dialog))
+                        .when(!preview.content().trim().is_empty(), |row| {
+                            row.child(control("copy-review", tr("Copy"), move |w, c| {
+                                navigation::copy_text(copy.content(), w, c);
+                            }))
+                        })
                         .children(buttons),
                 )
         });
@@ -304,18 +321,32 @@ impl Panel {
         };
         // A local edit may still be waiting for the worker to journal it.
         // The worker separately checks the reviewed Automerge version.
-        if &now != preview {
+        let current =
+            match sync::review_version(Library::global(c).read(c).sync_reader(), preview.id()) {
+                Ok(current) => current,
+                Err(e) => return report(w, c, tr("Couldn’t load sync status."), &e),
+            };
+        if &now != preview || current.as_deref() != Some(version) {
             w.push_notification(
                 Notification::warning(tr("This draft changed. Review it again.")),
                 c,
             );
             w.close_dialog(c);
-            self.refresh(Ok(()), w, c);
-            return;
+        } else {
+            let result = sync::resolve(preview.id(), folder, version, c);
+            w.close_dialog(c);
+            if let Err(e) = result {
+                report(w, c, tr("Couldn’t update sync."), &e);
+            }
         }
-        let result = sync::resolve(preview.id(), folder, version, c);
-        w.close_dialog(c);
-        self.refresh(result, w, c);
+        // Refresh the underlying queue without reverting to cached worker data.
+        match sync::review_status(Library::global(c).read(c).sync_reader()) {
+            Ok(next) => self.status.update(c, |state, cx| {
+                state.conflicts = next.conflicts;
+                cx.notify();
+            }),
+            Err(e) => report(w, c, tr("Couldn’t load sync status."), &e),
+        }
     }
 }
 
@@ -387,13 +418,8 @@ mod tests {
         );
     }
 
-    #[gpui_kit::test]
-    fn review_queue_opens_the_pending_draft_and_cancel_keeps_both_versions(
-        cx: &mut TestAppContext,
-    ) {
-        let dir = test_support::init(cx, &["Edited offline"]);
-        let path = dir.path().join("library.db");
-        let store = dashtext_core::Store::open(&path).expect("store");
+    fn pending_conflict(path: &std::path::Path) -> dashtext_core::Store {
+        let store = dashtext_core::Store::open(path).expect("store");
         store.sync_init().expect("sync");
         let db = rusqlite::Connection::open(path).expect("fixture");
         db.execute(
@@ -402,6 +428,76 @@ mod tests {
             [],
         )
         .expect("conflict");
+        store
+    }
+
+    #[gpui_kit::test]
+    fn blocked_move_reviews_local_edit_and_copies_without_resolving(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &["Edited offline"]);
+        let store = pending_conflict(&dir.path().join("library.db"));
+        let id = store.sync_conflicts().expect("pending")[0];
+        let before = store.sync_state(id).expect("snapshot");
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        cx.update_window(window.into(), |_, w, c| {
+            review_blocked(drafts.downgrade(), id, w, c);
+        })
+        .expect("open without worker status");
+        cx.run_until_parked();
+        for key in ["tab", "tab", "enter", "escape"] {
+            cx.update_window(window.into(), |_, w, c| {
+                assert!(w.has_active_dialog(c));
+                w.render_frame(c);
+                w.press(key, c);
+            })
+            .expect("copy and dismiss");
+            cx.run_until_parked();
+        }
+        assert_eq!(
+            cx.update(|c| c.read_from_clipboard().and_then(|item| item.text()))
+                .as_deref(),
+            Some("Edited offline")
+        );
+        assert_eq!(store.sync_state(id).expect("unchanged"), before);
+    }
+
+    #[gpui_kit::test]
+    fn stale_review_refreshes_the_queue_even_when_the_text_is_unchanged(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &["Edited offline"]);
+        let path = dir.path().join("library.db");
+        let store = pending_conflict(&path);
+        let (window, drafts) =
+            test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        cx.update_window(window.into(), |_, w, c| {
+            let status = sync::review_status(&store).expect("queue");
+            let old = status.conflicts[0].version.clone();
+            let id = status.conflicts[0].id;
+            let panel = Panel {
+                owner: drafts.downgrade(),
+                status: c.new(|_| status),
+            };
+            let preview = store.draft(id).expect("read").expect("draft");
+            panel.review(id, &old, w, c);
+            rusqlite::Connection::open(path)
+                .expect("fixture")
+                .execute("UPDATE draft_sync SET document=X'02'", [])
+                .expect("new revision");
+            panel.resolve(&preview, &old, Folder::Trash, w, c);
+            assert!(!w.has_active_dialog(c));
+            let current = &panel.status.read(c).conflicts[0];
+            assert_ne!(current.version, old);
+            assert_eq!(current.id, id);
+            assert_eq!(store.draft(id).expect("read"), Some(preview));
+        })
+        .expect("stale review");
+    }
+
+    #[gpui_kit::test]
+    fn review_queue_opens_the_pending_draft_and_cancel_keeps_both_versions(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = test_support::init(cx, &["Edited offline"]);
+        let store = pending_conflict(&dir.path().join("library.db"));
         let (window, drafts) =
             test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
         let ids = store.sync_conflicts().expect("pending");

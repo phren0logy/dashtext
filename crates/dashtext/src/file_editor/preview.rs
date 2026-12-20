@@ -73,6 +73,13 @@ impl MarkdownPreview {
         state
     }
 
+    pub(crate) fn hide(&mut self) {
+        self.visible = false;
+        // Cancel delayed source mapping before the editor rewraps at full
+        // width. Reopening follows the new viewport using the cached parse.
+        self.reveal = None;
+    }
+
     // GPUI indexes rendered text lazily. Coalesce wheel events and wait for
     // wrapping and any pending source anchor adjustment before mapping offsets.
     pub(crate) fn follow(&mut self, input: &Entity<EditorState>, opening: bool, cx: &mut App) {

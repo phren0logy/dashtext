@@ -164,7 +164,7 @@ Jump to the previous or next Markdown heading with `Ctrl+Page Up` or `Ctrl+Page 
 
 Press `Enter` at the end of a Markdown list item to continue it. Numbers advance and new tasks start unchecked. With the caret in a list item, press `Tab` to indent that line or `Shift+Tab` to outdent it. Tab aligns a child with the parent’s text, including after wider markers like `10.`. Press `Enter` on an empty nested item to return to the parent list and continue its numbering. At the top level, an empty item ends the list. Use `Shift+Enter` for a plain line break.
 
-When you paste a multiline list into an empty top-level item with the same marker, Dashtext reuses that marker. Undo restores the empty item.
+When you paste a multiline list into an empty item with the same marker, Dashtext reuses that marker. If you paste a top-level list inside a nested list or blockquote, each pasted line inherits the empty item’s indentation and quote markers. Undo restores the empty item.
 
 Enter continues a blockquote, including lists inside it. Select several quoted list items and press Tab or Shift+Tab to change their indentation inside the quote. An empty list item ends the list and keeps the quote. Press Enter on an empty quote line to leave one level of quoting.
 
@@ -682,7 +682,7 @@ To keep a first launch offline, run `DASHTEXT_SYNC_OFF=1 dashtext inbox` before 
 
 The number beside **Review** counts drafts awaiting a sync decision. Affected drafts also show a **Review** button in the toolbar. The current draft appears first when it needs attention. Choose **Review collections…** to inspect collection proposals instead. When there are no pending sync decisions, **Review** opens collections directly.
 
-If a move is blocked by a sync conflict, choose **Review** in the notification or go to **Settings → Draft sync… → Review**. Check the edited text, then choose **Keep in Trash** or **Move to Inbox**. Both choices preserve the edited text. Closing the review leaves the conflict unresolved.
+If a move is blocked by a sync conflict, choose **Review** in the notification or go to **Settings → Draft sync… → Review**. The edited draft stays in Inbox while you decide. **Copy** copies the displayed text without resolving anything. Choose **Keep in Inbox** or **Move to Trash** to resolve the conflict. Drafts in Trash are deleted after 30 days. **Review later** or Escape leaves the decision open.
 
 In **Settings → Draft sync…**, turn sync off, exclude a device, refresh the last sync time or review a conflict. Exclusion stops direct exchange. Other devices can still relay copies. If an excluded device re-registers with a new Tailscale ID, exclude it again. A tailnet change pauses sync. Dashtext and Heddly have separate sync switches and exclusions.
 

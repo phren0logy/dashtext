@@ -45,7 +45,7 @@ impl FileEditor {
         self.preview_update = None;
         self.preview_checkpoint = None;
         if let Some(preview) = self.preview.as_mut().filter(|p| p.visible) {
-            preview.visible = false;
+            preview.hide();
             self.pane = None;
         } else {
             self.update_preview(cx);
@@ -459,14 +459,17 @@ mod tests {
         assert!(reading.abs_diff(row(cx)) <= 1);
         cx.executor().advance_clock(Duration::from_millis(100));
         draw(cx);
-        let state = cx.update(|c| {
-            view.read(c)
-                .preview
-                .as_ref()
-                .expect("preview")
-                .state
-                .clone()
-        });
+        let preview_state = |cx: &mut TestAppContext| {
+            cx.update(|c| {
+                view.read(c)
+                    .preview
+                    .as_ref()
+                    .expect("preview")
+                    .state
+                    .clone()
+            })
+        };
+        let state = preview_state(cx);
         let top = |cx: &mut TestAppContext| {
             cx.update(|c| state.read(c).list_state().logical_scroll_top().item_ix)
         };
@@ -477,21 +480,19 @@ mod tests {
         draw(cx);
         cx.executor().advance_clock(Duration::from_millis(100));
         draw(cx);
-        assert!(top(cx) > first, "scroll should move the preview");
+        let second = top(cx);
+        assert!(second > first, "scroll should move the preview");
+        cx.update_window(handle.into(), |_, w, c| scroll_source(&view, w, c))
+            .expect("scroll before hiding");
+        draw(cx);
         let reading = row(cx);
         press(cx, "secondary-p");
         assert!(reading.abs_diff(row(cx)) <= 1);
+        cx.executor().advance_clock(Duration::from_millis(100));
+        draw(cx);
+        assert_eq!(top(cx), second, "hidden preview should not follow");
         press(cx, "secondary-p");
-        assert_eq!(
-            state.entity_id(),
-            cx.update(|c| view
-                .read(c)
-                .preview
-                .as_ref()
-                .expect("preview")
-                .state
-                .entity_id())
-        );
+        assert_eq!(state.entity_id(), preview_state(cx).entity_id());
         for _ in 0..7 {
             cx.update_window(handle.into(), |_, w, c| w.input("x", c))
                 .expect("type");

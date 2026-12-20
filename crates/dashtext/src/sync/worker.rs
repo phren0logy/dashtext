@@ -12,8 +12,6 @@ use anyhow::Result;
 use anyhow::ensure;
 use async_channel::Sender;
 use dashtext_core::Store;
-use sha2::Digest as _;
-use sha2::Sha256;
 use tailnet_sync::App;
 use tailnet_sync::Listener;
 use tailnet_sync::Network;
@@ -54,14 +52,13 @@ fn commit(sender: &Sender<Request>, edit: impl Into<Mutation>, session: &Session
 pub(super) fn conflicts(store: &Store) -> Result<Vec<Conflict>> {
     let mut conflicts = Vec::new();
     for id in store.sync_conflicts()? {
-        if let Some(state) = store.sync_state(id)?
-            && state.conflict
+        if let Some(version) = super::review_version(store, id)?
             && let Some(draft) = store.draft(id)?
         {
             conflicts.push(Conflict {
                 id,
                 title: draft.title().chars().take(80).collect(),
-                version: Sha256::digest(&state.bytes).to_vec(),
+                version,
             });
         }
     }
