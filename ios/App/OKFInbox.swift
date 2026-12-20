@@ -14,6 +14,11 @@ struct OKFInbox: Equatable, Sendable {
         let name: String
         let text: String
     }
+    var collisions: Set<String> = []
+    var sourceUnavailable = false
+    func ambiguous(_ name: String) -> Bool {
+        collisions.contains(name.lowercased()) || name.contains(".sync-conflict-")
+    }
     var original: Original?
     var cards: [String: Library.Card] = [:]
 
@@ -58,14 +63,18 @@ struct OKFInbox: Equatable, Sendable {
         var preview: String?
         var cards: [String: Library.Card] = [:]
         var candidates: [String: URL] = [:]
+        var seen = Set<String>()
+        var collisions = Set<String>()
         for url in urls where url.pathExtension.lowercased() == "md" {
             let name = url.lastPathComponent
-            guard !["index.md", "log.md"].contains(name), !name.hasPrefix("."), name.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
+            guard !name.hasPrefix("."), name.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
                   let values = try? url.resourceValues(forKeys: keys),
                   values.isRegularFile == true, values.isSymbolicLink != true else { continue }
-            if review && selected != nil && selected != name { candidates[name] = url }
-            let conflict = name.contains(".sync-conflict-")
-            if review && !conflict {
+            if !seen.insert(name.lowercased()).inserted { collisions.insert(name.lowercased()) }
+            if !["index.md", "log.md"].contains(name) { candidates[name] = url }
+        }
+        for (name, url) in candidates {
+            if review && !name.contains(".sync-conflict-") && !collisions.contains(name.lowercased()) {
                 guard let header = try? readText(url, headerOnly: true),
                       let fields = metadata(header, now: Date()),
                       fields.status == "draft" || fields.overdue else { continue }
@@ -75,12 +84,17 @@ struct OKFInbox: Equatable, Sendable {
                 cards[name] = Library.discover(name, prefix)
             }
             names.append(name)
-            if selected == name { preview = try? readText(url) }
+            if selected?.utf8.elementsEqual(name.utf8) == true { preview = try? readText(url) }
         }
         var result = Self(names: names.sorted(), preview: preview, cards: cards)
-        if let preview, let name = sibling(preview), let url = candidates[name],
-           let text = try? readText(url) {
-            result.original = Original(name: name, text: text)
+        result.collisions = collisions
+        if review, let selected, !result.ambiguous(selected), let preview, let name = sibling(preview) {
+            if name != selected, !result.ambiguous(name), let url = candidates[name],
+               url.lastPathComponent.utf8.elementsEqual(name.utf8), let text = try? readText(url) {
+                result.original = Original(name: name, text: text)
+            } else {
+                result.sourceUnavailable = true
+            }
         }
         return result
     }

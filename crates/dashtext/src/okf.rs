@@ -205,6 +205,19 @@ fn publication_lock(queue: &Path) -> Result<fs::File> {
     Ok(lock)
 }
 
+fn check_spelling(folder: &Path, filename: &str) -> Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let name = entry?.file_name();
+        if let Some(name) = name.to_str() {
+            ensure!(
+                name == filename || !name.eq_ignore_ascii_case(filename),
+                "filename case collision; inspect the folder before retrying"
+            );
+        }
+    }
+    Ok(())
+}
+
 fn deliver(queue: &Path, folder: &Path, id: DraftId) -> Result<()> {
     let _lock = publication_lock(queue)?;
     let pending = queue.join(format!("{id}.pending"));
@@ -213,7 +226,9 @@ fn deliver(queue: &Path, folder: &Path, id: DraftId) -> Result<()> {
         "invalid pending capture"
     );
     let bytes = fs::read(&pending)?;
-    let target = folder.join(format!("{id}.md"));
+    let filename = format!("{id}.md");
+    check_spelling(folder, &filename)?;
+    let target = folder.join(&filename);
     if let Err(error) = fs::symlink_metadata(&target) {
         if error.kind() != std::io::ErrorKind::NotFound {
             return Err(error.into());
@@ -228,6 +243,7 @@ fn deliver(queue: &Path, folder: &Path, id: DraftId) -> Result<()> {
         }
     }
     sync_dir(folder)?;
+    check_spelling(folder, &filename)?;
     verify(&target, &bytes)?;
     fs::remove_file(pending)?;
     Ok(())
@@ -271,6 +287,11 @@ mod tests {
         let id = enqueue(queue.path(), bytes).expect("enqueue");
         let pending = queue.path().join(format!("{id}.pending"));
         let target = folder.path().join(format!("{id}.md"));
+        let variant = folder.path().join(format!("{id}.MD"));
+        fs::write(&variant, bytes).expect("case variant");
+        assert!(deliver(queue.path(), folder.path(), id).is_err());
+        assert!(pending.exists());
+        fs::remove_file(variant).expect("remove variant");
         let old = b"---\ntype: Note\nx-nested: [true]\n---\nchanged";
         fs::write(&target, old).expect("conflict");
         assert!(deliver(queue.path(), folder.path(), id).is_err());

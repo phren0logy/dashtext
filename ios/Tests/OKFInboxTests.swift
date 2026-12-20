@@ -103,6 +103,26 @@ struct OKFInboxTests {
         precondition(plain == ["trial.md"])
         let body = try Library.Filter(query: "secret", cards: indexed.cards).results().names
         precondition(body.isEmpty && review.cards.isEmpty)
+        try proposal.write(to: proposalURL)
+        try proposal.write(to: conflict)
+        let conflictView = try OKFInbox.read(folder, selected: conflict.lastPathComponent, review: true)
+        precondition(conflictView.original == nil && conflictView.ambiguous(conflict.lastPathComponent))
+        let upper = folder.appendingPathComponent("TRIAL.md")
+        if !fm.fileExists(atPath: upper.path) {
+            try Data("alternate".utf8).write(to: upper, options: .withoutOverwriting)
+            let collision = try OKFInbox.read(folder, selected: "proposal.md", review: true)
+            precondition(collision.names.contains("TRIAL.md") && collision.names.contains("trial.md"))
+            precondition(collision.ambiguous("trial.md") && collision.original == nil && collision.sourceUnavailable)
+            try fm.removeItem(at: upper)
+        }
+        try fm.moveItem(at: source, to: folder.appendingPathComponent("renamed.md"))
+        let missing = try OKFInbox.read(folder, selected: "trial.md", discover: true)
+        precondition(!missing.names.contains("trial.md") && missing.preview == nil)
+        let orphan = try OKFInbox.read(folder, selected: conflict.lastPathComponent, review: true)
+        precondition(orphan.preview == String(decoding: proposal, as: UTF8.self) && orphan.original == nil)
+        let unpaired = try OKFInbox.read(folder, selected: "proposal.md", review: true)
+        precondition(unpaired.sourceUnavailable && unpaired.original == nil)
+        precondition(!fm.fileExists(atPath: source.path))
         print("Inbox recovery, foreground changes, pause/resume, isolation and proposal passed")
     }
 }

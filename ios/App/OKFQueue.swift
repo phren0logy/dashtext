@@ -15,9 +15,10 @@ struct OKFQueue {
     }
 
     enum Failure: LocalizedError {
-        case empty, wrongFolder, mismatch, unavailable, denied
+        case empty, wrongFolder, mismatch, unavailable, denied, collision
         var errorDescription: String? {
             switch self {
+            case .collision: "Filename case collision. Check the folder before retrying."
             case .empty: "Enter some text first."
             case .wrongFolder: "Choose the original folder to retry."
             case .mismatch: "The destination differs. No file was replaced."
@@ -86,6 +87,13 @@ struct OKFQueue {
 
     // Use only with a coordinated URL or an isolated local test folder.
     static func publish(_ item: Item, in folder: URL) throws {
+        func checkSpelling() throws {
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            if names.contains(where: { $0 != item.filename && $0.lowercased() == item.filename }) {
+                throw Failure.collision
+            }
+        }
+        try checkSpelling()
         let target = folder.appendingPathComponent(item.filename)
         let bytes = item.bytes
         if try matches(target, bytes) { return } // previous publish, lost acknowledgment
@@ -97,6 +105,7 @@ struct OKFQueue {
         if Darwin.link(staging.path, target.path) != 0 && errno != EEXIST {
             throw Failure.unavailable
         }
+        try checkSpelling()
         guard try matches(target, bytes) else { throw Failure.unavailable }
     }
 

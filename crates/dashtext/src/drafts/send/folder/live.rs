@@ -11,6 +11,7 @@ use super::*;
 #[derive(Default, Eq, PartialEq)]
 struct Snapshot {
     names: Vec<String>,
+    collisions: std::collections::HashSet<String>,
     cards: dashtext_core::collection::Catalog,
     preview: Option<String>,
     original: Option<(String, String)>,
@@ -18,8 +19,14 @@ struct Snapshot {
 }
 
 impl Snapshot {
+    fn ambiguous(&self, name: &str) -> bool {
+        name.contains(".sync-conflict-") || self.collisions.contains(&name.to_lowercase())
+    }
+
     fn label(&self, name: &str) -> String {
-        let label = if name.contains(".sync-conflict-") {
+        let label = if self.collisions.contains(&name.to_lowercase()) {
+            format!("⚠ {} · {name}", tr("Case collision"))
+        } else if name.contains(".sync-conflict-") {
             format!("⚠ {name}")
         } else {
             name.to_owned()
@@ -150,27 +157,32 @@ fn snapshot(
 ) -> std::io::Result<Snapshot> {
     let mut result = Snapshot::default();
     let mut candidates = std::collections::HashMap::new();
+    let mut seen = std::collections::HashSet::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        if name == "index.md"
-            || name == "log.md"
-            || name.starts_with('.')
+        if name.starts_with('.')
             || !name.to_ascii_lowercase().ends_with(".md")
             || name.chars().any(char::is_control)
             || !entry.file_type()?.is_file()
         {
             continue;
         }
-        let active = selected == Some(&name);
-        if review && selected.is_some() && !active {
-            candidates.insert(name.clone(), entry.path());
+        let key = name.to_lowercase();
+        if !seen.insert(key.clone()) {
+            result.collisions.insert(key);
         }
+        if name != "index.md" && name != "log.md" {
+            candidates.insert(name, entry.path());
+        }
+    }
+    for (name, path) in &candidates {
+        let active = selected == Some(name);
         let conflict = name.contains(".sync-conflict-");
-        if review && !conflict {
-            let header = read_note(&entry.path(), true);
+        if review && !conflict && !result.collisions.contains(&name.to_lowercase()) {
+            let header = read_note(path, true);
             if !matches!(
                 header
                     .as_deref()
@@ -181,18 +193,23 @@ fn snapshot(
             }
         }
         if discover {
-            let prefix = read_note(&entry.path(), true).unwrap_or_default();
+            let prefix = read_note(path, true).unwrap_or_default();
             result.cards.insert(
                 name.clone(),
-                dashtext_core::collection::Card::read(&name, &prefix),
+                dashtext_core::collection::Card::read(name, &prefix),
             );
         }
         if active {
-            result.preview = read_note(&entry.path(), false);
+            result.preview = read_note(path, false);
         }
-        result.names.push(name);
+        result.names.push(name.clone());
     }
-    if let Some(name) = result.preview.as_deref().and_then(sibling)
+    if review
+        && let Some(active) = selected
+        && !result.ambiguous(active)
+        && let Some(name) = result.preview.as_deref().and_then(sibling)
+        && name != active
+        && !result.ambiguous(&name)
         && let Some(path) = candidates.get(&name)
         && let Some(body) = read_note(path, false)
     {
@@ -311,6 +328,33 @@ impl Live {
         w.refresh();
     }
 
+    fn rows(
+        inbox: &Rc<Inbox>,
+        snapshot: &Snapshot,
+        visible: &[&str],
+        selected: Option<&str>,
+    ) -> impl IntoElement + use<> {
+        let rows = visible.iter().copied().map(|name| {
+            let owner = Rc::clone(inbox);
+            let file = name.to_owned();
+            let label = snapshot.label(name);
+            Button::new(SharedString::from(format!("note-{name}")))
+                .ghost()
+                .small()
+                .flex_none()
+                .selected(selected == Some(name))
+                .label(label)
+                .on_click(move |_, w, _| {
+                    owner.live.select(file.clone(), w);
+                })
+        });
+        v_flex()
+            .id("okf-files")
+            .max_h_32()
+            .overflow_y_scroll()
+            .children(rows)
+    }
+
     pub(super) fn view(inbox: &Rc<Inbox>) -> impl IntoElement {
         let files = inbox.live.files.borrow();
         let view = v_flex().gap_1().text_sm();
@@ -322,27 +366,12 @@ impl Live {
         };
         let selected = inbox.live.selected.borrow();
         let visible = inbox.live.visible(snapshot);
-        let rows = visible.iter().copied().map(|name| {
-            let owner = Rc::clone(inbox);
-            let file = name.to_owned();
-            let label = snapshot.label(name);
-            Button::new(SharedString::from(format!("note-{name}")))
-                .ghost()
-                .small()
-                .flex_none()
-                .selected(selected.as_deref() == Some(name))
-                .label(label)
-                .on_click(move |_, w, _| {
-                    owner.live.select(file.clone(), w);
-                })
-        });
-        let view = view.child(
-            v_flex()
-                .id("okf-files")
-                .max_h_32()
-                .overflow_y_scroll()
-                .children(rows),
-        );
+        let view = view.child(Self::rows(inbox, snapshot, &visible, selected.as_deref()));
+        if let Some(name) = selected.as_ref()
+            && !snapshot.names.contains(name)
+        {
+            return view.child(format!("{} · {name}", tr("Selection no longer listed")));
+        }
         if snapshot.names.is_empty() {
             return view.child(if matches!(inbox.mode, Mode::Review) {
                 tr("No matching notes to review")
@@ -382,27 +411,43 @@ impl Live {
         } else {
             view.child(note)
         };
+        let view = if snapshot.ambiguous(name) {
+            view.child(tr("Copy to recover separately. No file will be changed."))
+        } else if matches!(inbox.mode, Mode::Review)
+            && snapshot.original.is_none()
+            && sibling(text).is_some()
+        {
+            view.child(tr("Source unavailable or ambiguous"))
+        } else {
+            view
+        };
         let view = view.when_some(snapshot.pair(&inbox.folder, name), |view, pair| {
             view.child(review::controls(inbox, pair, snapshot.decision))
         });
-        view.when(matches!(inbox.mode, Mode::Send(_)), |view| {
-            view.child(
-                Button::new("okf-propose")
-                    .small()
-                    .disabled(inbox.disabled("1"))
-                    .label(tr("Save outgoing text as a separate proposal"))
-                    .on_click(move |_, w, c| owner.publish(false, Some(source.clone()), w, c)),
-            )
-        })
-        .when(!matches!(inbox.mode, Mode::Send(_)), |view| {
-            let copy = text.clone();
-            view.child(
-                Button::new("copy-note")
-                    .small()
-                    .label(tr("Copy Markdown"))
-                    .on_click(move |_, w, c| navigation::copy_text(&copy, w, c)),
-            )
-        })
+        view.when(
+            matches!(inbox.mode, Mode::Send(_)) && !snapshot.ambiguous(name),
+            |view| {
+                view.child(
+                    Button::new("okf-propose")
+                        .small()
+                        .disabled(inbox.disabled("1"))
+                        .label(tr("Save outgoing text as a separate proposal"))
+                        .on_click(move |_, w, c| owner.publish(false, Some(source.clone()), w, c)),
+                )
+            },
+        )
+        .when(
+            !matches!(inbox.mode, Mode::Send(_)) || snapshot.ambiguous(name),
+            |view| {
+                let copy = text.clone();
+                view.child(
+                    Button::new("copy-note")
+                        .small()
+                        .label(tr("Copy Markdown"))
+                        .on_click(move |_, w, c| navigation::copy_text(&copy, w, c)),
+                )
+            },
+        )
     }
 }
 
@@ -433,6 +478,40 @@ fn preview(id: &'static str, name: &str, text: &str, compact: bool) -> impl Into
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn orphan_and_case_collisions_do_not_rebind_a_proposal() {
+        let root = tempfile::tempdir().expect("folder");
+        let folder = root.path();
+        let copy = "Case.sync-conflict-20261219-ABC.md";
+        let note = "---\nstatus: draft\nsources:\n  - resource: './Case.md'\n---\nreply";
+        let read = |name| snapshot(folder, Some(name), true, false).expect("snapshot");
+        fs::write(folder.join("reply.md"), note).expect("reply");
+        fs::write(folder.join(copy), note).expect("conflict with its own sources");
+        let source = folder.join("Case.md");
+        fs::write(&source, "first").expect("canonical");
+        assert!(read(copy).original.is_none());
+        fs::write(&source, "merged").expect("peer edit");
+        assert_eq!(read("reply.md").original.expect("source").1, "merged");
+        let other = folder.join("case.md");
+        if let Ok(mut file) = fs::File::create_new(&other) {
+            std::io::Write::write_all(&mut file, b"other").expect("write");
+            let result = read("Case.md");
+            assert!(result.ambiguous("Case.md") && result.names.contains(&"case.md".to_owned()));
+            assert!(read("reply.md").original.is_none());
+            fs::remove_file(other).expect("remove fixture");
+        }
+        fs::rename(&source, folder.join("Renamed.md")).expect("rename");
+        assert!(
+            snapshot(folder, Some("Case.md"), false, true)
+                .expect("list")
+                .preview
+                .is_none()
+        );
+        assert!(read("reply.md").original.is_none());
+        assert_eq!(read(copy).preview.as_deref(), Some(note));
+        assert!(!source.exists());
+    }
 
     #[test]
     fn filter_uses_current_folder_metadata_and_preserves_plain_files() {

@@ -1,4 +1,8 @@
 {
+  "Case collision": "Namenskonflikt bei Groß- und Kleinschreibung",
+  "Selection no longer listed": "Auswahl nicht mehr aufgeführt",
+  "Copy to recover separately. No file will be changed.": "Zur separaten Wiederherstellung kopieren. Keine Datei wird geändert.",
+  "Source unavailable or ambiguous": "Quelle nicht verfügbar oder mehrdeutig",
   "Accept into Inbox": "In Eingang übernehmen",
   "Revise flagged copy": "Markierte Kopie bearbeiten",
   "Reject locally": "Lokal ablehnen",

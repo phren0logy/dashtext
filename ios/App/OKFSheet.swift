@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 // A Files provider can stall indefinitely. Keep Done available, serialize
@@ -88,6 +89,9 @@ struct OKFSheet: View {
                 }
             }
         }
+        if let selected, !snapshot.names.contains(where: { $0.utf8.elementsEqual(selected.utf8) }) {
+            Text("Selection no longer listed: \(selected)")
+        }
         let names = filtered(snapshot)
         if filtering {
             ProgressView("Filtering…")
@@ -103,8 +107,11 @@ struct OKFSheet: View {
                 selectNote(name)
             } label: {
                 VStack(alignment: .leading) {
-                    Label(name, systemImage: name.contains(".sync-conflict-")
+                    Label(name, systemImage: snapshot.ambiguous(name)
                           ? "exclamationmark.triangle" : "doc.text")
+                    if snapshot.collisions.contains(name.lowercased()) {
+                        Text("Case collision").font(.caption)
+                    }
                     if let card = snapshot.cards[name] {
                         if !card.title.isEmpty { Text(verbatim: card.title).lineLimit(1) }
                         if !card.tags.isEmpty {
@@ -121,13 +128,21 @@ struct OKFSheet: View {
                         Text(verbatim: original.text).textSelection(.enabled)
                     }
                 }
+                if snapshot.sourceUnavailable { Text("Source unavailable or ambiguous") }
                 Text(verbatim: preview).textSelection(.enabled)
+                if snapshot.ambiguous(name) {
+                    Button("Copy Markdown for Recovery") {
+                        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: preview]],
+                                                      options: [.localOnly: true])
+                        notice = "Copied on this device. Paste into a new draft to recover separately."
+                    }.buttonStyle(.borderless)
+                }
                 if mode == .review, let original = snapshot.original {
                     ReviewControls(folder: destination, name: name, text: preview,
                                    original: original, editor: $reviewEditor)
                         .id([destination.path, name, preview, original.name, original.text].map { Data($0.utf8) })
                 }
-                if mode == .save {
+                if mode == .save && !snapshot.ambiguous(name) {
                     Button("Save Current Draft as Separate Proposal") {
                         send(destination, fromBrowser: true, source: name)
                     }.disabled(saved)
@@ -252,7 +267,9 @@ struct OKFSheet: View {
     private func selectNote(_ name: String) {
         guard name != selected else { return }
         selected = name
-        if let old = snapshot { snapshot = OKFInbox(names: old.names, preview: nil, cards: old.cards) }
+        snapshot?.preview = nil
+        snapshot?.original = nil
+        snapshot?.sourceUnavailable = false
     }
 
     @ViewBuilder
@@ -343,6 +360,7 @@ struct OKFSheet: View {
             defer { url.stopAccessingSecurityScopedResource() }
             return (url, try OKFInbox.read(url, selected: name, review: review, discover: discover))
         } update: { result in
+            guard data == bookmark, name == selected else { return }
             switch result {
             case .success(let (url, next)):
                 if destination != url { destination = url }

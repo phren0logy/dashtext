@@ -19,6 +19,13 @@ struct OKFQueueTests {
         } catch OKFQueue.Failure.wrongFolder {}
         try fm.createDirectory(at: inbox, withIntermediateDirectories: false)
         let target = inbox.appendingPathComponent(item.filename)
+        let variant = inbox.appendingPathComponent(item.filename.uppercased())
+        try item.bytes.write(to: variant)
+        do {
+            try OKFQueue.publish(item, in: inbox)
+            fatalError("case variant acknowledged")
+        } catch OKFQueue.Failure.collision {}
+        try fm.removeItem(at: variant)
         try OKFQueue.publish(item, in: inbox)
         try OKFQueue.publish(resumed[0], in: inbox)
         let bytes = try Data(contentsOf: target)

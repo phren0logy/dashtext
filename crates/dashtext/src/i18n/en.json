@@ -1,4 +1,8 @@
 {
+  "Case collision": "Case collision",
+  "Selection no longer listed": "Selection no longer listed",
+  "Copy to recover separately. No file will be changed.": "Copy to recover separately. No file will be changed.",
+  "Source unavailable or ambiguous": "Source unavailable or ambiguous",
   "Accept into Inbox": "Accept into Inbox",
   "Revise flagged copy": "Revise flagged copy",
   "Reject locally": "Reject locally",

@@ -1,4 +1,8 @@
 {
+  "Case collision": "Conflit de casse",
+  "Selection no longer listed": "Sélection absente de la liste",
+  "Copy to recover separately. No file will be changed.": "Copiez pour récupérer séparément. Aucun fichier ne sera modifié.",
+  "Source unavailable or ambiguous": "Source indisponible ou ambiguë",
   "Accept into Inbox": "Accepter dans la boîte de réception",
   "Revise flagged copy": "Réviser la copie marquée",
   "Reject locally": "Rejeter localement",

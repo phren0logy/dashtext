@@ -1,4 +1,8 @@
 {
+  "Case collision": "Conflicto de mayúsculas",
+  "Selection no longer listed": "La selección ya no aparece",
+  "Copy to recover separately. No file will be changed.": "Copia para recuperar por separado. Ningún archivo cambiará.",
+  "Source unavailable or ambiguous": "Fuente no disponible o ambigua",
   "Accept into Inbox": "Aceptar en la bandeja",
   "Revise flagged copy": "Revisar copia marcada",
   "Reject locally": "Rechazar localmente",
