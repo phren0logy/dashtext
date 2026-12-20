@@ -49,6 +49,10 @@ For a three-device check, start the following test on Linux, macOS and Windows w
 cargo test --locked -p dashtext --all-features three_device_sync -- --ignored --test-threads=1
 ```
 
+### Desktop results, December 20, 2026
+
+Three Linux machines running the `d5b95e4` test binary passed the three-device check over Tailscale. Each temporary library converged on the merged text, including a Unicode edit, and the same tag. The deleted draft stayed deleted and the concurrent edit survived as one recovery copy. Each device received commit receipts from both peers.
+
 ### Desktop results, December 13, 2026
 
 The three-device check passed on Linux, macOS and Windows together. Each device reopened its library and found the merged text, including the Unicode edit, the same tag, a permanent deletion and exactly one recovered copy. Every pair exchanged commit receipts.

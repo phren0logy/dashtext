@@ -1,11 +1,13 @@
 """Run with 64-bit Windows Python and a fresh tools/package-windows.py output directory.
 
-    py -3 tools/test-windows-shell.py path/to/package
+    py -3 tools/test-windows-shell.py path/to/package [--strict-cleanup]
 
 Only use binaries supporting DASHTEXT_TEST_HOME. Explorer is absent, so a
 private window acknowledges tray requests. Registration uses RegisterHotKey.
 Tray and hotkey callbacks are posted directly, never via global input.
+Use --strict-cleanup when checking a GPUI upgrade for dashtext-1108.
 """
+import argparse
 import ctypes as c
 from ctypes import wintypes as w
 from contextlib import contextmanager, closing
@@ -15,7 +17,6 @@ import os
 from pathlib import Path
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -147,7 +148,12 @@ def launch(*args):
                 k.TerminateProcess(handle, 1)
                 k.WaitForSingleObject(handle, 5000)
             k.CloseHandle(handle)
-            print(log.read_bytes().decode("utf-8", errors="replace"))
+            output_text = log.read_bytes().decode("utf-8", errors="replace")
+            print(output_text)
+            # The next launch truncates this log. Count both known HRESULTs
+            # now, without relying on localized Windows error descriptions.
+            for code in cleanup_errors:
+                cleanup_errors[code] += output_text.lower().count(code)
 
 
 # Explorer is absent on a private desktop. Acknowledge Shell_NotifyIcon's
@@ -272,7 +278,15 @@ def exercise(exe, binding, collision):
         raise RuntimeError("shortcut still taken after Quit")
 
 
-def smoke(package):
+def report_cleanup(counts, strict):
+    if any(counts.values()):
+        detail = ", ".join(f"{code} x {n}" for code, n in counts.items() if n)
+        if strict:
+            raise RuntimeError(f"Windows cleanup errors detected ({detail})")
+        print(f"Warning: Windows cleanup errors detected ({detail})")
+
+
+def smoke(package, strict_cleanup):
     with launch(package / "dashtext.exe", "list") as cli:
         cli.wait()
     if not (home / "library.db").exists():
@@ -290,13 +304,20 @@ def smoke(package):
         app.wait()
     if b"dashtext::windows_shell]" not in (home / "output.log").read_bytes():
         raise RuntimeError("missing tray failure warning")
-    print("Windows shell smoke passed")
+    report_cleanup(cleanup_errors, strict_cleanup)
+    print("Windows shortcut and tray routing passed")
 
 
 notifications = []
+cleanup_errors = {"0x80040102": 0, "0x80070578": 0}
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("package", type=Path)
+    parser.add_argument("--strict-cleanup", action="store_true",
+                        help="fail if drag-drop revocation or window destruction errors recur")
+    args = parser.parse_args()
     name = "DashtextTest" + uuid.uuid4().hex
     original = w.HANDLE(u.GetThreadDesktop(k.GetCurrentThreadId()))
     desktop = w.HANDLE(u.CreateDesktopW(name, None, None, 0, 0x1ff, None))
@@ -309,7 +330,7 @@ if __name__ == "__main__":
                         "LOCALAPPDATA", "TEMP", "TMP"):
                 os.environ[key] = str(home)
             os.environ.update(DASHTEXT_SYNC_OFF="1", RUST_LOG="warn")
-            smoke(Path(sys.argv[1]).resolve())
+            smoke(args.package.resolve(), args.strict_cleanup)
     finally:
         check(u.SetThreadDesktop(original))
         check(u.CloseDesktop(desktop))

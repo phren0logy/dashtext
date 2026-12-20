@@ -685,6 +685,66 @@ mod tests {
     }
 
     #[test]
+    fn shared_reply_survives_retry_and_review_without_duplicate_copies() {
+        use dashtext_core::ReviewChoice;
+        use dashtext_core::Scope;
+        use dashtext_core::Store;
+
+        let root = tempfile::tempdir().expect("private");
+        let paths = Paths::in_dir(root.path());
+        let folder = root.path().join("Collection");
+        let original = "---\ntype: Note\nsources:\n  - resource: \"./calendar.md\"\n---\nPrivate line\nCedar seed swap 🌱";
+        let start = original.find("Cedar").expect("selection");
+        let selected = navigation::copy_source(original, start..original.len());
+        // A synthetic plain-text response carries no trusted source identity.
+        let reply = format!("Join us for the {selected}!  \n");
+        assert_eq!(reply, "Join us for the Cedar seed swap 🌱!  \n");
+
+        let err = okf::capture(&paths, &folder, &reply, Some("event.md")).expect_err("offline");
+        assert!(err.is::<okf::Pending>());
+        fs::create_dir(&folder).expect("online");
+        let source = folder.join("event.md");
+        fs::write(&source, original).expect("source");
+        assert_eq!(okf::retry(&paths, &folder).expect("retry"), 1);
+        assert_eq!(okf::retry(&paths, &folder).expect("repeat"), 0);
+
+        let review = snapshot(&folder, None, true, false).expect("review");
+        assert_eq!(review.names.len(), 1);
+        let name = review.names.first().expect("proposal");
+        let compare = || {
+            snapshot(&folder, Some(name), true, false)
+                .expect("review")
+                .pair(&folder, name)
+                .expect("linked proposal")
+        };
+        let pair = compare();
+        assert_eq!(pair.source, "event.md");
+        assert_eq!(pair.original, original);
+        assert_eq!(
+            pair.text,
+            format!(
+                "---\ntype: Note\nstatus: draft\nsources:\n  - resource: \"./event.md\"\n---\n{reply}"
+            )
+        );
+        let store = Store::open(&paths.library()).expect("private library");
+        assert_eq!(store.counts().expect("before").get(Scope::Inbox), 0);
+        let copy = store
+            .decide(&pair, ReviewChoice::Accept)
+            .expect("accept")
+            .expect("copy");
+        assert_eq!(copy.content(), pair.text);
+        drop(store);
+
+        let reopened = Store::open(&paths.library()).expect("reopen");
+        assert!(reopened.decide(&compare(), ReviewChoice::Accept).is_err());
+        assert_eq!(reopened.counts().expect("after").get(Scope::Inbox), 1);
+        let collection = snapshot(&folder, Some(name), false, true).expect("collection");
+        assert_eq!(collection.names.len(), 2);
+        assert_eq!(collection.preview.as_deref(), Some(pair.text.as_str()));
+        assert_eq!(fs::read_to_string(source).expect("unchanged"), original);
+    }
+
+    #[test]
     fn live_view_is_isolated_and_proposals_leave_sources_alone() {
         let root = tempfile::tempdir().expect("private root");
         let paths = Paths::in_dir(root.path());

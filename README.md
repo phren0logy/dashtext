@@ -598,7 +598,7 @@ Press **Ctrl+Enter** to save or **Esc** to keep the capture for later. **Ctrl+Sh
 
 In **Settings → Global Quick Capture**, choose **Ctrl+Alt+D** or **Ctrl+Shift+F10** to capture from another app while Dashtext is running. The default is **Off**. If another app owns the shortcut, choose a different one.
 
-With 64-bit Python, run `python tools/test-windows-shell.py target/windows` to check shortcuts and tray routing on a hidden desktop. The test uses a private taskbar stand-in and a temporary library.
+With 64-bit Python, run `python tools/test-windows-shell.py target/windows` to check shortcuts and tray routing on a hidden desktop. The test uses a private taskbar stand-in and a temporary library. Add `--strict-cleanup` to fail the test when Windows reports the known drag-and-drop or window destruction errors. The default reports these as warnings.
 
 Choose **Last window → Stay ready** to keep Dashtext running in the notification area. Click its icon to capture or right-click for Quick Capture, Inbox and Quit. The default is to quit when the last window closes. Dashtext uses Segoe UI and reads the Windows accent, contrast and animation settings.
 
