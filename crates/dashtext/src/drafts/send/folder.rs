@@ -155,6 +155,18 @@ struct Inbox {
     count: Cell<Option<Result<usize, ()>>>,
 }
 
+fn queue_status(count: Option<Result<usize, ()>>) -> String {
+    let local = match count {
+        None => tr("Checking pending notes…").to_owned(),
+        Some(Err(())) => tr("Couldn’t check pending notes.").to_owned(),
+        Some(Ok(n)) => tr("Pending in this inbox · %1").replace("%1", &n.to_string()),
+    };
+    format!(
+        "{local}\n{}",
+        tr("Delivery to other devices is unconfirmed.")
+    )
+}
+
 impl Inbox {
     fn filter(
         inbox: &Rc<Self>,
@@ -222,11 +234,6 @@ impl Inbox {
                                 Self::show(switching.paths.clone(),if review {Mode::Collections} else {Mode::Review},switching.folder.clone(),w,c);
                             })));
             }
-            let status = match inbox.count.get() {
-                None => tr("Checking pending notes…").to_owned(),
-                Some(Err(())) => tr("Couldn’t check pending notes.").to_owned(),
-                Some(Ok(n)) => tr("Pending in this inbox · %1").replace("%1", &n.to_string()),
-            };
             let actions = [
                 ("1", tr("Save new note")),
                 ("2", tr("Retry pending")),
@@ -235,7 +242,7 @@ impl Inbox {
             dialog
                 .title(tr("OKF inbox…"))
                 .child(div().text_sm().child(inbox.folder.display().to_string()))
-                .child(status)
+                .child(queue_status(inbox.count.get()))
                 .child(live::Live::view(&inbox))
                 .when(matches!(inbox.count.get(), Some(Ok(1..))), |dialog| {
                     dialog.child(div().text_sm().child(tr(
@@ -342,31 +349,37 @@ impl Inbox {
             cx,
         );
         w.spawn(cx, async move |cx| {
-            let result = cx
+            let (result, count) = cx
                 .background_spawn(async move {
-                    if retry {
+                    let result = if retry {
                         okf::retry(&paths, &folder).map(|n| format.replace("%1", &n.to_string()))
                     } else {
                         okf::capture(&paths, &folder, &text, source.as_deref())
                             .map(|file| format.replace("%1", &file))
-                    }
+                    };
+                    // Even a failed retry may have published some of the notes.
+                    (
+                        result,
+                        okf::pending(&paths, &folder).map_err(|_read_error| ()),
+                    )
                 })
                 .await;
             _ = cx.update(|w, cx| {
+                let status = queue_status(Some(count));
                 let notice = match result {
-                    Ok(message) => Notification::success(message),
-                    Err(err) if err.is::<okf::Pending>() => {
-                        Notification::warning(format!("{destination}\n{}", err.root_cause()))
-                            .title(tr("Queued locally. Use Retry pending."))
-                            .autohide(false)
-                    }
-                    Err(err) => {
-                        Notification::error(format!("{destination}\n{err:#}")).title(if retry {
+                    Ok(message) => Notification::success(format!("{message}\n{status}")),
+                    Err(err) if err.is::<okf::Pending>() => Notification::warning(format!(
+                        "{status}\n{destination}\n{}",
+                        err.root_cause()
+                    ))
+                    .title(tr("Queued locally. Use Retry pending."))
+                    .autohide(false),
+                    Err(err) => Notification::error(format!("{status}\n{destination}\n{err:#}"))
+                        .title(if retry {
                             tr("Retry incomplete.")
                         } else {
                             tr("Couldn’t queue this note.")
-                        })
-                    }
+                        }),
                 };
                 w.push_notification(notice.id1::<Inbox>(request), cx);
             });
@@ -407,6 +420,41 @@ mod tests {
         cx.run_until_parked();
         assert!(test_support::contents(cx, Scope::Inbox).is_empty());
         assert!(std::fs::read_dir(folder).expect("empty").next().is_none());
+    }
+
+    #[test]
+    fn empty_or_unreadable_queue_never_implies_peer_delivery() {
+        for count in [None, Some(Err(())), Some(Ok(0)), Some(Ok(2))] {
+            let status = queue_status(count);
+            assert!(status.ends_with(tr("Delivery to other devices is unconfirmed.")));
+            match count {
+                Some(Ok(n)) => assert!(status.contains(&n.to_string())),
+                Some(Err(())) => assert!(status.starts_with(tr("Couldn’t check pending notes."))),
+                None => assert!(status.starts_with(tr("Checking pending notes…"))),
+            }
+        }
+    }
+
+    #[test]
+    fn partial_retry_counts_only_the_conflict() {
+        let dir = tempfile::tempdir().expect("private");
+        let paths = Paths::in_dir(dir.path());
+        let folder = dir.path().join("Inbox");
+        std::fs::create_dir(&folder).expect("inbox");
+        let blocked = okf::save(&paths, &folder, "first", true).expect("queue first");
+        let ready = okf::save(&paths, &folder, "second", true).expect("queue second");
+        let conflict = folder.join(format!("{blocked}.md"));
+        std::fs::write(&conflict, "existing").expect("conflict");
+        assert!(okf::retry(&paths, &folder).is_err());
+        assert_eq!(okf::pending(&paths, &folder).expect("remaining"), 1);
+        assert_eq!(
+            std::fs::read_to_string(conflict).expect("existing"),
+            "existing"
+        );
+        assert_eq!(
+            std::fs::read_to_string(folder.join(format!("{ready}.md"))).expect("saved"),
+            "second"
+        );
     }
 
     #[test]

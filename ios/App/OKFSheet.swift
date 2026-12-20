@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 private final class OKFDelivery: ObservableObject {
     static let shared = OKFDelivery()
     @Published var working = false
+    @Published var queueRevision = 0
 }
 
 struct OKFSheet: View {
@@ -20,7 +21,8 @@ struct OKFSheet: View {
     var text = ""
     var mode: Mode = .save
     @Environment(\.dismiss) private var dismiss
-    @State private var pending: [OKFQueue.Item] = []
+    @State private var pending: [OKFQueue.Item]?
+    @State private var queueFailed = false
     @State private var retry: UUID?
     @State private var choosing = false
     @ObservedObject private var delivery = OKFDelivery.shared
@@ -151,12 +153,50 @@ struct OKFSheet: View {
         }
     }
 
+    private var queueStatus: some View {
+        Section {
+            if queueFailed {
+                Text("Couldn’t check pending notes.")
+                Button("Check Again") { delivery.queueRevision += 1 }
+            } else if let pending {
+                Text("Pending on this iPhone · \(pending.count)")
+                    .accessibilityIdentifier("okf-pending-count")
+                if !pending.isEmpty {
+                    DisclosureGroup("Retry Pending Notes") {
+                        Text("Choose the original folder for each note. Saving again creates another file.")
+                        ForEach(pending) { item in
+                            Button { choose(item.id) } label: {
+                                VStack(alignment: .leading) {
+                                    Text(item.text.prefix(80)).lineLimit(1)
+                                    Text("Retry in \((item.folder as NSString).lastPathComponent)…")
+                                        .font(.caption)
+                                    Text(item.filename).font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                            // A restored outbox may refer to a provider path on
+                            // another phone. Keep the full note accessible offline.
+                            DisclosureGroup("View Pending Markdown") {
+                                Text(verbatim: String(decoding: item.bytes, as: UTF8.self))
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+            } else {
+                ProgressView("Checking pending notes…")
+            }
+        } footer: {
+            Text("Dashtext verifies files in the chosen folder. Delivery to other devices is unconfirmed.")
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 if let notice { Text(notice) }
                 if mode == .save && delivery.working { ProgressView("Checking folder… You can close this sheet.") }
                 if mode == .save {
+                    queueStatus
                     Section {
                         Button("Choose Inbox Folder…") { choose(nil) }.disabled(saved)
                     } footer: {
@@ -182,26 +222,6 @@ struct OKFSheet: View {
                     Text(mode == .save ? "Live Inbox" : "Collection folder")
                 } footer: {
                     Text("Dashtext checks this folder while visible. Labels are local and do not change sharing. Saved destinations and pending notes stay separate. A warning marks a possible conflict. Only UTF-8 notes up to 64 KiB can be previewed.")
-                }
-                if mode == .save && !pending.isEmpty {
-                    Section("Pending notes") {
-                        ForEach(pending) { item in
-                            Button { choose(item.id) } label: {
-                                VStack(alignment: .leading) {
-                                    Text(item.text.prefix(80)).lineLimit(1)
-                                    Text("Retry in \((item.folder as NSString).lastPathComponent)…")
-                                        .font(.caption)
-                                    Text(item.filename).font(.caption2).foregroundStyle(.secondary)
-                                }
-                            }
-                            // A restored outbox may refer to a provider path on
-                            // another phone. Keep the full note accessible offline.
-                            DisclosureGroup("View Pending Markdown") {
-                                Text(verbatim: String(decoding: item.bytes, as: UTF8.self))
-                                    .textSelection(.enabled)
-                            }
-                        }
-                    }
                 }
             }
             .disabled(mode == .save && delivery.working)
@@ -253,7 +273,7 @@ struct OKFSheet: View {
                 guard phase == .active, !bookmark.isEmpty else { return }
                 await observe(bookmark, name: selected)
             }
-            .task(id: delivery.working) { if mode == .save && !delivery.working { await refresh() } }
+            .task(id: delivery.queueRevision) { if mode == .save { await refresh() } }
         }
 
     }
@@ -379,7 +399,10 @@ struct OKFSheet: View {
         delivery.working = true
         notice = nil
         Task { @MainActor in
-            defer { delivery.working = false }
+            defer {
+                delivery.working = false
+                delivery.queueRevision += 1
+            }
             do {
                 let itemID: UUID
                 if let retry, !fromBrowser { itemID = retry }
@@ -388,13 +411,14 @@ struct OKFSheet: View {
                         try OKFQueue.local().enqueue(text, for: folder, source: source).id
                     }.value
                     saved = true
+                    delivery.queueRevision += 1
                 }
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     DispatchQueue.global(qos: .utility).async {
                         continuation.resume(with: Result { try OKFQueue.local().retry(itemID, in: folder) })
                     }
                 }
-                notice = "Saved and verified in the folder. Peer delivery is unconfirmed."
+                notice = "Saved and verified in the folder."
             } catch {
                 notice = (saved || (!fromBrowser && retry != nil) ? "Still pending. " : "") + error.localizedDescription
             }
@@ -402,7 +426,14 @@ struct OKFSheet: View {
     }
 
     private func refresh() async {
-        do { pending = try await Task.detached { try OKFQueue.local().pending() }.value }
-        catch { notice = error.localizedDescription }
+        queueFailed = false
+        pending = nil
+        do {
+            let items = try await Task.detached { try OKFQueue.local().pending() }.value
+            guard !Task.isCancelled else { return }
+            pending = items
+        } catch {
+            if !Task.isCancelled { queueFailed = true }
+        }
     }
 }
