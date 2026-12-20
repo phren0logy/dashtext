@@ -472,6 +472,16 @@ press -M ctrl -M shift -k m -m shift -m ctrl
 press -d 20 '!'
 expect_autosave "SELECT count(*) FROM drafts WHERE content LIKE '%Done in preview!'" 1
 
+# Indenting a quoted checklist moves the items together inside the quote.
+press -M ctrl -k n -m ctrl
+press -d 20 '> - [x] First' -k Return 'Second'
+press -M ctrl -k a -m ctrl -k Tab
+expect_autosave "SELECT count(*) FROM drafts WHERE content='>   - [x] First
+>   - [ ] Second'" 1
+press -M ctrl -k z -m ctrl
+expect_autosave "SELECT count(*) FROM drafts WHERE content='> - [x] First
+> - [ ] Second'" 1
+
 # Move out of the last table cell and type into the new row.
 press -M ctrl -k n -m ctrl
 press -d 15 '| A | B |' -k Return '| --- | --- |' -k Return '| one | two |' -k Left -k Left -k Tab 'extra'

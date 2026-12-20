@@ -109,7 +109,24 @@ impl DraftEditor {
             let text = input.text();
             let row = text.offset_to_point(selection.start).row;
             let line = text.line_start_offset(row)..text.line_end_offset(row);
-            if selection.end > line.end || input.marked_text_range(window, c).is_some() {
+            if input.marked_text_range(window, c).is_some() {
+                return;
+            }
+            if !selection.is_empty()
+                && text.slice(line.clone()).bytes().any(|b| b == b'>')
+                && let Some(edit) = quoted_indent(&input.value(), selection.clone(), forward)
+            {
+                c.stop_propagation();
+                if text.slice(edit.range.clone()) == edit.replacement.as_str() {
+                    return;
+                }
+                let range = text.offset_to_offset_utf16(edit.range.start)
+                    ..text.offset_to_offset_utf16(edit.range.end);
+                input.replace_text_in_range(Some(range), &edit.replacement, window, c);
+                input.set_selected_range(edit.selection, c);
+                return;
+            }
+            if selection.end > line.end {
                 return;
             }
             if text.slice(line.clone()).bytes().any(|b| b == b'|')
@@ -194,10 +211,13 @@ impl DraftEditor {
                 return;
             }
             c.stop_propagation();
-            if !next.starts_with('\n') {
-                input.set_selected_range(start..cursor, c);
+            if next.starts_with('\n') {
+                input.replace(next, window, c);
+            } else {
+                // Keep the original caret in the undo record when removing an empty item.
+                let range = text.offset_to_offset_utf16(start)..text.offset_to_offset_utf16(cursor);
+                input.replace_text_in_range(Some(range), &next, window, c);
             }
-            input.replace(next, window, c);
         });
     }
 
@@ -243,8 +263,17 @@ impl DraftEditor {
                 Format::Inline(marker) => inline(&source, range, marker),
                 Format::Heading | Format::Task => lines(&source, range, format),
             };
-            input.set_selected_range(edit.range, cx);
-            input.replace(edit.replacement, window, cx);
+            if source[edit.range.clone()] == edit.replacement {
+                return;
+            }
+            if edit.range == input.selected_range() {
+                input.replace(edit.replacement, window, cx);
+            } else {
+                let text = input.text();
+                let target = text.offset_to_offset_utf16(edit.range.start)
+                    ..text.offset_to_offset_utf16(edit.range.end);
+                input.replace_text_in_range(Some(target), &edit.replacement, window, cx);
+            }
             input.set_selected_range(edit.selection, cx);
         });
     }
@@ -376,6 +405,41 @@ fn split_quote(line: &str) -> (&str, &str) {
         let rest = &marker[1..];
         body = rest.strip_prefix([' ', '\t']).unwrap_or(rest);
     }
+}
+
+// Block indentation would push the quote markers into an indented code
+// block. Only take over Tab when the entire selection consists of quoted items.
+fn quoted_indent(source: &str, selected: Range<usize>, forward: bool) -> Option<Edit> {
+    let range = line_range(source, selected);
+    let block = &source[range.clone()];
+    let first = block.lines().next()?;
+    if !list_context(&source[..range.start], first) {
+        return None;
+    }
+    let mut replacement = String::new();
+    for line in block.split_inclusive('\n') {
+        let (quote, body) = split_quote(line.trim_end_matches(['\r', '\n']));
+        if quote.is_empty() || list_prefix(body).is_none() {
+            return None;
+        }
+        replacement.push_str(quote);
+        let body = &line[quote.len()..];
+        if forward {
+            replacement.push_str("  ");
+            replacement.push_str(body);
+        } else {
+            replacement.push_str(
+                body.strip_prefix("  ")
+                    .or_else(|| body.strip_prefix([' ', '\t']))
+                    .unwrap_or(body),
+            );
+        }
+    }
+    Some(Edit {
+        selection: range.start..range.start + replacement.len(),
+        range,
+        replacement,
+    })
 }
 
 fn task_offset(line: &str) -> Option<usize> {
@@ -552,11 +616,52 @@ fn format_line(line: &str, format: Format) -> String {
     format!("{indent}- [ ] {body}")
 }
 
+// Parse once for a block command, never for ordinary typing. A selection
+// can begin inside a fence whose opening line is outside the selection.
+fn checklist_literals(source: &str) -> std::collections::HashSet<usize> {
+    use markdown::mdast::Node;
+
+    let mut literal = std::collections::HashSet::new();
+    if let Ok(root) = markdown::to_mdast(source, &markdown::ParseOptions::gfm()) {
+        let mut stack = vec![&root];
+        while let Some(node) = stack.pop() {
+            if matches!(node, Node::Code(_) | Node::ThematicBreak(_)) {
+                if let Some(position) = node.position() {
+                    literal.extend(position.start.line..=position.end.line);
+                }
+            } else if let Some(children) = node.children() {
+                stack.extend(children);
+            }
+        }
+    }
+    literal
+}
+
 fn lines(source: &str, selected: Range<usize>, format: Format) -> Edit {
     let range = line_range(source, selected.clone());
-    let replacement = source[range.clone()]
+    let block = &source[range.clone()];
+    let batch = matches!(format, Format::Task) && block.contains('\n');
+    let protected = batch.then(|| {
+        (
+            source[..range.start]
+                .bytes()
+                .filter(|&b| b == b'\n')
+                .count()
+                + 1,
+            checklist_literals(source),
+        )
+    });
+    let replacement = block
         .split('\n')
-        .map(|line| format_line(line, format))
+        .enumerate()
+        .map(|(index, line)| {
+            if protected.as_ref().is_some_and(|(first, literal)| {
+                split_quote(line).1.trim().is_empty() || literal.contains(&(first + index))
+            }) {
+                return line.to_owned();
+            }
+            format_line(line, format)
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let end = range.start + replacement.len();
@@ -920,6 +1025,90 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn checklist_selection_preserves_separators_and_literal_examples(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _) = open(cx);
+        let source = "Todo\n\n    - [ ] example\n\n---\n> \n> - [ ] 茶\n\n~~~md\n- [x] demo\n~~~";
+        keys(
+            cx,
+            window,
+            &[
+                &format!("text:{source}"),
+                "secondary-a",
+                "secondary-shift-x",
+            ],
+        );
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["- [ ] Todo\n\n    - [ ] example\n\n---\n> \n> - [x] 茶\n\n~~~md\n- [x] demo\n~~~"]
+        );
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [source]);
+    }
+
+    #[gpui_kit::test]
+    fn selected_quoted_items_indent_inside_markers_and_undo(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let original = "🌿\n> - [x] café\n> 2) 茶\nNext";
+        let selected = original.find("café").expect("start")..original.find("Next").expect("end");
+        keys(cx, window, &[&format!("text:{original}")]);
+        cx.update(|c| {
+            editor
+                .read(c)
+                .input
+                .clone()
+                .update(c, |input, c| input.set_selected_range(selected.clone(), c));
+        });
+        keys(cx, window, &["tab"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["🌿\n>   - [x] café\n>   2) 茶\nNext"]
+        );
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [original]);
+        assert_eq!(
+            cx.update(|c| editor.read(c).input.read(c).selected_range()),
+            selected
+        );
+        keys(cx, window, &["tab", "shift-tab"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [original]);
+    }
+
+    #[gpui_kit::test]
+    fn undo_restores_caret_after_task_toggle_and_empty_list_exit(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let source = "- [x] café 🍵";
+        keys(
+            cx,
+            window,
+            &[
+                &format!("text:{source}"),
+                "left",
+                "secondary-shift-x",
+                "secondary-z",
+            ],
+        );
+        let at = source.len() - "🍵".len();
+        assert_eq!(
+            cx.update(|c| editor.read(c).input.read(c).selected_range()),
+            at..at
+        );
+        keys(cx, window, &["end", "enter", "enter", "secondary-z"]);
+        let at = source.len() + "\n- [ ] ".len();
+        assert_eq!(
+            cx.update(|c| editor.read(c).input.read(c).selected_range()),
+            at..at
+        );
+        keys(cx, window, &["text:tea"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [format!("{source}\n- [ ] tea")]
+        );
+    }
+
+    #[gpui_kit::test]
     fn tab_keeps_native_inline_spacing_outside_lists(cx: &mut TestAppContext) {
         let _dir = test_support::init(cx, &[]);
         let (window, _) = open(cx);
@@ -1273,7 +1462,16 @@ mod tests {
                 });
                 expected.insert_str(at, "xxxxxxxxxxx");
                 if preview {
+                    let start = Instant::now();
                     keys(cx, window, &["secondary-shift-m"]);
+                    cx.update_window(window.into(), |_, w, c| w.render_frame(c))
+                        .expect("preview frame");
+                    cx.run_until_parked();
+                    eprintln!(
+                        "{} bytes append={append} open_preview={:?}",
+                        text.len(),
+                        start.elapsed()
+                    );
                 }
                 assert_eq!(cx.update(|cx| editor.read(cx).split_preview()), preview);
                 let mut typing = Vec::new();
@@ -1312,11 +1510,11 @@ mod tests {
                 })
                 .expect("scroll");
                 cx.run_until_parked();
+                let page_up = start.elapsed();
                 eprintln!(
-                    "{} bytes preview={preview} append={append} type={:?} settled={settled:?} save={save:?} pageup={:?}",
+                    "{} bytes preview={preview} append={append} type={:?} settled={settled:?} save={save:?} pageup={page_up:?}",
                     text.len(),
-                    typing[5],
-                    start.elapsed()
+                    typing[5]
                 );
                 if preview {
                     keys(cx, window, &["secondary-shift-m"]);

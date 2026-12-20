@@ -162,11 +162,11 @@ Press `Ctrl+Alt+N` to save the current search as a workspace. Dashtext combines 
 
 Press `Enter` at the end of a Markdown list item to continue it. Numbers advance and new tasks start unchecked. With the caret in a list item, press `Tab` to indent that line or `Shift+Tab` to outdent it. Press `Enter` on an empty item to leave the list, or `Shift+Enter` for a plain line break.
 
-Enter continues a blockquote, including lists inside it. An empty list item ends the list and keeps the quote. Press Enter on an empty quote line to leave one level of quoting.
+Enter continues a blockquote, including lists inside it. Select several quoted list items and press Tab or Shift+Tab to change their indentation inside the quote. An empty list item ends the list and keeps the quote. Press Enter on an empty quote line to leave one level of quoting.
 
 In a Markdown table, press `Tab` or `Shift+Tab` to move between cells. Tab in the last cell adds a row.
 
-Use the Format menu while the editor has focus. Click the brackets in a Markdown task to check it off. Brackets in fenced or indented code examples stay literal. Search returns to the library.
+Use the Format menu while the editor has focus. Click the brackets in a Markdown task to check it off. Brackets in fenced or indented code examples stay literal. When you format several lines as tasks, Dashtext skips blank lines, code blocks and horizontal rules. Search returns to the library.
 
 Choose **Settings → Spelling and grammar (English)** to control [Harper](https://github.com/Automattic/harper), an offline American English checker.
 
@@ -184,7 +184,7 @@ Press `F8` to select the next suggestion in the draft or `Shift+F8` for the prev
 - `D` adds a spelling word to this library’s personal dictionary. The dictionary ignores capitalization and leaves grammar checks active.
 - `Esc` returns to the draft. Editing clears outdated suggestions.
 
-Click the eye button or press `Ctrl+P` (`Command+P` on Mac) to toggle Markdown Preview. Keep typing in the source on the left. The rendered text on the right is selectable and read-only. The editor shortcut `Ctrl+Shift+M` toggles the same pane. For drafts larger than 32 KiB, the preview and word count refresh after a 400 ms pause or every two seconds during continuous typing. Shorter notes update as you type.
+Click the eye button or press `Ctrl+P` (`Command+P` on Mac) to toggle Markdown Preview. Keep typing in the source on the left. If you scroll away from the caret, toggling preview tries to keep the same paragraph at the top of the editor. The rendered text on the right is selectable and read-only. The editor shortcut `Ctrl+Shift+M` toggles the same pane. For drafts larger than 32 KiB, the preview and word count refresh after a 400 ms pause or every two seconds during continuous typing. Shorter notes update as you type.
 
 **Focus Mode** (`Ctrl+Shift+F`) hides navigation and centers the text. Choose a width of 60, 72 (default) or 90 columns in Settings, or use the full window. The measure follows your font size and shrinks to fit narrow tiles. Settings also lets you change the typeface and line spacing or select **Reduce motion** to skip the brief fades when switching drafts and workspaces.
 
@@ -740,7 +740,7 @@ If cold launches are slow and an unused GPU driver is installed, compare startup
 
 To refresh the two desktop screenshots from synthetic drafts, run `DASHTEXT_SCREENSHOTS="$PWD/assets" just test-wayland` with a built binary and Omarchy’s Tokyo Night theme installed. This mode writes the screenshots and skips the interaction tests.
 
-Run `cargo test --profile release-fast --locked --all-features -p dashtext markdown_editor_benchmark -- --ignored --nocapture` to compare editing short and long Markdown notes. The test separates edits in the middle of a document from appends, which GPUI can parse incrementally. It measures simulated input and layout, Page Up, and two different save timings. `settled` includes background preview parsing after the autosave timer fires. `save` measures the synchronous save call on a separate edit. Neither measures physical screen presentation.
+Run `cargo test --profile release-fast --locked --all-features -p dashtext markdown_editor_benchmark -- --ignored --nocapture` to compare editing short and long Markdown notes. The test separates edits in the middle of a document from appends, which GPUI can parse incrementally. It measures simulated input and layout, opening preview, Page Up, and two different save timings. `settled` includes background preview parsing after the autosave timer fires. `save` measures the synchronous save call on a separate edit. Neither measures physical screen presentation.
 
 Run `python3 tools/test-library-load.py target/release-fast/dashtext` to test 10,000 and 100,000 synthetic drafts. It times common commands and checks concurrent saves, interrupted writes and backup recovery. Add `--baseline PATH` to alternate runs with another binary and compare medians. By default the comparison warns when a slowdown exceeds both 30% and 5 ms. Pass `--tolerance-percent 30 --floor-ms 5` to fail the check on those thresholds. Repeat on an idle machine before drawing conclusions. Run `cargo test -p dashtext narrowing_search_benchmark -- --ignored --nocapture` to compare full and incremental filtering for broad and selective queries in a synthetic 10,001-draft Inbox. This measures list filtering only.
 

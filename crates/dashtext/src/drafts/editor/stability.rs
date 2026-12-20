@@ -118,3 +118,54 @@ fn preview_and_autosave_preserve_a_backwards_selection(cx: &mut TestAppContext) 
     })
     .expect("keep reading position");
 }
+
+#[gpui_kit::test]
+fn preview_preserves_reading_position_away_from_the_caret(cx: &mut TestAppContext) {
+    let _dir = test_support::init(cx, &[]);
+    let (window, editor) = test_support::open(cx, |w, c| {
+        c.new(|c| DraftEditor::new(Library::global(c), w, c))
+    });
+    let text = ("A few words about writing in Markdown. ".repeat(4) + "\n").repeat(300);
+    cx.update_window(window.into(), |_, w, c| {
+        editor.read(c).input.clone().update(c, |input, c| {
+            input.focus(w, c);
+            input.replace(text, w, c);
+            input.set_selected_range(0..0, c);
+        });
+    })
+    .expect("seed");
+    let layout = |cx: &mut TestAppContext| {
+        for _ in 0..4 {
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, w, c| {
+                w.simulate_next_frame(c);
+                w.render_frame(c);
+            })
+            .expect("layout");
+        }
+        cx.update(|c| {
+            let state = editor.read(c).input.read(c);
+            assert_eq!(state.cursor(), 0);
+            state.visible_row_range().expect("viewport")
+        })
+    };
+    layout(cx);
+    cx.update(|c| {
+        editor.read(c).input.clone().update(c, |input, c| {
+            let mut offset = input.scroll_offset();
+            offset.y = -input.line_height().expect("line height") * 181.;
+            input.set_scroll_offset(offset, c);
+        });
+    });
+    let reading = layout(cx);
+    assert!(reading.start > 0);
+    for _ in 0..2 {
+        cx.update_window(window.into(), |_, w, c| w.press("secondary-shift-m", c))
+            .expect("toggle");
+        let next = layout(cx);
+        assert!(
+            next.start.abs_diff(reading.start) <= 1,
+            "{reading:?} -> {next:?}"
+        );
+    }
+}

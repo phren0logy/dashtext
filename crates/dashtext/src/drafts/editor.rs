@@ -32,6 +32,7 @@ use gpui_kit::component::h_flex;
 use gpui_kit::component::input::Editor;
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::input::InputEvent;
+use gpui_kit::component::input::RopeExt as _;
 use gpui_kit::component::text::TextView;
 use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -399,7 +400,7 @@ impl DraftEditor {
     }
 
     // GPUI keeps the previous pixel offset when paragraphs rewrap. Preserve
-    // a visible caret's screen position without rebuilding its selection.
+    // the caret when editing, or the first visible paragraph when reading.
     fn writing_layout_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         let input = self.input.read(cx);
@@ -409,24 +410,49 @@ impl DraftEditor {
         let viewport = input.input_bounds();
         let offset = input.scroll_offset();
         let y = caret.center().y + offset.y - viewport.origin.y;
-        if y < gpui_kit::Pixels::default() || y >= viewport.size.height {
-            return;
-        }
+        let reading = if y < gpui_kit::Pixels::default() || y >= viewport.size.height {
+            let Some(rows) = input.visible_row_range() else {
+                return;
+            };
+            let start = input.text().line_start_offset(rows.start);
+            let Some(bounds) = input.range_to_bounds(&(start..start)) else {
+                return;
+            };
+            Some((rows.start, start, bounds.origin.y - viewport.origin.y))
+        } else {
+            None
+        };
         let cursor = input.cursor();
+        let length = input.text().len();
         let id = self.draft_id();
         let anchor = move |this: &mut Self, cx: &mut Context<Self>, expected| {
             let state = this.input.read(cx);
             let bounds = state.input_bounds();
             if this.draft_id() != id
                 || state.cursor() != cursor
+                || state.text().len() != length
                 || bounds.size.width == viewport.size.width
                 || state.scroll_offset() != expected
             {
                 return None;
             }
-            let (caret, _) = state.cursor_layout()?;
             let mut target = expected;
-            target.y = y + bounds.origin.y - caret.center().y;
+            if let Some((row, start, top)) = reading {
+                let visible = state.visible_row_range()?;
+                if visible.contains(&row) {
+                    let line = state.range_to_bounds(&(start..start))?;
+                    target.y += top + bounds.origin.y - line.origin.y;
+                } else {
+                    // Only visible rows have bounds. Estimate from the wrapped
+                    // height so far, then refine once the paragraph is laid out.
+                    let height = state.line_height()?;
+                    let ratio = (height * row) / (height * visible.start.max(1));
+                    target.y = expected.y * ratio;
+                }
+            } else {
+                let (caret, _) = state.cursor_layout()?;
+                target.y = y + bounds.origin.y - caret.center().y;
+            }
             if target == expected {
                 return None;
             }
