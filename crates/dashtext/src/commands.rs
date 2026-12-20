@@ -82,6 +82,8 @@ gpui_kit::actions!(
         EmptyTrash,
         /// Show the inbox.
         ShowInbox,
+        ShowCollections,
+        ShowReview,
         /// Show flagged drafts.
         ShowFlagged,
         /// Show the archive.
@@ -188,6 +190,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-3", ShowArchive, drafts),
         KeyBinding::new("secondary-4", ShowAll, drafts),
         KeyBinding::new("secondary-5", ShowTrash, drafts),
+        KeyBinding::new("secondary-6", ShowCollections, drafts),
+        KeyBinding::new("secondary-7", ShowReview, drafts),
         KeyBinding::new("escape", FocusList, editor),
         KeyBinding::new("escape", CloseWindow, Some("Scratchpad")),
         KeyBinding::new("secondary-s", SaveDraft, Some("Scratchpad")),

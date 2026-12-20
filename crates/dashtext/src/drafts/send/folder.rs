@@ -1,4 +1,4 @@
-//! Explicit Send To destination. Never infer a folder from the draft.
+//! Reading a collection never changes where Send To writes.
 mod live;
 use std::path::PathBuf;
 
@@ -8,12 +8,53 @@ use super::*;
 use crate::okf;
 use crate::paths::Paths;
 
+const COLLECTION: &str = "collection.folder";
 const INBOX: &str = "send.okf-inbox";
 
+#[derive(Clone)]
+enum Mode {
+    Send(String),
+    Collections,
+    Review,
+}
+
+impl Mode {
+    fn setting(&self) -> &'static str {
+        if matches!(self, Self::Send(_)) {
+            INBOX
+        } else {
+            COLLECTION
+        }
+    }
+    fn title(&self) -> &'static str {
+        match self {
+            Self::Send(_) => tr("OKF inbox…"),
+            Self::Collections => tr("Collections"),
+            Self::Review => tr("Review"),
+        }
+    }
+}
+
+pub(in crate::drafts) fn browse(review: bool, w: &mut Window, cx: &mut App) {
+    launch(
+        if review {
+            Mode::Review
+        } else {
+            Mode::Collections
+        },
+        w,
+        cx,
+    );
+}
+
 pub(super) fn configured(cx: &App) -> Option<PathBuf> {
+    saved_folder(INBOX, cx)
+}
+
+fn saved_folder(key: &str, cx: &App) -> Option<PathBuf> {
     Library::global(cx)
         .read(cx)
-        .setting(INBOX)
+        .setting(key)
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
 }
@@ -38,26 +79,37 @@ pub(super) fn caption(folder: Option<&Path>) -> (String, String) {
 }
 
 pub(super) fn start(text: String, w: &mut Window, cx: &mut App) {
+    launch(Mode::Send(text), w, cx);
+}
+
+fn launch(mode: Mode, w: &mut Window, cx: &mut App) {
     match Paths::resolve() {
-        Ok(paths) => open(paths, text, w, cx),
+        Ok(paths) => open(paths, mode, w, cx),
         Err(error) => report(w, cx, tr("Couldn’t open OKF inbox."), &error),
     }
 }
 
-fn open(paths: Paths, text: String, w: &mut Window, cx: &mut App) {
-    if let Some(folder) = configured(cx) {
-        Inbox::show(paths, text, folder, w, cx);
+fn open(paths: Paths, mode: Mode, w: &mut Window, cx: &mut App) {
+    if let Some(folder) = saved_folder(mode.setting(), cx) {
+        Inbox::show(paths, mode, folder, w, cx);
     } else {
-        choose(paths, text, None, w, cx);
+        choose(paths, mode, None, w, cx);
     }
 }
 
-fn choose(paths: Paths, text: String, previous: Option<PathBuf>, w: &mut Window, cx: &mut App) {
+fn choose(paths: Paths, mode: Mode, previous: Option<PathBuf>, w: &mut Window, cx: &mut App) {
     let prompt = cx.prompt_for_paths(PathPromptOptions {
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some(tr("Choose the existing Inbox folder inside your OKF bundle").into()),
+        prompt: Some(
+            if matches!(mode, Mode::Send(_)) {
+                tr("Choose the existing Inbox folder inside your OKF bundle")
+            } else {
+                tr("Choose collection folder…")
+            }
+            .into(),
+        ),
     });
     w.spawn(cx, async move |cx| {
         let result: anyhow::Result<_> =
@@ -68,15 +120,18 @@ fn choose(paths: Paths, text: String, previous: Option<PathBuf>, w: &mut Window,
                     w.push_notification(Notification::error(tr("Couldn’t open OKF inbox.")), cx);
                     return;
                 };
-                if let Err(err) = Library::global(cx).read(cx).set_setting(INBOX, path) {
+                if let Err(err) = Library::global(cx)
+                    .read(cx)
+                    .set_setting(mode.setting(), path)
+                {
                     report(w, cx, tr("Couldn’t open OKF inbox."), &err);
                     return;
                 }
-                Inbox::show(paths, text, folder, w, cx);
+                Inbox::show(paths, mode, folder, w, cx);
             }
             Ok(None) => {
                 if let Some(previous) = previous {
-                    Inbox::show(paths, text, previous, w, cx);
+                    Inbox::show(paths, mode, previous, w, cx);
                 }
             }
             Err(err) => report(w, cx, tr("Couldn’t open OKF inbox."), &err),
@@ -87,44 +142,53 @@ fn choose(paths: Paths, text: String, previous: Option<PathBuf>, w: &mut Window,
 
 struct Inbox {
     paths: Paths,
-    text: String,
+    mode: Mode,
     folder: PathBuf,
     live: live::Live,
     count: Cell<Option<Result<usize, ()>>>,
 }
 
 impl Inbox {
-    fn show(paths: Paths, text: String, folder: PathBuf, w: &mut Window, cx: &mut App) {
+    fn show(paths: Paths, mode: Mode, folder: PathBuf, w: &mut Window, cx: &mut App) {
         let inbox = Rc::new(Self {
             paths: paths.clone(),
-            text,
+            mode,
             folder: folder.clone(),
             live: live::Live::default(),
             count: Cell::new(None),
         });
         live::Live::start(&inbox, w, cx);
-        let updating = Rc::clone(&inbox);
-        w.spawn(cx, async move |cx| {
-            let count = cx
-                .background_spawn(async move { okf::pending(&paths, &folder) })
-                .await;
-            _ = cx.update(|w, cx| match count {
-                Ok(n) => {
-                    updating.count.set(Some(Ok(n)));
-                    w.refresh();
-                }
-                Err(err) => {
-                    updating.count.set(Some(Err(())));
-                    w.refresh();
-                    w.push_notification(Notification::error(format!("{err:#}")), cx);
-                }
-            });
-        })
-        .detach();
+        Self::load_pending(&inbox, paths, folder, w, cx);
         let focus = cx.focus_handle();
         let keys = focus.clone();
-        w.open_dialog(cx, move |dialog, _, _| {
+        w.open_dialog(cx, move |dialog, window, _| {
             let handler = Rc::clone(&inbox);
+            if !matches!(inbox.mode, Mode::Send(_)) {
+                let review = matches!(inbox.mode, Mode::Review);
+                let switching = Rc::clone(&inbox);
+                let keyboard = Rc::clone(&inbox);
+                return dialog.width(window.rem_size() * 46.).title(inbox.mode.title())
+                    .child(div().text_sm().child(inbox.folder.display().to_string()))
+                    .when(review, |d| d.child(tr("Proposals, overdue notes and conflict copies")))
+                    .child(live::Live::view(&inbox))
+                    .child(h_flex().gap_1().track_focus(&keys)
+                        .on_key_down(move |event,w,c| {
+                            if event.keystroke.modifiers.modified() { return; }
+                            match event.keystroke.key.as_str() {
+                                "up" => keyboard.live.step(false,w),
+                                "down" => keyboard.live.step(true,w),
+                                _ => return,
+                            }
+                            c.stop_propagation();
+                        })
+                        .child(Button::new("change-collection").small().label(tr("Change folder…"))
+                            .on_click(move |_,w,c|handler.act("3",w,c)))
+                        .child(Button::new("switch-collection").small().label(if review {tr("Collections")} else {tr("Review")})
+                            .on_click(move |_,w,c| {
+                                w.close_dialog(c);
+                                Self::show(switching.paths.clone(),if review {Mode::Collections} else {Mode::Review},switching.folder.clone(),w,c);
+                            })));
+            }
             let status = match inbox.count.get() {
                 None => tr("Checking pending notes…").to_owned(),
                 Some(Err(())) => tr("Couldn’t check pending notes.").to_owned(),
@@ -174,9 +238,32 @@ impl Inbox {
         focus.focus(w, cx);
     }
 
+    fn load_pending(inbox: &Rc<Self>, paths: Paths, folder: PathBuf, w: &mut Window, cx: &mut App) {
+        if matches!(inbox.mode, Mode::Send(_)) {
+            let updating = Rc::clone(inbox);
+            w.spawn(cx, async move |cx| {
+                let count = cx
+                    .background_spawn(async move { okf::pending(&paths, &folder) })
+                    .await;
+                _ = cx.update(|w, cx| match count {
+                    Ok(n) => {
+                        updating.count.set(Some(Ok(n)));
+                        w.refresh();
+                    }
+                    Err(err) => {
+                        updating.count.set(Some(Err(())));
+                        w.refresh();
+                        w.push_notification(Notification::error(format!("{err:#}")), cx);
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
     fn disabled(&self, key: &str) -> bool {
         match key {
-            "1" => self.text.trim().is_empty(),
+            "1" => !matches!(&self.mode, Mode::Send(text) if !text.trim().is_empty()),
             "2" => !matches!(self.count.get(), Some(Ok(1..))),
             _ => false,
         }
@@ -189,8 +276,8 @@ impl Inbox {
         if key == "3" {
             w.close_dialog(cx);
             let paths = self.paths.clone();
-            let text = self.text.clone();
-            choose(paths, text, Some(self.folder.clone()), w, cx);
+            let mode = self.mode.clone();
+            choose(paths, mode, Some(self.folder.clone()), w, cx);
             return;
         }
         self.publish(key == "2", None, w, cx);
@@ -199,7 +286,9 @@ impl Inbox {
     fn publish(&self, retry: bool, source: Option<String>, w: &mut Window, cx: &mut App) {
         w.close_dialog(cx);
         let paths = self.paths.clone();
-        let text = self.text.clone();
+        let Mode::Send(text) = self.mode.clone() else {
+            return;
+        };
         let folder = self.folder.clone();
         let destination = folder.display().to_string();
         let request = DraftId::default().to_string();
@@ -260,6 +349,33 @@ mod tests {
     use super::*;
     use crate::test_support;
 
+    #[gpui_kit::test]
+    fn browse_without_a_draft_never_retargets_send(cx: &mut gpui_kit::TestAppContext) {
+        let dir = test_support::init(cx, &[]);
+        let paths = Paths::in_dir(dir.path());
+        let folder = dir.path().join("Collection");
+        std::fs::create_dir(&folder).expect("folder");
+        let (window, _) = test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        cx.update_window(window.into(), |_, w, c| {
+            open(paths.clone(), Mode::Collections, w, c);
+        })
+        .expect("open");
+        cx.simulate_path_prompt_response(|_| Some(vec![folder.clone()]));
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|c| saved_folder(COLLECTION, c)),
+            Some(folder.clone())
+        );
+        assert_eq!(cx.update(|c| configured(c)), None);
+        cx.update_window(window.into(), |_, w, c| w.press("escape", c))
+            .expect("close");
+        cx.update_window(window.into(), |_, w, c| open(paths, Mode::Review, w, c))
+            .expect("review");
+        cx.run_until_parked();
+        assert!(test_support::contents(cx, Scope::Inbox).is_empty());
+        assert!(std::fs::read_dir(folder).expect("empty").next().is_none());
+    }
+
     #[test]
     fn caption_distinguishes_inboxes_without_accessing_the_mount() {
         let folder = Path::new("offline").join("Personal").join("Inbox");
@@ -279,7 +395,7 @@ mod tests {
         let (window, _) = test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
         let show = |cx: &mut gpui_kit::TestAppContext, text: &str| {
             cx.update_window(window.into(), |_, w, c| {
-                open(paths.clone(), text.to_owned(), w, c);
+                open(paths.clone(), Mode::Send(text.to_owned()), w, c);
             })
             .expect("open");
             cx.run_until_parked();

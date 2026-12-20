@@ -1,4 +1,10 @@
 {
+  "Source": "Fuente",
+  "Collections": "Colecciones",
+  "Choose collection folder…": "Elegir carpeta de la colección…",
+  "Proposals, overdue notes and conflict copies": "Propuestas, notas pendientes de revisión y copias en conflicto",
+  "No matching notes to review": "No hay notas para revisar",
+  "Copy Markdown": "Copiar Markdown",
   "Checking pending notes…": "Comprobando notas pendientes…",
   "Couldn’t check pending notes.": "No se pudieron comprobar las notas pendientes.",
   "Retry sends the queued copies to this folder. Saving again creates another file. Changing folders leaves these copies pending.": "Reintentar envía las copias pendientes a esta carpeta. Guardar de nuevo crea otro archivo. Si cambias de carpeta, las copias siguen pendientes.",

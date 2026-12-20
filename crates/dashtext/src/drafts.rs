@@ -683,10 +683,27 @@ impl DraftsWindow {
         });
     }
 
+    fn primary_menu(inbox: SidebarMenuItem) -> SidebarMenu {
+        SidebarMenu::new()
+            .child(inbox)
+            .child(
+                SidebarMenuItem::new(tr("Collections"))
+                    .icon(IconName::Folder)
+                    .on_click(|_, w, c| {
+                        w.dispatch_action(commands::ShowCollections.boxed_clone(), c);
+                    }),
+            )
+            .child(
+                SidebarMenuItem::new(tr("Review"))
+                    .icon(IconName::Eye)
+                    .on_click(|_, w, c| w.dispatch_action(commands::ShowReview.boxed_clone(), c)),
+            )
+    }
+
     fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let counts = self.library.read(cx).counts();
         let current = self.scope();
-        let items = Scope::ALL.map(|scope| {
+        let scope_item = |scope| {
             let count = counts.get(scope);
             SidebarMenuItem::new(scope_label(scope))
                 .icon(scope_icon(scope))
@@ -698,13 +715,15 @@ impl DraftsWindow {
                         .when(count > 0, |this| this.child(count.to_string()))
                 })
                 .on_click(cx.listener(move |this, _, window, cx| this.set_scope(scope, window, cx)))
-        });
-
+        };
+        let main = Self::primary_menu(scope_item(Scope::Inbox));
+        let items = Scope::ALL.into_iter().skip(1).map(scope_item);
         let sidebar = Sidebar::new("scopes")
             .collapsible(false)
             .w_56()
             // Room for the traffic lights, level with the pane headers.
             .when(cfg!(target_os = "macos"), |this| this.header(div().h_9()))
+            .child(SidebarGroup::new("Dashtext").child(main))
             .child(SidebarGroup::new(tr("Library")).child(SidebarMenu::new().children(items)))
             .child(self.workspace_menu(cx))
             .when(
@@ -1444,6 +1463,10 @@ impl Render for DraftsWindow {
             .on_action(cx.listener(|this, _: &commands::EmptyTrash, window, cx| {
                 this.confirm_empty_trash(window, cx);
             }))
+            .on_action(
+                cx.listener(|_, _: &commands::ShowCollections, w, c| send::browse(false, w, c)),
+            )
+            .on_action(cx.listener(|_, _: &commands::ShowReview, w, c| send::browse(true, w, c)))
             .on_action(cx.listener(|this, _: &commands::ShowInbox, window, cx| {
                 this.set_scope(Scope::Inbox, window, cx);
             }))

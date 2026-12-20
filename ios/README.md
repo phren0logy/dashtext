@@ -180,11 +180,15 @@ Dashtext queues the copy locally before writing to the provider. If the folder g
 
 The folder must support hard links and exact readback. Some Files providers may not offer these operations. Closing the sheet does not cancel a write. If a provider stalls, other deliveries wait until it returns. A verified local copy alone cannot establish server-side delivery.
 
-### Live Inbox with SyncUp
+### Inbox, Collections and Review
 
-For [Portable Context Pilot 01](../README.md#portable-context-pilot-01-and-syncthing), pair your devices in SyncUp and Syncthing and share a dedicated local folder with file watching enabled. Keep a separate folder per tester. Open **Share → Save OKF Note… → Choose Folder to Browse…** and pick **On My iPhone → SyncUp → your folder → Inbox**. An ordinary local folder also works. This choice only grants access for browsing and explicit saves. **Forget Folder** removes the bookmark. Rechoose the folder if access expires.
+**Inbox** holds your drafts and incoming shares. Open **Collections** to browse a folder directly from Files. **Review** filters that same folder to drafts, overdue or unrecognized freshness dates and possible conflict copies. Tap a proposal and expand **Source** to compare it with the current linked Markdown file in the same folder when available. Browsing leaves the files and your private library unchanged.
 
-**Save New Note Here** writes the entire draft. To share only an excerpt with another app, select it in the editor and choose **Share Selection**. Check the destination and text before sending. Keep any response in a separate draft. Tap an original filename in Live Inbox, review its preview and use **Save Current Draft as Separate Proposal** to write the response alongside it with a relative source link. A warning triangle marks possible conflict copies. Compare them before acting.
+### Using SyncUp
+
+For [Portable Context Pilot 01](../README.md#portable-context-pilot-01-and-syncthing), pair your devices in SyncUp and Syncthing and share a dedicated local folder with file watching enabled. Keep a separate folder per tester. Open **Collections → Choose Folder to Browse…** and pick **On My iPhone → SyncUp → your folder → Inbox**. An ordinary local folder also works. This choice only grants access for browsing and explicit saves. **Forget Folder** removes the bookmark. Rechoose the folder if access expires.
+
+From a draft, open **Share → Save OKF Note…** and check the bookmarked path. **Save New Note Here** writes the entire draft. To share only an excerpt with another app, select it in the editor and choose **Share Selection**. Check the destination and text before sending. Keep any response in a separate draft. Tap an original filename in Live Inbox, review its preview and use **Save Current Draft as Separate Proposal** to write the response alongside it with a relative source link. A warning triangle marks possible conflict copies. Compare them before acting.
 
 As on desktop, `index.md` and `log.md` are excluded. The preview retains optional PortableAI sections and shows simple status and review-date hints. A stable label does not verify a claim. Check the raw frontmatter for source history and complex YAML. No profile is attached to a share automatically.
 

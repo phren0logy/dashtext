@@ -10,6 +10,12 @@ If you use an iPhone, iPad, or Mac, please **[download Drafts](https://getdrafts
 
 ## About this fork
 
+Use the desktop sidebar or iPhone tabs to move between three places. Desktop shortcuts use Command on Mac in place of Ctrl.
+
+- **Inbox** (Ctrl+1) keeps captures and edits in your private draft library.
+- **Collections** (Ctrl+6) opens a Markdown folder, even with an empty Inbox. Choose a different folder whenever you need to switch collections.
+- **Review** (Ctrl+7) shows draft proposals, overdue notes and possible conflict copies in that folder. Select a proposal to compare it with its linked source when available.
+
 The [iPhone prototype](ios/README.md) supports offline Markdown editing, sharing, search and organization. Its separate library stays local by default. On a sync-enabled device build, **Sync All** exchanges saved drafts with eligible online computers while the app is open. After connecting, you can enable **Settings → Automatic Sync** to sync on launch, return to the app and save. The prototype is available from source only.
 
 The native build shares the original Dashtext library location, application ID, and `dashtext` command. The Arch package is named `dashtext-omarchy` and conflicts with the original package.
@@ -245,6 +251,10 @@ See the [GUI tester guide](resources/portable-context.md) for platform setup, of
 Start with a separate folder per tester. Use fictional Markdown in an existing `Inbox` directory. Local use needs no server. For automatic replication, pair only your own devices in Syncthing, share the containing folder as Send & Receive, enable Watch for Changes on both ends and keep a periodic rescan as a fallback. Select the local `Inbox` on each device. Keep the Dashtext database, private queues and backups outside the share. Use one replication tool per folder.
 
 An explicit OKF save creates a new file. Ordinary private draft autosaves stay in Dashtext. Syncthing handles propagation, including after daemon restart or reconnection. A successful local save gives no peer receipt. Check the other device before repeating a save. A missing folder or failed safe write leaves a pending copy for **Retry pending**.
+
+Collections and Review share one browsing location. On desktop, **Send To** remembers its destination separately. On iPhone, **Save OKF Note** shows the bookmarked folder for an explicit save. Check the path before saving.
+
+Review checks simple frontmatter in the first 8 KiB for `status: draft` or an overdue or unrecognized `stale_after`. It also lists filenames containing `.sync-conflict-`. For a proposal written by Dashtext, Review can show the current source file alongside it on desktop or under **Source** on iPhone. Only visible Markdown siblings in that folder qualify. The comparison reflects the file as it exists now. Opening a proposal leaves both files unchanged and grants no approval.
 
 While the desktop OKF dialog is open it checks the chosen folder every three seconds. Click a Markdown filename to follow its contents. The view covers direct, visible `.md` files and previews UTF-8 up to 64 KiB. It skips links and leaves optional PortableAI metadata intact. A ⚠ marks a possible Syncthing conflict. Compare both files before resolving them. No file is imported, merged or sent automatically by the viewer.
 

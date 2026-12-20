@@ -10,6 +10,30 @@ import Glibc
 struct OKFInbox: Equatable, Sendable {
     let names: [String]
     let preview: String?
+    struct Original: Equatable, Sendable {
+        let name: String
+        let text: String
+    }
+    var original: Original?
+
+    // Only match references against enumerated files. Never open a path
+    // constructed from note content or follow an external link.
+    private static func sibling(_ text: String) -> String? {
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        guard lines.first == "---" else { return nil }
+        let header = lines.dropFirst().prefix { $0 != "---" }
+        guard let sources = header.firstIndex(of: "sources:"),
+              let ref = header.dropFirst(sources - header.startIndex + 1).first,
+              ref.hasPrefix("  - resource: ") else { return nil }
+        var value = String(ref.dropFirst("  - resource: ".count)).trimmingCharacters(in: .whitespaces)
+        if value.first == "\"" {
+            guard let decoded = try? JSONDecoder().decode(String.self, from: Data(value.utf8)) else { return nil }
+            value = decoded
+        } else if value.first == "'", value.last == "'" {
+            value = String(value.dropFirst().dropLast()).replacingOccurrences(of: "''", with: "'")
+        }
+        return value.hasPrefix("./") ? String(value.dropFirst(2)) : nil
+    }
 
     // The sheet cancels this task on backgrounding, folder changes and
     // dismissal. Ignore a slow provider that returns after cancellation.
@@ -25,43 +49,65 @@ struct OKFInbox: Equatable, Sendable {
         }
     }
 
-    static func read(_ folder: URL, selected: String?) throws -> Self {
+    static func read(_ folder: URL, selected: String?, review: Bool = false) throws -> Self {
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
         let urls = try FileManager.default.contentsOfDirectory(at: folder,
             includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
         var names: [String] = []
         var preview: String?
+        var candidates: [String: URL] = [:]
         for url in urls where url.pathExtension.lowercased() == "md" {
             let name = url.lastPathComponent
             guard !["index.md", "log.md"].contains(name.lowercased()), !name.hasPrefix("."), name.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
                   let values = try? url.resourceValues(forKeys: keys),
                   values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+            if review && selected != nil && selected != name { candidates[name] = url }
+            let conflict = name.contains(".sync-conflict-")
+            if review && !conflict {
+                guard let header = try? readText(url, headerOnly: true),
+                      let fields = metadata(header, now: Date()),
+                      fields.status == "draft" || fields.overdue else { continue }
+            }
             names.append(name)
             if selected == name { preview = try? readText(url) }
         }
-        return Self(names: names.sorted(), preview: preview)
+        var result = Self(names: names.sorted(), preview: preview)
+        if let preview, let name = sibling(preview), let url = candidates[name],
+           let text = try? readText(url) {
+            result.original = Original(name: name, text: text)
+        }
+        return result
     }
 
-    private static func readText(_ url: URL) throws -> String? {
+    private static func readText(_ url: URL, headerOnly: Bool = false) throws -> String? {
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard fd >= 0 else { return nil }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? file.close() }
         var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              info.st_size <= 65536, let data = try file.read(upToCount: 65537),
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        if headerOnly {
+            guard let data = try file.read(upToCount: 8192) else { return nil }
+            return String(decoding: data, as: UTF8.self)
+        }
+        guard info.st_size <= 65536, let data = try file.read(upToCount: 65537),
               data.count == info.st_size else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
     // Display only. Unknown fields and sections stay in the raw preview.
     static func hints(_ text: String, now: Date = Date()) -> String {
+        guard let fields = metadata(text, now: now) else { return "" }
+        return "status: " + fields.status + (fields.overdue ? " · ⚠ stale_after" : "")
+    }
+
+    private static func metadata(_ text: String, now: Date) -> (status: String, overdue: Bool)? {
         let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        guard lines.first == "---" else { return "" }
+        guard lines.first == "---" else { return nil }
         var status = "stable"
         var review = false
         for line in lines.dropFirst() {
-            if line == "---" { return "status: " + status + (review ? " · ⚠ stale_after" : "") }
+            if line == "---" { return (status, review) }
             guard let colon = line.firstIndex(of: ":") else { continue }
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
@@ -81,7 +127,7 @@ struct OKFInbox: Equatable, Sendable {
             default: break
             }
         }
-        return ""
+        return nil
     }
 
     static func note(_ text: String, source: String?) -> Data {

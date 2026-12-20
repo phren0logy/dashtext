@@ -19,6 +19,7 @@ icon_assets!(
         Pin,
         Tags,
         Eye,
+        Folder,
         CalendarDays,
         Share,
         SquarePen,

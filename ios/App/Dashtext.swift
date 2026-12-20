@@ -3,7 +3,13 @@ import SwiftUI
 @main
 struct DashtextApp: App {
     var body: some Scene {
-        WindowGroup { InboxView() }
+        WindowGroup {
+            TabView {
+                InboxView().tabItem { Label("Inbox", systemImage: "tray") }
+                OKFSheet(mode: .collections).tabItem { Label("Collections", systemImage: "folder") }
+                OKFSheet(mode: .review).tabItem { Label("Review", systemImage: "eye") }
+            }
+        }
     }
 }
 

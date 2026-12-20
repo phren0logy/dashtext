@@ -1,6 +1,7 @@
 //! Hand off an immutable text snapshot without filing or changing the source.
 mod append;
 mod folder;
+pub(super) use folder::browse;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]

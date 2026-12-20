@@ -1,4 +1,10 @@
 {
+  "Source": "Quelle",
+  "Collections": "Sammlungen",
+  "Choose collection folder…": "Sammlungsordner wählen…",
+  "Proposals, overdue notes and conflict copies": "Vorschläge, überfällige Notizen und Konfliktkopien",
+  "No matching notes to review": "Keine passenden Notizen zur Prüfung",
+  "Copy Markdown": "Markdown kopieren",
   "Checking pending notes…": "Ausstehende Notizen werden geprüft…",
   "Couldn’t check pending notes.": "Ausstehende Notizen konnten nicht geprüft werden.",
   "Retry sends the queued copies to this folder. Saving again creates another file. Changing folders leaves these copies pending.": "Erneut senden speichert die vorgemerkten Kopien in diesem Ordner. Erneutes Speichern erstellt eine weitere Datei. Beim Ordnerwechsel bleiben die Kopien vorgemerkt.",

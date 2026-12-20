@@ -1,4 +1,10 @@
 {
+  "Source": "Source",
+  "Collections": "Collections",
+  "Choose collection folder…": "Choose collection folder…",
+  "Proposals, overdue notes and conflict copies": "Proposals, overdue notes and conflict copies",
+  "No matching notes to review": "No matching notes to review",
+  "Copy Markdown": "Copy Markdown",
   "Checking pending notes…": "Checking pending notes…",
   "Couldn’t check pending notes.": "Couldn’t check pending notes.",
   "Retry sends the queued copies to this folder. Saving again creates another file. Changing folders leaves these copies pending.": "Retry sends the queued copies to this folder. Saving again creates another file. Changing folders leaves these copies pending.",

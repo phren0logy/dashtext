@@ -147,6 +147,8 @@ pub(crate) fn build(state: MenuState) -> Vec<Menu> {
         ]),
         Menu::new(tr("View")).items([
             MenuItem::action(tr("Inbox"), commands::ShowInbox),
+            MenuItem::action(tr("Collections"), commands::ShowCollections),
+            MenuItem::action(tr("Review"), commands::ShowReview),
             MenuItem::action(tr("Flagged"), commands::ShowFlagged),
             MenuItem::action(tr("Archive folder"), commands::ShowArchive),
             MenuItem::action(tr("All"), commands::ShowAll),

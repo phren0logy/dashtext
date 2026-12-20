@@ -72,6 +72,21 @@ struct OKFInboxTests {
         precondition(handoff == Data("---\ntype: Note\n---\nSave locally. Tap Send explicitly.".utf8))
         let preserved = try Data(contentsOf: kitURL)
         precondition(preserved == Data(kit.utf8))
+        let proposalURL = folder.appendingPathComponent("proposal.md")
+        try proposal.write(to: proposalURL)
+        try Data("---\nstale_after: 2000-01-01\n---\nold".utf8).write(to: folder.appendingPathComponent("late.md"))
+        let review = try OKFInbox.read(folder, selected: "proposal.md", review: true)
+        precondition(review.names == ["late.md", "proposal.md", conflict.lastPathComponent])
+        precondition(review.original?.text == "after resume")
+        for ref in ["./link.md", "./../private.md", "./proposal.md"] {
+            try Data("---\nstatus: draft\nsources:\n  - resource: \(ref)\n---\nreply".utf8).write(to: proposalURL)
+            let unsafe = try OKFInbox.read(folder, selected: "proposal.md", review: true)
+            precondition(unsafe.original == nil)
+        }
+        precondition(review.preview == String(decoding: proposal, as: UTF8.self))
+        try Data("status: draft".utf8).write(to: proposalURL)
+        let changed = try OKFInbox.read(folder, selected: "proposal.md", review: true)
+        precondition(changed.preview == nil && !changed.names.contains("proposal.md"))
         print("Inbox recovery, foreground changes, pause/resume, isolation and proposal passed")
     }
 }

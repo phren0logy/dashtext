@@ -11,24 +11,29 @@ use super::*;
 struct Snapshot {
     names: Vec<String>,
     preview: Option<String>,
+    original: Option<(String, String)>,
 }
 
 // Display hints for the pilot's simple top-level scalars. Never use these
-// labels for authorization, filtering files or modifying the source.
+// labels to authorize an action or modify the source.
 fn hints(text: &str, now: chrono::DateTime<chrono::Utc>) -> String {
+    match metadata(text, now) {
+        None => String::new(),
+        Some((status, true)) => format!("status: {status} · ⚠ stale_after"),
+        Some((status, false)) => format!("status: {status}"),
+    }
+}
+
+fn metadata(text: &str, now: chrono::DateTime<chrono::Utc>) -> Option<(&str, bool)> {
     let mut lines = text.lines();
     if lines.next() != Some("---") {
-        return String::new();
+        return None;
     }
     let mut status = "stable";
     let mut review = false;
     for line in lines {
         if line == "---" {
-            return if review {
-                format!("status: {status} · ⚠ stale_after")
-            } else {
-                format!("status: {status}")
-            };
+            return Some((status, review));
         }
         let Some((key, value)) = line.split_once(':') else {
             continue;
@@ -53,10 +58,10 @@ fn hints(text: &str, now: chrono::DateTime<chrono::Utc>) -> String {
             _ => {}
         }
     }
-    String::new()
+    None
 }
 
-fn read_note(path: &Path) -> Option<String> {
+fn read_note(path: &Path, header_only: bool) -> Option<String> {
     let mut options = fs::File::options();
     options.read(true);
     #[cfg(unix)]
@@ -73,13 +78,48 @@ fn read_note(path: &Path) -> Option<String> {
     if !file.metadata().ok()?.is_file() {
         return None;
     }
-    let mut text = String::new();
-    file.take(65537).read_to_string(&mut text).ok()?;
-    (text.len() <= 65536).then_some(text)
+    let mut bytes = Vec::new();
+    file.take(if header_only { 8192 } else { 65537 })
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if header_only {
+        return Some(String::from_utf8_lossy(&bytes).into_owned());
+    }
+    if bytes.len() > 65536 {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
 }
 
-fn snapshot(folder: &Path, selected: Option<&str>) -> std::io::Result<Snapshot> {
+// Recognize the first sibling reference written by the desktop and phone.
+// The value is only a lookup key into the regular files enumerated below.
+fn sibling(text: &str) -> Option<String> {
+    let mut lines = text.lines();
+    if lines.next()? != "---" {
+        return None;
+    }
+    for line in lines.by_ref() {
+        if line == "---" {
+            return None;
+        }
+        if line == "sources:" {
+            break;
+        }
+    }
+    let value = lines.next()?.strip_prefix("  - resource: ")?.trim();
+    let resource: String = if value.starts_with('"') {
+        serde_json::from_str(value).ok()?
+    } else if let Some(single) = value.strip_prefix('\'') {
+        single.strip_suffix('\'')?.replace("''", "'")
+    } else {
+        value.to_owned()
+    };
+    Some(resource.strip_prefix("./")?.to_owned())
+}
+
+fn snapshot(folder: &Path, selected: Option<&str>, review: bool) -> std::io::Result<Snapshot> {
     let mut result = Snapshot::default();
+    let mut candidates = std::collections::HashMap::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         let Ok(name) = entry.file_name().into_string() else {
@@ -94,10 +134,32 @@ fn snapshot(folder: &Path, selected: Option<&str>) -> std::io::Result<Snapshot> 
         {
             continue;
         }
-        if selected == Some(&name) {
-            result.preview = read_note(&entry.path());
+        let active = selected == Some(&name);
+        if review && selected.is_some() && !active {
+            candidates.insert(name.clone(), entry.path());
+        }
+        let conflict = name.contains(".sync-conflict-");
+        if review && !conflict {
+            let header = read_note(&entry.path(), true);
+            if !matches!(
+                header
+                    .as_deref()
+                    .and_then(|s| metadata(s, chrono::Utc::now())),
+                Some(("draft", _) | (_, true))
+            ) {
+                continue;
+            }
+        }
+        if active {
+            result.preview = read_note(&entry.path(), false);
         }
         result.names.push(name);
+    }
+    if let Some(name) = result.preview.as_deref().and_then(sibling)
+        && let Some(path) = candidates.get(&name)
+        && let Some(body) = read_note(path, false)
+    {
+        result.original = Some((name, body));
     }
     result.names.sort_unstable();
     Ok(result)
@@ -105,12 +167,18 @@ fn snapshot(folder: &Path, selected: Option<&str>) -> std::io::Result<Snapshot> 
 
 #[derive(Default)]
 pub(super) struct Live {
+    wake: std::cell::OnceCell<async_channel::Sender<()>>,
     selected: RefCell<Option<String>>,
     files: RefCell<Option<Result<Snapshot, ()>>>,
 }
 
 impl Live {
     pub(super) fn start(inbox: &Rc<Inbox>, w: &mut Window, cx: &mut App) {
+        let (wake, events) = async_channel::bounded(1);
+        if inbox.live.wake.set(wake).is_err() {
+            return;
+        }
+        let review = matches!(inbox.mode, Mode::Review);
         let weak = Rc::downgrade(inbox);
         w.spawn(cx, async move |cx| {
             while let Some((folder, selected)) = weak
@@ -120,7 +188,7 @@ impl Live {
                 let query = selected.clone();
                 let next = cx
                     .background_spawn(async move {
-                        snapshot(&folder, query.as_deref()).map_err(|_error| ())
+                        snapshot(&folder, query.as_deref(), review).map_err(|_error| ())
                     })
                     .await;
                 if cx
@@ -138,10 +206,53 @@ impl Live {
                 {
                     break;
                 }
-                cx.background_executor().timer(Duration::from_secs(3)).await;
+                tokio::select! {
+                    () = cx.background_executor().timer(Duration::from_secs(3)) => {},
+                    event = events.recv() => if event.is_err() {break;},
+                }
             }
         })
         .detach();
+    }
+
+    pub(super) fn step(&self, forward: bool, w: &mut Window) {
+        let next = {
+            let state = self.files.borrow();
+            let Some(Ok(data)) = &*state else { return };
+            let selected = self.selected.borrow();
+            let mut names = data.names.iter().cycle();
+            if let Some(index) = data
+                .names
+                .iter()
+                .position(|name| Some(name) == selected.as_ref())
+            {
+                names.nth(if forward {
+                    index + 1
+                } else {
+                    index + data.names.len() - 1
+                })
+            } else if forward {
+                data.names.first()
+            } else {
+                data.names.last()
+            }
+            .cloned()
+        };
+        if let Some(name) = next {
+            self.select(name, w);
+        }
+    }
+
+    fn select(&self, name: String, w: &mut Window) {
+        self.selected.replace(Some(name));
+        if let Some(wake) = self.wake.get() {
+            _ = wake.try_send(());
+        }
+        if let Some(Ok(data)) = self.files.borrow_mut().as_mut() {
+            data.preview = None;
+            data.original = None;
+        }
+        w.refresh();
     }
 
     pub(super) fn view(inbox: &Rc<Inbox>) -> impl IntoElement {
@@ -169,11 +280,7 @@ impl Live {
                 .selected(selected.as_ref() == Some(name))
                 .label(label)
                 .on_click(move |_, w, _| {
-                    owner.live.selected.replace(Some(file.clone()));
-                    if let Some(Ok(data)) = owner.live.files.borrow_mut().as_mut() {
-                        data.preview = None;
-                    }
-                    w.refresh();
+                    owner.live.select(file.clone(), w);
                 })
         });
         let view = view.child(
@@ -184,33 +291,84 @@ impl Live {
                 .children(rows),
         );
         if snapshot.names.is_empty() {
-            return view.child(tr("No Markdown files"));
+            return view.child(if matches!(inbox.mode, Mode::Review) {
+                tr("No matching notes to review")
+            } else {
+                tr("No Markdown files")
+            });
         }
         let Some(name) = selected.as_ref() else {
             return view;
         };
+        if !snapshot.names.contains(name) {
+            return view;
+        }
         let Some(text) = snapshot.preview.as_ref() else {
             return view.child(tr("Waiting for a readable note (up to 64 KiB)…"));
         };
         let owner = Rc::clone(inbox);
         let source = name.clone();
-        view.child(name.clone())
-            .child(hints(text, chrono::Utc::now()))
-            .child(
-                div()
-                    .id("okf-preview")
-                    .max_h_32()
-                    .overflow_y_scroll()
-                    .child(text.clone()),
+        let compact = matches!(inbox.mode, Mode::Send(_));
+        let note = preview("okf-preview", name, text, compact);
+        let view = if let Some((original, body)) = &snapshot.original {
+            view.child(
+                h_flex()
+                    .gap_3()
+                    .items_start()
+                    .child(preview(
+                        "okf-original",
+                        &format!("{} · {original}", tr("Source")),
+                        body,
+                        false,
+                    ))
+                    .child(note),
             )
-            .child(
+        } else {
+            view.child(note)
+        };
+        view.when(matches!(inbox.mode, Mode::Send(_)), |view| {
+            view.child(
                 Button::new("okf-propose")
                     .small()
-                    .disabled(inbox.text.trim().is_empty())
+                    .disabled(inbox.disabled("1"))
                     .label(tr("Save outgoing text as a separate proposal"))
                     .on_click(move |_, w, c| owner.publish(false, Some(source.clone()), w, c)),
             )
+        })
+        .when(!matches!(inbox.mode, Mode::Send(_)), |view| {
+            let copy = text.clone();
+            view.child(
+                Button::new("copy-note")
+                    .small()
+                    .label(tr("Copy Markdown"))
+                    .on_click(move |_, w, c| navigation::copy_text(&copy, w, c)),
+            )
+        })
     }
+}
+
+fn preview(id: &'static str, name: &str, text: &str, compact: bool) -> impl IntoElement {
+    v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_1()
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(name.to_owned()),
+        )
+        .child(hints(text, chrono::Utc::now()))
+        .child(
+            div()
+                .id(id)
+                .when_else(
+                    compact,
+                    gpui_kit::Styled::max_h_32,
+                    gpui_kit::Styled::max_h_64,
+                )
+                .overflow_y_scroll()
+                .child(text.to_owned()),
+        )
 }
 
 #[cfg(test)]
@@ -227,7 +385,7 @@ mod tests {
             paths: Paths::in_dir(dir.path()),
             folder: folder.clone(),
             count: Cell::new(None),
-            text: String::new(),
+            mode: Mode::Collections,
             live: Live::default(),
         });
         inbox.live.selected.replace(Some("peer.md".into()));
@@ -251,6 +409,72 @@ mod tests {
     }
 
     #[test]
+    fn review_compares_only_visible_regular_siblings() {
+        let root = tempfile::tempdir().expect("folder");
+        let folder = root.path().join("Inbox");
+        fs::create_dir(&folder).expect("create");
+        fs::write(folder.join("one.md"), "original").expect("source");
+        fs::write(root.path().join("private.md"), "outside").expect("private");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.path().join("private.md"), folder.join("link.md"))
+            .expect("link");
+        let compare = |value: &str| {
+            fs::write(
+                folder.join("draft.md"),
+                format!("---\nstatus: draft\nsources:\n  - resource: {value}\n---\nreply"),
+            )
+            .expect("proposal");
+            snapshot(&folder, Some("draft.md"), true)
+                .expect("review")
+                .original
+        };
+        for reference in ["'./one.md'", "\"./one.md\"", "./one.md"] {
+            assert_eq!(
+                compare(reference),
+                Some(("one.md".into(), "original".into()))
+            );
+        }
+        for reference in [
+            "./../private.md",
+            "./link.md",
+            "./draft.md",
+            "https://example.org/one.md",
+        ] {
+            assert_eq!(compare(reference), None);
+        }
+    }
+
+    #[test]
+    fn review_tracks_proposals_deadlines_and_conflicts_without_importing() {
+        let root = tempfile::tempdir().expect("folder");
+        let folder = root.path();
+        let review = || snapshot(folder, Some("proposal.md"), true).expect("review");
+        for (name, header) in [
+            ("stable", "type: Note"),
+            ("old", "status: deprecated"),
+            ("late", "stale_after: 2000-01-01"),
+            ("future", "stale_after: 2999-01-01"),
+            ("proposal", "status: draft"),
+            ("copy.sync-conflict-a", "status: stable"),
+        ] {
+            fs::write(
+                folder.join(format!("{name}.md")),
+                format!("---\n{header}\n---\nstatus: draft"),
+            )
+            .expect("note");
+        }
+        assert_eq!(
+            review().names,
+            ["copy.sync-conflict-a.md", "late.md", "proposal.md"]
+        );
+        assert!(review().preview.is_some());
+        fs::write(folder.join("proposal.md"), "approved").expect("external edit");
+        assert_eq!(review().names, ["copy.sync-conflict-a.md", "late.md"]);
+        assert!(review().preview.is_none());
+        assert_eq!(snapshot(folder, None, false).expect("all").names.len(), 6);
+    }
+
+    #[test]
     fn pilot_keeps_profiles_private_and_decisions_distinct() {
         let root = tempfile::tempdir().expect("pilot");
         let dir = root.path();
@@ -271,7 +495,7 @@ mod tests {
         ] {
             fs::write(dir.join(name), body).expect("fixture");
         }
-        let view = snapshot(dir, Some("kit.md")).expect("browse");
+        let view = snapshot(dir, Some("kit.md"), false).expect("browse");
         assert_eq!(view.names, ["kit.md", "old.md", "orchard.md", "trial.md"]);
         assert_eq!(view.preview.as_deref(), Some(kit));
         let day = "2026-12-19T00:00:00Z".parse().expect("day");
@@ -297,8 +521,8 @@ mod tests {
         let paths = Paths::in_dir(root.path());
         let dir = root.path().join("Inbox");
         let source = dir.join("trial.md");
-        let read = || snapshot(&dir, Some("trial.md")).expect("list folder");
-        assert!(snapshot(&dir, None).is_err());
+        let read = || snapshot(&dir, Some("trial.md"), false).expect("list folder");
+        assert!(snapshot(&dir, None, false).is_err());
         fs::create_dir(&dir).expect("online");
         fs::write(root.path().join("private.md"), "outside").expect("private");
         fs::write(dir.join(".syncthing.trial.md"), "partial").expect("temporary");
