@@ -38,10 +38,13 @@ pub const APP_ID: &str = match option_env!("DASHTEXT_APP_ID") {
     None => "app.dashtext.Dashtext",
 };
 
-/// The open windows. Each exists at most once; asking for it again brings
-/// the existing one forward.
+/// The library and capture windows are singletons. Files have independent editors.
 #[derive(Default)]
 struct Windows {
+    files: Vec<(
+        WindowHandle<Root>,
+        WeakEntity<crate::file_editor::FileEditor>,
+    )>,
     drafts: Option<(WindowHandle<Root>, WeakEntity<DraftsWindow>)>,
     scratchpad: Option<(WindowHandle<Root>, WeakEntity<Scratchpad>)>,
     capture: Option<(WindowHandle<Root>, WeakEntity<CaptureWindow>)>,
@@ -63,6 +66,18 @@ pub fn init(cx: &mut App) {
 
     cx.on_action(|_: &commands::Quit, cx| {
         cx.defer(|cx| {
+            for (handle, view) in cx.global::<Windows>().files.clone() {
+                if view.upgrade().is_some()
+                    && !cx
+                        .update_window(handle.into(), |_, window, cx| {
+                            view.update(cx, |editor, cx| editor.can_close(window, cx))
+                                .unwrap_or(false)
+                        })
+                        .unwrap_or(false)
+                {
+                    return;
+                }
+            }
             let windows = cx.global::<Windows>();
             let drafts = windows.drafts.clone();
             let capture = windows.capture.clone();
@@ -271,6 +286,38 @@ pub fn append_to_capture(text: &str, cx: &mut App) {
     }
 }
 
+pub(crate) fn open_markdown(
+    file: dashtext_core::markdown_file::MarkdownFile,
+    cx: &mut App,
+) -> anyhow::Result<()> {
+    let recovery = crate::paths::Paths::resolve()?.markdown_recovery();
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            fit_to_display(size(px(800.), px(600.)), cx),
+            cx,
+        ))),
+        window_min_size: Some(size(px(460.), px(240.))),
+        // GPUI Component's custom close handler is Linux-only. Use native
+        // decorations elsewhere so close always reaches on_window_should_close.
+        ..if cfg!(target_os = "linux") {
+            window_options()
+        } else {
+            WindowOptions::default()
+        }
+    };
+    let (handle, view) = gpui_kit::open_window(options, cx, |w, c| {
+        c.new(|cx| crate::file_editor::FileEditor::new(file, recovery, w, cx))
+    })?;
+    let handle = handle
+        .downcast::<Root>()
+        .ok_or_else(|| anyhow::anyhow!("missing file window"))?;
+    let files = &mut cx.global_mut::<Windows>().files;
+    files.retain(|(_, view)| view.upgrade().is_some());
+    files.push((handle, view.downgrade()));
+    Ok(())
+}
+
 fn open_scratchpad(cx: &mut App) {
     if let Some((handle, view)) = cx.global::<Windows>().scratchpad.clone()
         && view.upgrade().is_some()
@@ -447,6 +494,43 @@ mod tests {
     use crate::instance::Request;
     use crate::library::Library;
     use crate::test_support;
+
+    #[gpui_kit::test]
+    fn quit_protects_an_unsaved_file_even_after_another_file_closed(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &[]);
+        let path = dir.path().join("note.md");
+        std::fs::write(&path, "original").expect("note");
+        cx.update(|cx| {
+            super::init(cx);
+            for _ in 0..2 {
+                let file = dashtext_core::markdown_file::MarkdownFile::open(&path).expect("open");
+                super::open_markdown(file, cx).expect("window");
+            }
+        });
+        cx.run_until_parked();
+        let files = cx.update(|cx| cx.global::<Windows>().files.clone());
+        cx.update_window(files[0].0.into(), |_, window, cx| {
+            window.press("secondary-w", cx);
+        })
+        .expect("close clean window");
+        cx.run_until_parked();
+        cx.update_window(files[1].0.into(), |_, window, cx| {
+            window.input("changed", cx);
+            window.press("secondary-q", cx);
+        })
+        .expect("attempt quit");
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+        assert!(cx.update(|cx| {
+            files[1]
+                .1
+                .upgrade()
+                .expect("file still open")
+                .read(cx)
+                .awaiting_discard()
+        }));
+        assert_eq!(std::fs::read_to_string(path).expect("original"), "original");
+    }
 
     #[gpui_kit::test]
     fn clipboard_capture_preserves_unfinished_text_until_save(cx: &mut TestAppContext) {

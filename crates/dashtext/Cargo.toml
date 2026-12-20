@@ -18,7 +18,7 @@ caseless = "0.2.2"
 unicode-normalization = "0.1"
 chrono.workspace = true
 clap.workspace = true
-dashtext-core.workspace = true
+dashtext-core = { workspace = true, features = ["markdown-file"] }
 directories.workspace = true
 env_logger.workspace = true
 gpui-kit = { workspace = true, features = ["tree-sitter-markdown", "tree-sitter-markdown-inline"] }

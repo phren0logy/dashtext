@@ -189,6 +189,7 @@ fn format_menu(writable: bool) -> Menu {
         )
         .disabled(!writable),
         MenuItem::action(tr("Draft Outline…"), commands::DraftOutline),
+        MenuItem::action(tr("Select Section"), commands::SelectSection),
         MenuItem::action(tr("Focus Mode"), commands::ToggleFocusMode),
     ])
 }
@@ -214,6 +215,8 @@ fn file_menu() -> Menu {
     Menu::new(tr("File")).items([
         MenuItem::action(tr("New Draft"), commands::NewDraft),
         MenuItem::action(tr("Save Draft"), commands::SaveDraft),
+        MenuItem::action(tr("Open Markdown…"), commands::OpenMarkdown),
+        MenuItem::action(tr("Save Markdown"), commands::SaveMarkdown),
         MenuItem::action(tr("Quick Capture…"), commands::QuickCapture),
         clipboard_item(),
         MenuItem::separator(),

@@ -188,6 +188,16 @@ Click the eye button or press `Ctrl+P` (`Command+P` on Mac) to toggle Markdown P
 
 **Focus Mode** (`Ctrl+Shift+F`) hides navigation and centers the text. Choose a width of 60, 72 (default) or 90 columns in Settings, or use the full window. The measure follows your font size and shrinks to fit narrow tiles. Settings also lets you change the typeface and line spacing or select **Reduce motion** to skip the brief fades when switching drafts and workspaces.
 
+### Edit a Markdown file in place
+
+From the drafts window, choose **File → Open Markdown…** and pick a local UTF-8 `.md` or `.markdown` file up to 8 MiB. The file opens in its own window and stays outside the draft library and draft sync. Use **Select Section** in a file window or **Format → Select Section** in a library draft to select the heading above the caret, its text and any subheadings up to the next heading of equal or higher rank. Headings inside code examples, lists and blockquotes are excluded.
+
+Press **Ctrl+S** (**Command+S** on Mac) to save explicitly. Closing with unsaved edits gives you a chance to save, cancel or discard. If the file changed on disk, Dashtext keeps your edits in the window. Open the file again to compare the two copies. A local revision check cannot see edits on an offline peer.
+
+Each changed save first writes the previous file to `markdown-recovery` beside [your library](#where-your-drafts-live). Open a snapshot like any Markdown file to recover text. These files contain the original contents and stay on this device until you remove them. Saves preserve UTF-8 BOM and consistent LF or CRLF line endings. Use ordinary files with a single line-ending convention. Mixed endings and symlink files are unsupported. Saving replaces the file and may change filesystem metadata such as extended attributes.
+
+In a shared collection, reserve direct edits for authorized corrections. Use a [separate proposal](resources/agents.md#review-an-agent-proposal) for a new decision so the original remains readable.
+
 ### Import and export
 
 From the File menu, import a Markdown folder or export the visible drafts into a new timestamped folder. The CLI accepts a single file or a directory for import. For export, supply a new directory and optionally `--scope inbox`, `--scope archive`, `--scope flagged` or `--id UUID`. By default the CLI exports all drafts outside Trash.
@@ -734,6 +744,8 @@ HEDDLY_TEST_BIN="$(command -v heddly)" cargo test -p dashtext -- --ignored share
 
 ### Desktop verification
 
+Run `dashtext --self-test` for six offline checks using temporary data. The JSON report lists passed checks and remaining gaps. Use the console executable on Windows. Test native keyboard input, preview behavior and window controls separately.
+
 `tools/desktop-ci target/release-fast/dashtext` runs the desktop checks with Docker in a disposable Arch environment. It tests the installer, widget, real Wayland interactions and live theme changes at four display scales. `just benchmark-desktop` measures time to Quick Capture focus, checks the first keystroke on each launch, and records windowless memory (RSS and PSS) and five seconds of idle CPU. The virtual keyboard connects before launch and types as soon as Sway reports focus. Set `DASHTEXT_BENCH_KEY_DELAY_MS=150` to test delayed input. The delay is excluded from focus timings. On a connected Tailscale device, use `DASHTEXT_BENCH_SYNC=1 just benchmark-desktop` to include discovery. The benchmark hides all peers so it cannot exchange drafts. Add `DASHTEXT_BENCH_WRITER=1` to hold a database write lock until Quick Capture receives focus on subsequent launches.
 
 Look for GPUI’s **Selected GPU** line in each run. A headless compositor can fall back to software even when a hardware adapter is listed. Unset `RUST_LOG` to use the benchmark’s default diagnostics. To try a GPU-backed headless compositor, use `DASHTEXT_BENCH_DRM_DEVICE=/dev/dri/renderD128 just benchmark-desktop` with the render node for your GPU.
@@ -741,6 +753,8 @@ Look for GPUI’s **Selected GPU** line in each run. A headless compositor can f
 If cold launches are slow and an unused GPU driver is installed, compare startup with and without its Vulkan manifest. For example, on an AMD-only machine with an unused NVIDIA driver, run `DASHTEXT_BENCH_DRM_DEVICE=/dev/dri/renderD128 tools/benchmark-vulkan nvidia_icd.json`. Use your own render node and an exact filename from `/usr/share/vulkan/icd.d/`. The tool checks that GPUI selected the same Vulkan adapter throughout both runs. If the filtered run is consistently faster, try `env VK_LOADER_DRIVERS_DISABLE=nvidia_icd.json dashtext capture` with Dashtext fully quit. This setting applies to the launched process and its children. Avoid setting it globally or hiding a driver your machine needs.
 
 To refresh the two desktop screenshots from synthetic drafts, run `DASHTEXT_SCREENSHOTS="$PWD/assets" just test-wayland` with a built binary and Omarchy’s Tokyo Night theme installed. This mode writes the screenshots and skips the interaction tests.
+
+Use `cargo test --profile release-fast --locked --all-features -p dashtext markdown_reopen_benchmark -- --ignored --nocapture` to compare reopening a hidden preview after appending text against a fresh parse. It checks rendered text for equality on short and long notes. The optimization applies to appends on drafts over 32 KiB without possible reference definitions.
 
 Run `cargo test --profile release-fast --locked --all-features -p dashtext markdown_editor_benchmark -- --ignored --nocapture` to compare editing short and long Markdown notes. The test separates edits in the middle of a document from appends, which GPUI can parse incrementally. It measures simulated input and layout, opening preview, Page Up, and two different save timings. `settled` includes background preview parsing after the autosave timer fires. `save` measures the synchronous save call on a separate edit. Neither measures physical screen presentation.
 

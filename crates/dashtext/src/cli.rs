@@ -1,3 +1,4 @@
+mod markdown;
 mod notes;
 mod okf;
 
@@ -23,14 +24,20 @@ use crate::paths::Paths;
 /// Run without a command to open the drafts window. If Dashtext is already
 /// running, the running instance handles the request.
 #[derive(Debug, Parser)]
-#[command(version, about)]
+#[command(version, about, args_conflicts_with_subcommands = true)]
 pub struct Cli {
+    /// Run offline storage and editing checks in a temporary library. Print JSON.
+    #[arg(long)]
+    pub self_test: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Inspect or edit sections in a standalone Markdown file.
+    #[command(subcommand)]
+    Markdown(markdown::Command),
     /// Capture to a local OKF Markdown folder without starting peer sync.
     Okf(okf::Args),
     /// Transform up to 8 MiB of UTF-8 stdin to stdout without opening the library.
@@ -223,6 +230,7 @@ impl Cli {
         }
         match self.command.unwrap_or(Command::Open { id: None }) {
             Command::Filter { name } => filter(name),
+            Command::Markdown(command) => command.run(paths),
             Command::Okf(args) => args.run(paths),
             #[cfg(target_os = "linux")]
             Command::Shortcuts => {

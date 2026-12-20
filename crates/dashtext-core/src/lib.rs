@@ -5,6 +5,8 @@
 
 pub mod collection;
 mod draft;
+#[cfg(feature = "markdown-file")]
+pub mod markdown_file;
 mod query;
 mod store;
 mod transfer;

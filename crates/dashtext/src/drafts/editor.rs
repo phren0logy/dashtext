@@ -491,23 +491,34 @@ impl DraftEditor {
     fn refresh_summary(&mut self, text: &SharedString, cx: &mut Context<Self>) {
         self.summary_pending = false;
         self.stats = TextStats::of(text);
-        if let Some(preview) = &mut self.preview
-            && preview.visible
-            && preview.source != *text
-        {
-            preview
-                .state
-                .update(cx, |state, cx| state.set_text(text, cx));
-            preview.source = text.clone();
+        if self.split_preview() {
+            self.open_preview(text.clone(), cx);
         }
     }
 
     fn open_preview(&mut self, source: SharedString, cx: &mut Context<Self>) {
-        if let Some(preview) = &mut self.preview
-            && preview.source == source
-        {
-            preview.visible = true;
-            return;
+        if let Some(preview) = &mut self.preview {
+            if preview.source == source {
+                preview.visible = true;
+                return;
+            }
+            // GPUI reparses the last block plus the suffix for exact appends,
+            // even if the preview was hidden while the writer typed. A reference
+            // definition can change links outside that block in either direction,
+            // so retain the fresh parse on reopen when one might be present.
+            // For short notes a fresh synchronous parse measured slightly faster.
+            if preview.visible
+                || (preview.source.len() > LIVE_UPDATE_LIMIT
+                    && source.starts_with(preview.source.as_ref())
+                    && !source.contains("]:"))
+            {
+                preview
+                    .state
+                    .update(cx, |state, cx| state.set_text(&source, cx));
+                preview.source = source;
+                preview.visible = true;
+                return;
+            }
         }
         let state = cx.new(|cx| TextViewState::markdown(&source, cx));
         self.preview = Some(MarkdownPreview {

@@ -1429,6 +1429,7 @@ impl Render for DraftsWindow {
                 cx.listener(|this, _: &commands::ProcessInbox, w, c| this.process_inbox(w, c)),
             )
             .on_action(cx.listener(|this, _: &commands::UndoMove, w, c| this.undo_move(w, c)))
+            .on_action(crate::file_editor::choose)
             .on_action(cx.listener(|this, _: &commands::SaveDraft, _, cx| {
                 this.editor.update(cx, DraftEditor::save);
             }))

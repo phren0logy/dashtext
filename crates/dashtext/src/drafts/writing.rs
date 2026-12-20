@@ -86,6 +86,9 @@ impl DraftEditor {
                 this.format(Format::Task, w, c);
             }))
             .map(|div| Self::writing_review_commands(div, cx))
+            .on_action(cx.listener(|this, _: &commands::SelectSection, w, c| {
+                crate::file_editor::select_section(&this.input, w, c);
+            }))
             .on_action(cx.listener(|this, _: &commands::DraftOutline, w, c| {
                 this.outline(w, c);
             }))
@@ -883,6 +886,42 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn section_selection_in_a_draft_is_undoable_after_replacement(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let text = "# A\n## Café\nbody\n### Child\nmore\n# B";
+        keys(cx, window, &[&format!("text:{text}")]);
+        cx.update_window(window.into(), |_, w, c| {
+            editor
+                .read(c)
+                .input
+                .clone()
+                .update(c, |input, c| input.set_selected_range(14..14, c));
+            w.dispatch_action(Box::new(crate::commands::SelectSection), c);
+        })
+        .expect("section");
+        cx.run_until_parked();
+        let selected = cx.update(|c| editor.read(c).input.read(c).selected_range());
+        assert_eq!(&text[selected], "## Café\nbody\n### Child\nmore\n");
+        // One paste, not a sequence of individual keystrokes.
+        cx.update_window(window.into(), |_, w, c| {
+            editor
+                .read(c)
+                .input
+                .clone()
+                .update(c, |input, c| input.replace("## New\n", w, c));
+        })
+        .expect("replace section");
+        keys(cx, window, &[]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["# A\n## New\n# B"]
+        );
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [text]);
+    }
+
+    #[gpui_kit::test]
     fn outline_jumps_to_duplicate_heading_in_live_text(cx: &mut TestAppContext) {
         let _dir = test_support::init(cx, &[]);
         let (window, editor) = open(cx);
@@ -1520,6 +1559,102 @@ mod tests {
             assert!(preview.state.read(c).rendered_text().is_empty());
         })
         .expect("new draft");
+    }
+
+    #[gpui_kit::test]
+    fn reopening_long_preview_extends_only_safe_appends(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let toggle = "secondary-shift-m";
+        let source = format!("[name][id]\n\n{}End", "words ".repeat(6000));
+        cx.update_window(window.into(), |_, w, c| {
+            editor.read(c).input.clone().update(c, |input, c| {
+                input.replace(source, w, c);
+            });
+        })
+        .expect("seed long draft");
+        keys(cx, window, &[toggle]);
+        let state = |cx: &mut TestAppContext| {
+            cx.update(|c| {
+                let preview = editor.read(c).preview.as_ref().expect("preview");
+                assert_eq!(
+                    preview.state.read(c).rendered_text().source(),
+                    preview.source.as_ref()
+                );
+                preview.state.entity_id()
+            })
+        };
+        let initial = state(cx);
+        keys(cx, window, &[toggle, "text: **more**", toggle]);
+        assert_eq!(initial, state(cx));
+        keys(
+            cx,
+            window,
+            &[toggle, "text:\n\n[id]: https://example.com", toggle],
+        );
+        let with_link = state(cx);
+        assert_ne!(initial, with_link);
+        keys(cx, window, &[toggle, "secondary-a", "text:Changed", toggle]);
+        assert_ne!(state(cx), with_link);
+    }
+
+    #[gpui_kit::test]
+    #[ignore = "manual Markdown preview benchmark"]
+    fn markdown_reopen_benchmark(cx: &mut TestAppContext) {
+        use std::time::Instant;
+
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let toggle = "secondary-shift-m";
+        for repeats in [4, 1024] {
+            let text = "# Notes\n\n- [ ] Follow up with café staff about next week’s menu.\n\n"
+                .repeat(repeats);
+            cx.update_window(window.into(), |_, w, c| {
+                editor.read(c).input.clone().update(c, |input, c| {
+                    input.set_selected_range(0..input.text().len(), c);
+                    input.replace(text.clone(), w, c);
+                });
+            })
+            .expect("seed draft");
+            keys(cx, window, &[toggle, toggle]);
+            let mut reopen = Vec::new();
+            let mut cold = Vec::new();
+            for _ in 0..7 {
+                keys(cx, window, &["text:More **notes**.\n\n"]);
+                // Same source in both trials. Drop the cache for the second
+                // open to reproduce the previous full parse after a hidden edit.
+                let mut rendered = None;
+                for (reset, times) in [(false, &mut reopen), (true, &mut cold)] {
+                    if reset {
+                        cx.update(|c| editor.update(c, |editor, _| editor.preview = None));
+                    }
+                    let start = Instant::now();
+                    keys(cx, window, &[toggle]);
+                    cx.update_window(window.into(), |_, w, c| w.render_frame(c))
+                        .expect("preview frame");
+                    cx.run_until_parked();
+                    times.push(start.elapsed());
+                    let result = cx.update(|c| {
+                        let preview = editor.read(c).preview.as_ref().expect("preview");
+                        let parsed = preview.state.read(c).rendered_text();
+                        assert_eq!(parsed.source(), preview.source.as_ref());
+                        parsed.as_str().to_owned()
+                    });
+                    if let Some(previous) = rendered.replace(result.clone()) {
+                        assert_eq!(previous, result);
+                    }
+                    keys(cx, window, &[toggle]);
+                }
+            }
+            reopen.sort_unstable();
+            cold.sort_unstable();
+            eprintln!(
+                "{} bytes hidden append reopen median normal={:?} cold={:?}",
+                text.len(),
+                reopen[3],
+                cold[3]
+            );
+        }
     }
 
     // Run with --ignored --nocapture. These are GPUI test frames, not GPU timings.

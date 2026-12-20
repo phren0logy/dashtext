@@ -1,0 +1,410 @@
+//! Standalone Markdown editing. Never create a library draft or autosave a file.
+use std::path::PathBuf;
+
+use dashtext_core::markdown_file::MarkdownFile;
+use dashtext_core::markdown_file::section_at;
+use gpui_kit::App;
+use gpui_kit::AppContext as _;
+use gpui_kit::Context;
+use gpui_kit::Entity;
+use gpui_kit::Focusable as _;
+use gpui_kit::InteractiveElement as _;
+use gpui_kit::IntoElement;
+use gpui_kit::ParentElement as _;
+use gpui_kit::PathPromptOptions;
+use gpui_kit::Render;
+use gpui_kit::SharedString;
+use gpui_kit::Styled as _;
+use gpui_kit::Subscription;
+use gpui_kit::Window;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::Disableable as _;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::TitleBar;
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::h_flex;
+use gpui_kit::component::input::Editor;
+use gpui_kit::component::input::EditorState;
+use gpui_kit::component::input::InputEvent;
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::v_flex;
+use gpui_kit::div;
+use gpui_kit::prelude::FluentBuilder as _;
+
+use crate::commands;
+use crate::i18n::tr;
+
+pub(crate) fn choose(_: &commands::OpenMarkdown, window: &mut Window, cx: &mut App) {
+    let paths = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some(tr("Open Markdown…").into()),
+    });
+    window
+        .spawn(cx, async move |cx| {
+            let result: anyhow::Result<()> = async {
+                let Some(path) = paths.await??.and_then(|mut paths| paths.pop()) else {
+                    return Ok(());
+                };
+                let file = cx
+                    .background_spawn(async move { MarkdownFile::open(&path) })
+                    .await?;
+                cx.update(|_, cx| crate::app::open_markdown(file, cx))?
+            }
+            .await;
+            if let Err(error) = result {
+                _ = cx.update(|w, c| {
+                    w.push_notification(
+                        Notification::error(format!("{} {error}", tr("Couldn’t open Markdown."))),
+                        c,
+                    );
+                });
+            }
+        })
+        .detach();
+}
+
+pub(crate) struct FileEditor {
+    /// Held by the background task during a save. Closing is blocked until it returns.
+    file: Option<MarkdownFile>,
+    recovery: PathBuf,
+    input: Entity<EditorState>,
+    saved: SharedString,
+    title: SharedString,
+    confirm_close: bool,
+    error: Option<String>,
+    _changes: Subscription,
+}
+
+impl FileEditor {
+    pub(crate) fn new(
+        file: MarkdownFile,
+        recovery: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let title: SharedString = file.path().display().to_string().into();
+        window.set_window_title(&title);
+        let saved: SharedString = file.text().replace("\r\n", "\n").into();
+        let input = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language("markdown")
+                .auto_close(false)
+                .folding(false)
+                .line_number(false)
+                .soft_wrap(true)
+        });
+        input.update(cx, |state, c| state.set_value(saved.clone(), window, c));
+        let focus = input.focus_handle(cx);
+        window.defer(cx, move |w, c| focus.focus(w, c));
+        let view = cx.weak_entity();
+        window.on_window_should_close(cx, move |w, c| {
+            view.update(c, |this, c| this.can_close(w, c))
+                .unwrap_or(true)
+        });
+        let changes = cx.subscribe(&input, |this, _, event, c| {
+            if matches!(event, InputEvent::Change) {
+                this.confirm_close = false;
+                c.notify();
+            }
+        });
+        Self {
+            file: Some(file),
+            recovery,
+            saved,
+            title,
+            input,
+            error: None,
+            confirm_close: false,
+            _changes: changes,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn awaiting_discard(&self) -> bool {
+        self.confirm_close
+    }
+
+    pub(crate) fn can_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.file.is_some() && self.input.read(cx).value() == self.saved {
+            return true;
+        }
+        window.activate_window();
+        self.confirm_close = self.file.is_some();
+        cx.notify();
+        false
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.can_close(window, cx) {
+            window.remove_window();
+        }
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).value();
+        if text == self.saved {
+            return;
+        }
+        let Some(mut file) = self.file.take() else {
+            return;
+        };
+        self.confirm_close = false;
+        self.error = None;
+        cx.notify();
+        let recovery = self.recovery.clone();
+        cx.spawn(async move |this, cx| {
+            let (file, text, result) = cx
+                .background_spawn(async move {
+                    let result = file.save_editor_text(&text, &recovery);
+                    (file, text, result)
+                })
+                .await;
+            _ = this.update(cx, |this, c| {
+                this.file = Some(file);
+                match result {
+                    Ok(()) => this.saved = text,
+                    Err(error) => {
+                        this.error = Some(format!(
+                            "{} {error}",
+                            tr("Couldn’t save. Your edits are still here.")
+                        ));
+                    }
+                }
+                c.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+pub(crate) fn select_section(input: &Entity<EditorState>, w: &mut Window, cx: &mut App) {
+    let state = input.read(cx);
+    let input = input.downgrade();
+    let focus = state.focus_handle(cx);
+    let selection = state.selected_range();
+    let source = state.text().clone();
+    focus.focus(w, cx);
+    w.spawn(cx, async move |cx| {
+        let offset = selection.start;
+        let (source, range) = cx
+            .background_spawn(async move {
+                let range = section_at(&source.to_string(), offset);
+                (source, range)
+            })
+            .await;
+        _ = cx.update(|w, c| {
+            let Some(input) = input.upgrade() else { return };
+            let state = input.read(c);
+            if state.selected_range() != selection
+                || !state.focus_handle(c).is_focused(w)
+                || state.text() != &source
+            {
+                return;
+            }
+            if let Some(range) = range {
+                input.update(c, |state, c| state.set_selected_range(range, c));
+            } else {
+                w.push_notification(Notification::info(tr("No Markdown section here.")), c);
+            }
+        });
+    })
+    .detach();
+}
+
+impl Render for FileEditor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let saving = self.file.is_none();
+        let dirty = self.input.read(cx).text() != self.saved.as_str();
+        let status = if saving {
+            tr("Saving…")
+        } else if dirty {
+            tr("Unsaved changes")
+        } else {
+            tr("Saved")
+        };
+        let root = v_flex();
+        #[cfg(target_os = "macos")]
+        let root = crate::menus::panel::guard_library(root);
+        root.size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .key_context("MarkdownFile")
+            .on_action(choose)
+            .on_action(cx.listener(|this, _: &commands::SelectSection, w, c| {
+                select_section(&this.input, w, c);
+            }))
+            .on_action(cx.listener(|this, _: &commands::CloseWindow, w, c| this.close(w, c)))
+            .on_action(cx.listener(|this, _: &commands::SaveMarkdown, _, c| this.save(c)))
+            .when(cfg!(target_os = "linux"), |el| {
+                el.child(
+                    TitleBar::new()
+                        .on_close_window(cx.listener(|this, _, w, c| this.close(w, c)))
+                        .child(div().text_sm().truncate().child(self.title.clone())),
+                )
+            })
+            .child(
+                div()
+                    .min_h_0()
+                    .flex_1()
+                    .child(Editor::new(&self.input).appearance(false).h_full().p_4()),
+            )
+            .when_some(self.error.clone(), |el, error| {
+                el.child(
+                    div()
+                        .px_4()
+                        .text_sm()
+                        .text_color(cx.theme().danger)
+                        .child(error),
+                )
+            })
+            .child(
+                h_flex()
+                    .p_2()
+                    .gap_2()
+                    .text_sm()
+                    .child(div().flex_1().child(status))
+                    .when(self.confirm_close, |bar| {
+                        bar.child(
+                            Button::new("cancel")
+                                .small()
+                                .ghost()
+                                .label(tr("Cancel"))
+                                .on_click(cx.listener(|this, _, _, c| {
+                                    this.confirm_close = false;
+                                    c.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("discard")
+                                .small()
+                                .label(tr("Discard and Close"))
+                                .on_click(cx.listener(|this, _, w, _| {
+                                    if this.confirm_close && this.file.is_some() {
+                                        w.remove_window();
+                                    }
+                                })),
+                        )
+                    })
+                    .when(!self.confirm_close, |bar| {
+                        bar.child(
+                            Button::new("select-section")
+                                .small()
+                                .ghost()
+                                .label(tr("Select Section"))
+                                .on_click(
+                                    cx.listener(|this, _, w, c| select_section(&this.input, w, c)),
+                                ),
+                        )
+                    })
+                    .child(
+                        Button::new("save-file")
+                            .small()
+                            .primary()
+                            .label(tr("Save"))
+                            .disabled(saving || !dirty)
+                            .on_click(cx.listener(|this, _, _, c| this.save(c))),
+                    ),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
+
+    use super::*;
+    use crate::test_support;
+
+    #[gpui_kit::test]
+    fn a_pending_section_request_cannot_move_a_new_caret(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &[]);
+        let path = dir.path().join("test.md");
+        std::fs::write(&path, "# One\nFirst\n# Two\nSecond").expect("write");
+        let file = MarkdownFile::open(&path).expect("open");
+        let (handle, view) = test_support::open(cx, |w, c| {
+            c.new(|cx| FileEditor::new(file, dir.path().join("recovery"), w, cx))
+        });
+        cx.update_window(handle.into(), |_, w, c| {
+            view.update(c, |editor, c| {
+                select_section(&editor.input, w, c);
+                editor
+                    .input
+                    .update(c, |state, c| state.set_selected_range(15..15, c));
+            });
+        })
+        .expect("move caret");
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|c| view.read(c).input.read(c).selected_range()),
+            15..15
+        );
+    }
+
+    #[gpui_kit::test]
+    fn explicit_save_keeps_files_separate_and_rejects_external_changes(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &[]);
+        let path = dir.path().join("note.md");
+        std::fs::write(&path, "# One\r\nFirst\r\n# Two\r\nSecond\r\n").expect("write");
+        let file = MarkdownFile::open(&path).expect("open");
+        let (handle, view) = test_support::open(cx, |w, c| {
+            c.new(|cx| FileEditor::new(file, dir.path().join("recovery"), w, cx))
+        });
+        cx.update_window(handle.into(), |_, w, c| {
+            view.update(c, |editor, c| {
+                assert!(editor.can_close(w, c));
+                editor
+                    .input
+                    .update(c, |state, c| state.set_selected_range(15..15, c));
+                select_section(&editor.input, w, c);
+            });
+        })
+        .expect("request section");
+        cx.run_until_parked();
+        cx.update_window(handle.into(), |_, w, c| {
+            view.update(c, |editor, c| {
+                let input = editor.input.read(c);
+                assert!(input.value()[input.selected_range()].contains("Second"));
+            });
+            w.input("new section", c);
+            w.press("secondary-w", c);
+        })
+        .expect("edit");
+        cx.run_until_parked();
+        assert_eq!(cx.update(|c| c.windows().len()), 1);
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("unchanged"),
+            "# One\r\nFirst\r\n# Two\r\nSecond\r\n"
+        );
+        cx.update_window(handle.into(), |_, w, c| {
+            w.press("secondary-s", c);
+        })
+        .expect("save");
+        cx.run_until_parked();
+        let saved = std::fs::read_to_string(&path).expect("saved");
+        assert!(saved.starts_with("# One\r\nFirst\r\n"));
+        assert!(saved.contains("new section"));
+        std::fs::write(&path, "External").expect("concurrent edit");
+        cx.update_window(handle.into(), |_, w, c| {
+            w.input("more", c);
+            w.press("secondary-s", c);
+        })
+        .expect("stale save");
+        cx.run_until_parked();
+        cx.update_window(handle.into(), |_, w, c| {
+            view.update(c, |editor, c| {
+                assert!(editor.error.is_some());
+                assert!(editor.input.read(c).value().contains("more"));
+                assert!(!editor.can_close(w, c));
+                assert!(editor.confirm_close);
+            });
+        })
+        .expect("still open");
+        assert_eq!(std::fs::read_to_string(path).expect("external"), "External");
+        assert!(test_support::contents(cx, dashtext_core::Scope::Inbox).is_empty());
+    }
+}

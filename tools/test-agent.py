@@ -37,6 +37,14 @@ with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else Non
 
     assert b"skill" in run("--help")
     assert b"stdin" in run("append", "--help")
+    # A self-test runs before the user's library or instance directories exist.
+    report = json.loads(run("--self-test"))
+    assert report["ok"] and report["error"] is None
+    assert "blank_draft_review" in report["passed"]
+    assert "live_backup_restore" in report["passed"]
+    assert "markdown_file_recovery" in report["passed"]
+    assert "desktop_ui" in report["not_tested"]
+    run("--self-test", "new", "unexpected draft", fail=True)
     # Filters must also work before the first library or instance directory exists.
     assert run("filter", "sort-lines", data=b"z\r\na\r\n\r\nc\nb") == b"a\r\nz\r\n\r\nb\nc"
     lines = "β\na  \nβ\n\na  \na  ".encode()
@@ -70,6 +78,22 @@ with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else Non
     assert len(list(inbox.iterdir())) == 1
     run(*okf, "retry")
     assert len(list(inbox.iterdir())) == 2
+    assert not list(home.rglob("library.db"))
+    note = home / "external.md"
+    prefix = b"---\r\nunknown: true\r\n---\r\n# Same\r\nfirst\r\n"
+    note.write_bytes(prefix + b"# Same\r\nsecond\r\n")
+    outline = json.loads(run("markdown", "outline", str(note)))
+    assert [s["line"] for s in outline["sections"]] == [4, 6]
+    selection = [str(note), "--line", "6", "--revision", outline["revision"]]
+    assert run("markdown", "read", *selection) == b"# Same\r\nsecond\r\n"
+    change = ["markdown", "replace", *selection]
+    preview = json.loads(run(*change, data=b"# Revised\nnew\n"))
+    assert preview == {"applied": False, "before": "# Same\r\nsecond\r\n", "after": "# Revised\r\nnew\r\n"}
+    assert note.read_bytes() == prefix + b"# Same\r\nsecond\r\n"
+    result = json.loads(run(*change, "--apply", data=b"# Revised\nnew\n"))
+    assert Path(result["snapshot"]).read_bytes() == prefix + b"# Same\r\nsecond\r\n"
+    run(*change, "--apply", data=b"# stale", fail=True)
+    assert note.read_bytes() == prefix + b"# Revised\r\nnew\r\n"
     assert not list(home.rglob("library.db"))
     path = home / ".agents/skills/dashtext/SKILL.md"
     for _ in range(2):

@@ -16,6 +16,7 @@ mod capture;
 mod cli;
 mod commands;
 mod drafts;
+mod file_editor;
 mod guide;
 mod heddly;
 mod i18n;
@@ -27,6 +28,7 @@ mod okf;
 mod paths;
 mod picker;
 mod preferences;
+mod self_test;
 #[cfg(target_os = "linux")]
 mod shortcuts;
 mod snapshots;
@@ -75,6 +77,10 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> anyhow::Result<()> {
+    // A self-test must never open the user's library or contact a running instance.
+    if cli.self_test {
+        return self_test::run();
+    }
     let paths = Paths::resolve()?;
 
     match cli.run(&paths)? {

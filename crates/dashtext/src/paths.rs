@@ -101,6 +101,10 @@ impl Paths {
         Ok(())
     }
 
+    pub fn markdown_recovery(&self) -> PathBuf {
+        self.data_dir.join("markdown-recovery")
+    }
+
     pub fn library(&self) -> PathBuf {
         self.data_dir.join("library.db")
     }

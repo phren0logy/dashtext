@@ -157,12 +157,7 @@ impl Draft {
     /// SHA-256 of the exact UTF-8 text, independent of tags and other metadata.
     #[must_use]
     pub fn content_hash(&self) -> String {
-        let mut hex = String::with_capacity(64);
-        for byte in Sha256::digest(self.content.as_bytes()) {
-            // Writing to a String is infallible.
-            _ = write!(hex, "{byte:02x}");
-        }
-        hex
+        text_hash(&self.content)
     }
 
     #[must_use]
@@ -328,6 +323,15 @@ fn preview_of(content: &str, max_chars: usize) -> String {
         length += separator + word_length;
     }
     preview
+}
+
+pub(crate) fn text_hash(text: &str) -> String {
+    let mut hex = String::with_capacity(64);
+    for byte in Sha256::digest(text.as_bytes()) {
+        // Writing to a String is infallible.
+        _ = write!(hex, "{byte:02x}");
+    }
+    hex
 }
 
 #[cfg(test)]
