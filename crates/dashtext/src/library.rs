@@ -466,9 +466,15 @@ impl Library {
         Ok(())
     }
 
-    pub fn discard_blank(&mut self, id: DraftId, cx: &mut Context<Self>) -> anyhow::Result<Draft> {
+    pub fn discard_blank(
+        &mut self,
+        id: DraftId,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<Option<Draft>> {
         let draft = self.store.discard_blank(id)?;
-        self.changed(LibraryEvent::Saved(draft.clone()), cx);
+        if let Some(draft) = &draft {
+            self.changed(LibraryEvent::Saved(draft.clone()), cx);
+        }
         Ok(draft)
     }
 

@@ -1868,6 +1868,45 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn blank_draft_pending_sync_review_allows_close(cx: &mut TestAppContext) {
+        let dir = test_support::init(cx, &["Keep for review"]);
+        let path = dir.path().join("library.db");
+        dashtext_core::Store::open(&path)
+            .expect("store")
+            .sync_init()
+            .expect("enable sync schema");
+        let (window, drafts) = open_drafts(cx);
+        let db = rusqlite::Connection::open(path).expect("fixture connection");
+        db.execute(
+            "INSERT INTO draft_sync (draft_id,content,tags,flagged,folder,document,conflict)
+             SELECT id,content,'[]',flagged,folder,X'01',1 FROM drafts",
+            [],
+        )
+        .expect("record pending review");
+
+        type_keys(cx, window, &["secondary-a", "backspace"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [""]);
+        assert!(cx.update(|c| drafts.update(c, |drafts, c| drafts.can_close(c))));
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [""]);
+        assert!(test_support::contents(cx, Scope::Trash).is_empty());
+        assert_eq!(
+            db.query_row("SELECT conflict FROM draft_sync", [], |row| row
+                .get::<_, i64>(0))
+                .expect("pending review"),
+            1
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT content FROM revisions ORDER BY revision DESC LIMIT 1",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .expect("saved revision"),
+            "Keep for review"
+        );
+    }
+
+    #[gpui_kit::test]
     fn preview_shortcuts_share_an_editable_source_in_a_narrow_window(cx: &mut TestAppContext) {
         let _dir = test_support::init(cx, &["# Saturday"]);
         let (window, drafts) = open_drafts(cx);

@@ -4,6 +4,7 @@ use super::DraftId;
 use super::Folder;
 use super::Result;
 use super::Store;
+use super::TransactionBehavior;
 
 impl Store {
     /// Read text, tags and flag from a single snapshot, even if another
@@ -62,10 +63,19 @@ impl Store {
     }
 
     /// An erased note leaves the inbox, but its last nonblank version stays
-    /// recoverable until normal trash expiration.
-    pub fn discard_blank(&self, id: DraftId) -> Result<Draft> {
-        let tx = self.conn.unchecked_transaction()?;
+    /// recoverable until normal trash expiration. Returns `None` when a
+    /// pending sync review must keep the note in its current folder.
+    pub fn discard_blank(&self, id: DraftId) -> Result<Option<Draft>> {
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let draft = self.existing_draft(id)?;
+        if draft.folder() != Folder::Trash
+            && tx.table_exists(None, "draft_sync")?
+            && tx
+                .prepare_cached("SELECT 1 FROM draft_sync WHERE draft_id=?1 AND conflict=1")?
+                .exists([id.to_string()])?
+        {
+            return Ok(None);
+        }
         if draft.content().trim().is_empty() {
             let mut stmt = tx.prepare(
                 "SELECT content FROM revisions WHERE draft_id=?1 ORDER BY revision DESC",
@@ -81,7 +91,7 @@ impl Store {
         }
         let saved = self.move_to(id, Folder::Trash)?;
         tx.commit()?;
-        Ok(saved)
+        Ok(Some(saved))
     }
 }
 
@@ -140,7 +150,10 @@ mod tests {
             .expect("draft");
         store.update_content(draft.id(), "").expect("erase");
         store.update_content(draft.id(), "  ").expect("edit");
-        let saved = store.discard_blank(draft.id()).expect("discard");
+        let saved = store
+            .discard_blank(draft.id())
+            .expect("discard")
+            .expect("moved");
         assert_eq!(saved.folder(), Folder::Trash);
         assert_eq!(saved.content(), "Keep");
     }

@@ -344,7 +344,9 @@ impl DraftEditor {
                     .update(cx, |library, cx| library.discard_blank(id, cx))
                 {
                     Ok(draft) => {
-                        self.draft = Some(draft);
+                        if let Some(draft) = draft {
+                            self.draft = Some(draft);
+                        }
                         self.saved_text = self.input.read(cx).value();
                         self.error = None;
                     }
