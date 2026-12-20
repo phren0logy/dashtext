@@ -34,6 +34,7 @@ use gpui_kit::component::input::EditorState;
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::input::RopeExt as _;
 use gpui_kit::component::text::TextView;
+use gpui_kit::component::text::TextViewState;
 use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
 
@@ -51,6 +52,12 @@ const LIVE_UPDATE_LIMIT: usize = 32 * 1024;
 enum EditorRole {
     Main,
     Scratchpad,
+}
+
+struct MarkdownPreview {
+    source: SharedString,
+    state: Entity<TextViewState>,
+    visible: bool,
 }
 
 /// Edits one draft at a time and keeps it saved.
@@ -71,7 +78,7 @@ pub struct DraftEditor {
     loading: bool,
     role: EditorRole,
     focused_writing: bool,
-    preview: Option<SharedString>,
+    preview: Option<MarkdownPreview>,
     proof: proof::Proof,
     save_task: Task<()>,
     // Continuous typing should never postpone autosave indefinitely.
@@ -267,7 +274,7 @@ impl DraftEditor {
         let text = self.input.read(cx).value();
         let deferred = self.summary_pending;
         if deferred {
-            self.refresh_summary(&text);
+            self.refresh_summary(&text, cx);
         }
         if text == self.saved_text {
             if self.error.take().is_some() || deferred {
@@ -392,7 +399,13 @@ impl DraftEditor {
         self.draft = draft;
         self.remember(self.draft_id(), cx);
         let loaded = self.input.read(cx).value();
-        self.refresh_summary(&loaded);
+        // A different draft must never display the previous draft while parsing.
+        let was_previewing = self.split_preview();
+        self.preview = None;
+        if was_previewing {
+            self.open_preview(loaded.clone(), cx);
+        }
+        self.refresh_summary(&loaded, cx);
         self.saved_text = loaded;
         self.schedule_proof(window, cx);
         self.error = None;
@@ -473,12 +486,33 @@ impl DraftEditor {
         });
     }
 
-    fn refresh_summary(&mut self, text: &SharedString) {
+    fn refresh_summary(&mut self, text: &SharedString, cx: &mut Context<Self>) {
         self.summary_pending = false;
         self.stats = TextStats::of(text);
-        if self.preview.is_some() {
-            self.preview = Some(text.clone());
+        if let Some(preview) = &mut self.preview
+            && preview.visible
+            && preview.source != *text
+        {
+            preview
+                .state
+                .update(cx, |state, cx| state.set_text(text, cx));
+            preview.source = text.clone();
         }
+    }
+
+    fn open_preview(&mut self, source: SharedString, cx: &mut Context<Self>) {
+        if let Some(preview) = &mut self.preview
+            && preview.source == source
+        {
+            preview.visible = true;
+            return;
+        }
+        let state = cx.new(|cx| TextViewState::markdown(&source, cx));
+        self.preview = Some(MarkdownPreview {
+            source,
+            state,
+            visible: true,
+        });
     }
 
     fn on_input_event(
@@ -494,7 +528,7 @@ impl DraftEditor {
                 if input.text().len() > LIVE_UPDATE_LIMIT {
                     self.summary_pending = true;
                 } else {
-                    self.refresh_summary(&input.value());
+                    self.refresh_summary(&input.value(), cx);
                 }
                 if self.draft.is_none() {
                     // Create immediately so the draft shows up in the list as it is typed.
@@ -613,23 +647,26 @@ impl Render for DraftEditor {
             .size_full()
             .justify_center()
             .child(source)
-            .when_some(self.preview.clone(), |el, preview| {
-                el.child(
-                    div()
-                        .h_full()
-                        .flex_1()
-                        .min_w_0()
-                        .border_l_1()
-                        .border_color(cx.theme().border)
-                        .px(padding)
-                        .py_4()
-                        .child(
-                            TextView::markdown("live-preview", preview)
-                                .selectable(true)
-                                .scrollable(true),
-                        ),
-                )
-            })
+            .when_some(
+                self.preview.as_ref().filter(|preview| preview.visible),
+                |el, preview| {
+                    el.child(
+                        div()
+                            .h_full()
+                            .flex_1()
+                            .min_w_0()
+                            .border_l_1()
+                            .border_color(cx.theme().border)
+                            .px(padding)
+                            .py_4()
+                            .child(
+                                TextView::new(&preview.state)
+                                    .selectable(true)
+                                    .scrollable(true),
+                            ),
+                    )
+                },
+            )
             .with_animation(
                 self.draft_id().map_or_else(
                     || gpui_kit::ElementId::from("new-draft-editor"),

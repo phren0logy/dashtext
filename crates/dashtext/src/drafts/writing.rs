@@ -32,19 +32,29 @@ impl DraftEditor {
     }
 
     pub fn split_preview(&self) -> bool {
-        self.preview.is_some()
+        self.preview.as_ref().is_some_and(|preview| preview.visible)
     }
 
     pub fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.preview = self.preview.is_none().then(|| self.input.read(cx).value());
+        if self.split_preview() {
+            self.close_preview();
+        } else {
+            self.open_preview(self.input.read(cx).value(), cx);
+        }
         self.focused_writing = false;
         self.writing_layout_changed(window, cx);
+    }
+
+    fn close_preview(&mut self) {
+        if let Some(preview) = &mut self.preview {
+            preview.visible = false;
+        }
     }
 
     pub fn leave_writing_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.focused_writing || self.split_preview() {
             self.focused_writing = false;
-            self.preview = None;
+            self.close_preview();
             self.writing_layout_changed(window, cx);
         }
     }
@@ -93,7 +103,7 @@ impl DraftEditor {
             }))
             .on_action(cx.listener(|this, _: &commands::ToggleFocusMode, w, c| {
                 this.focused_writing = !this.focused_writing;
-                this.preview = None;
+                this.close_preview();
                 this.writing_layout_changed(w, c);
             }))
     }
@@ -1400,11 +1410,27 @@ mod tests {
         })
         .expect("paste");
         cx.run_until_parked();
-        cx.update(|c| assert_eq!(editor.read(c).preview.as_deref(), Some("Note")));
+        cx.update(|c| {
+            assert_eq!(
+                editor
+                    .read(c)
+                    .preview
+                    .as_ref()
+                    .expect("open preview")
+                    .source
+                    .as_ref(),
+                "Note"
+            );
+        });
         keys(cx, window, &[]);
         let expected = format!("Note{body}");
         cx.update(|c| {
-            assert_eq!(editor.read(c).preview.as_deref(), Some(expected.as_str()));
+            let preview = editor.read(c).preview.as_ref().expect("open preview");
+            assert_eq!(preview.source.as_ref(), expected.as_str());
+            assert_eq!(
+                preview.state.read(c).rendered_text().source(),
+                expected.as_str()
+            );
             assert_eq!(
                 editor.read(c).stats(),
                 dashtext_core::TextStats::of(&expected)
@@ -1416,15 +1442,84 @@ mod tests {
         })
         .expect("shorten");
         cx.run_until_parked();
-        cx.update(|c| assert_eq!(editor.read(c).preview.as_deref(), Some("New")));
+        cx.update(|c| {
+            assert_eq!(
+                editor
+                    .read(c)
+                    .preview
+                    .as_ref()
+                    .expect("open preview")
+                    .source
+                    .as_ref(),
+                "New"
+            );
+        });
         keys(cx, window, &[]);
         assert_eq!(test_support::contents(cx, Scope::Inbox), ["New"]);
         cx.update_window(window.into(), |_, w, c| {
             editor.update(c, |editor, c| editor.restore("Restored".into(), w, c));
-            assert_eq!(editor.read(c).preview.as_deref(), Some("Restored"));
+            assert_eq!(
+                editor
+                    .read(c)
+                    .preview
+                    .as_ref()
+                    .expect("open preview")
+                    .source
+                    .as_ref(),
+                "Restored"
+            );
             assert_eq!(editor.read(c).stats().characters(), 8);
         })
         .expect("restore");
+    }
+
+    #[gpui_kit::test]
+    fn reopening_preview_reuses_only_the_current_drafts_parse(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        let toggle = "secondary-shift-m";
+        keys(cx, window, &["text:Original", toggle]);
+        let state = cx.update(|c| {
+            editor
+                .read(c)
+                .preview
+                .as_ref()
+                .expect("open preview")
+                .state
+                .clone()
+        });
+        keys(cx, window, &[toggle, toggle]);
+        cx.update(|c| {
+            assert_eq!(
+                editor
+                    .read(c)
+                    .preview
+                    .as_ref()
+                    .expect("open preview")
+                    .state
+                    .entity_id(),
+                state.entity_id()
+            );
+        });
+
+        keys(cx, window, &[toggle, "text: revised", toggle]);
+        let revised = cx.update(|c| {
+            let preview = editor.read(c).preview.as_ref().expect("open preview");
+            assert_eq!(
+                preview.state.read(c).rendered_text().source(),
+                "Original revised"
+            );
+            assert_ne!(preview.state.entity_id(), state.entity_id());
+            preview.state.entity_id()
+        });
+
+        cx.update_window(window.into(), |_, w, c| {
+            editor.update(c, |editor, c| editor.new_draft(w, c));
+            let preview = editor.read(c).preview.as_ref().expect("open preview");
+            assert_ne!(preview.state.entity_id(), revised);
+            assert!(preview.state.read(c).rendered_text().is_empty());
+        })
+        .expect("new draft");
     }
 
     // Run with --ignored --nocapture. These are GPUI test frames, not GPU timings.
@@ -1469,6 +1564,17 @@ mod tests {
                     cx.run_until_parked();
                     eprintln!(
                         "{} bytes append={append} open_preview={:?}",
+                        text.len(),
+                        start.elapsed()
+                    );
+                    keys(cx, window, &["secondary-shift-m"]);
+                    let start = Instant::now();
+                    keys(cx, window, &["secondary-shift-m"]);
+                    cx.update_window(window.into(), |_, w, c| w.render_frame(c))
+                        .expect("reopened preview frame");
+                    cx.run_until_parked();
+                    eprintln!(
+                        "{} bytes append={append} reopen_preview={:?}",
                         text.len(),
                         start.elapsed()
                     );
