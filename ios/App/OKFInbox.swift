@@ -9,7 +9,7 @@ import Glibc
 // writes on refresh, including when Syncthing creates a conflict copy.
 struct OKFInbox: Equatable, Sendable {
     let names: [String]
-    let preview: String?
+    var preview: String?
     struct Original: Equatable, Sendable {
         let name: String
         let text: String
