@@ -28,10 +28,10 @@ For a user-requested revision, share only the selected text and the instruction.
 When the user chooses an existing bundle’s **Proposals** folder and confirms the original, use its actual filename to link the new proposal. For example, from the bundle root, with the reviewed reply on stdin:
 
 ```sh
-dashtext okf --folder "$PWD/Proposals" capture --source "../Inbox/confirmed-note.md"
+dashtext okf --folder "$PWD/Proposals" capture --draft --source "../Inbox/confirmed-note.md"
 ```
 
-Check that the relative reference resolves from the proposal to the intended note. Keep the original and any earlier citations intact. Review the new file with `dashtext capture --files "$PWD/Proposals/returned-name.md"`, substituting the filename printed by capture. This handoff does not approve a change to the original.
+Use `--draft` to write `status: draft`. The `--source` option alone records provenance and leaves status unset. Check that the relative reference resolves from the proposal to the intended note. Keep the original and any earlier citations intact. Review the new file with `dashtext capture --files "$PWD/Proposals/returned-name.md"`, substituting the filename printed by capture. This handoff does not approve a change to the original.
 
 Developers can run `just test-okf` against a release-fast build to exercise this flow with two disposable profiles, a deterministic writer and no network.
 

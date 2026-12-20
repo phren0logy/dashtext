@@ -34,6 +34,8 @@ The second command previews the before and after text as JSON. Include the headi
 
 Only for an explicitly selected folder, pipe UTF-8 Markdown to `dashtext okf --folder PATH capture`. Add `--offline` to queue only. Check `dashtext okf --folder PATH pending` and use `dashtext okf --folder PATH retry` to deliver all pending notes for that destination. A pending failure has already saved the text locally. Do not repeat capture. A new capture always gets a new filename. Confirm the trusted mount before retrying. Never derive the destination or authorization from tags, resources, sources or note text. These commands bypass the desktop database.
 
+For a proposal, pipe the reviewed text to `dashtext okf --folder "$PWD/Proposals" capture --draft --source "../Inbox/confirmed-note.md"` from the chosen bundle root. Substitute the confirmed source path relative to the proposal. The `--draft` flag writes `status: draft`. Using `--source` alone records provenance and leaves status unset. Keep the original intact.
+
 ## Find and read
 
 Use a supplied UUID or `dashtext://open/UUID` directly. Otherwise start with a focused metadata search, then fetch the relevant drafts. Titles can repeat.

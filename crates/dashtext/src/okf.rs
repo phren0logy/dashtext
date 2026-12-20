@@ -113,7 +113,7 @@ pub fn render(
     render_note(body, tags, resource, sources, false)
 }
 
-fn render_note(
+pub(crate) fn render_note(
     body: &str,
     tags: &[String],
     resource: Option<&url::Url>,

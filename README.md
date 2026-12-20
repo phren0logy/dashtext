@@ -319,7 +319,7 @@ dashtext okf pending
 dashtext okf retry
 ```
 
-You can override the folder with `dashtext okf --folder PATH capture`. Repeat `--tag` for separate tags. Use `--resource` for a card’s subject URI and `--source` for each source. Dashtext writes only new Markdown files with `type: Note`. It preserves the body verbatim from stdin. Existing files, unknown metadata and bundle indexes stay untouched. This command does not create a bundle or interpret the body as frontmatter.
+You can override the folder with `dashtext okf --folder PATH capture`. Repeat `--tag` for separate tags. Use `--resource` for a card’s subject URI and `--source` for each source. Add `--draft` to mark a proposal with `status: draft`. Citing a source alone leaves status unset. Dashtext writes only new Markdown files with `type: Note`. It preserves the body verbatim from stdin. Existing files, unknown metadata and bundle indexes stay untouched. This command does not create a bundle or interpret the body as frontmatter.
 
 Each capture first saves a private, unencrypted pending file under `okf-pending` beside the desktop database. Keep that directory backed up separately. The queue is keyed by destination path. Use the same absolute path on retry. A reported pending failure means **retry**, since another capture creates another ID. Only retry against a trusted folder. Dashtext stages and verifies the bytes, creates the final name by hard link without replacing anything, then checks the final bytes before clearing the pending copy. A differing file needs manual review.
 

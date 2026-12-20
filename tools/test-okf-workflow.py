@@ -95,9 +95,14 @@ with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else Non
     facts = source.read_bytes().splitlines()[-1]
     revision = b"# Seed exchange invitation\n\nJoin us on " + facts + b"  \n"
     link = f"../Inbox/{name}"
-    proposal = proposals / note_name(writer(*propose, "capture", "--source", link,
+    citation = f'sources:\n  - resource: "{link}"\n---\n'.encode()
+    ordinary = inbox / note_name(writer(*capture, "capture", "--source", link, data=revision))
+    cited = b"---\ntype: Note\n" + citation + revision
+    assert ordinary.read_bytes() == cited
+
+    proposal = proposals / note_name(writer(*propose, "capture", "--draft", "--source", link,
                                              data=revision))
-    note = f'---\ntype: Note\nsources:\n  - resource: "{link}"\n---\n'.encode() + revision
+    note = b"---\ntype: Note\nstatus: draft\n" + citation + revision
     assert proposal.read_bytes() == note
     assert json.loads(writer("list", "--json")) == []
 
@@ -110,7 +115,7 @@ with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else Non
     assert author("get", original) == body and author("get", review) == note
     assert {p: p.read_bytes() for p in bundle.rglob("*") if p.is_file()} == {
         bundle / "index.md": index, inbox / "other.md": existing,
-        source: expected, proposal: note,
+        source: expected, ordinary: cited, proposal: note,
     }
 
 print("OKF offline capture, collision, retry, separate proposal and review passed")

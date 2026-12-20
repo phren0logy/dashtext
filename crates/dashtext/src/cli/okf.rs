@@ -24,6 +24,9 @@ enum Operation {
         /// Queue locally without touching the destination until retry.
         #[arg(long)]
         offline: bool,
+        /// Mark the new note as a draft for review.
+        #[arg(long)]
+        draft: bool,
         /// One tag per option. Commas are literal.
         #[arg(long)]
         tag: Vec<String>,
@@ -53,13 +56,14 @@ impl Args {
         match self.operation {
             Operation::Capture {
                 offline,
+                draft,
                 tag,
                 resource,
                 source,
                 text,
             } => {
                 let body = super::read_input(&text, true)?;
-                let note = okf::render(&body, &tag, resource.as_ref(), &source)?;
+                let note = okf::render_note(&body, &tag, resource.as_ref(), &source, draft)?;
                 let id = okf::save(paths, &folder, &note, offline)?;
                 let prefix = if offline { "pending " } else { "" };
                 println!("{prefix}{id}.md");
