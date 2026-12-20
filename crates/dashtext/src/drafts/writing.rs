@@ -17,6 +17,7 @@ use gpui_kit::component::input::Enter;
 use gpui_kit::component::input::Indent;
 use gpui_kit::component::input::IndentInline;
 use gpui_kit::component::input::OutdentInline;
+use gpui_kit::component::input::Paste;
 use gpui_kit::component::input::Rope;
 use gpui_kit::component::input::RopeExt as _;
 use gpui_kit::component::v_flex;
@@ -64,6 +65,7 @@ impl DraftEditor {
             .key_context(commands::EDITOR_CONTEXT)
             .on_mouse_up(MouseButton::Left, cx.listener(Self::click_task))
             .capture_action(cx.listener(Self::continue_list))
+            .capture_action(cx.listener(Self::paste_list))
             .capture_action(cx.listener(|this, _: &IndentInline, w, c| {
                 this.markdown_tab(true, w, c);
             }))
@@ -156,23 +158,27 @@ impl DraftEditor {
                 && let Some(item) = marker_line(text, line.clone())
             {
                 let (quote, body) = split_quote(&item);
-                if (!forward && quote.is_empty())
-                    || list_prefix(body).is_none()
-                    || !in_list_context(text, line.start, &item)
-                {
+                if list_prefix(body).is_none() || !in_list_context(text, line.start, &item) {
+                    return;
+                }
+                let width = ordered_indent(text, row, &item, forward);
+                if quote.is_empty() && !forward && width.is_none() {
                     return;
                 }
                 c.stop_propagation();
-                if quote.is_empty() {
+                if quote.is_empty() && width.is_none() {
                     // Native block indent preserves the caret and undo history.
                     window.dispatch_action(Box::new(Indent), c);
                     return;
                 }
-                // Block indent would move the quote itself. Change only the
-                // whitespace after the last quote marker, in one undo step.
+                // Leave quote markers in place. Ordered lists need enough
+                // spaces to align children with the parent's content.
                 let start = line.start + quote.len();
+                let spaces = " ".repeat(width.unwrap_or(2));
                 let (remove, insert) = if forward {
-                    (0, "  ")
+                    (0, spaces.as_str())
+                } else if width.is_some() {
+                    (spaces.len(), "")
                 } else if body.starts_with("  ") {
                     (2, "")
                 } else if body.starts_with([' ', '\t']) {
@@ -188,6 +194,46 @@ impl DraftEditor {
                 };
                 input.replace_text_in_range(Some(at..at + remove), insert, window, c);
                 input.set_selected_range(caret..caret, c);
+            }
+        });
+    }
+
+    // A list copied into a freshly continued item already includes its
+    // marker. Keep the clipboard verbatim by reusing the identical prefix.
+    fn paste_list(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.input.focus_handle(cx).is_focused(window)
+            || self.draft().is_some_and(|d| d.folder() == Folder::Trash)
+        {
+            return;
+        }
+        self.input.update(cx, |input, c| {
+            if !input.is_editable()
+                || !input.selected_range().is_empty()
+                || input.marked_text_range(window, c).is_some()
+            {
+                return;
+            }
+            let text = input.text();
+            let cursor = input.cursor();
+            let row = text.offset_to_point(cursor).row;
+            let start = text.line_start_offset(row);
+            if cursor != text.line_end_offset(row) || cursor - start > 32 {
+                return;
+            }
+            let Some(marker) = marker_line(text, start..cursor) else {
+                return;
+            };
+            if marker.starts_with(char::is_whitespace)
+                || list_prefix(&marker).as_deref() != Some("")
+                || !in_list_context(text, start, &marker)
+            {
+                return;
+            }
+            if let Some(clipboard) = c.read_from_clipboard().and_then(|item| item.text())
+                && let Some(suffix) = list_paste_suffix(&marker, &clipboard)
+            {
+                c.stop_propagation();
+                input.replace(suffix.to_owned(), window, c);
             }
         });
     }
@@ -228,6 +274,8 @@ impl DraftEditor {
             if next.starts_with('\n') {
                 input.replace(next, window, c);
             } else {
+                // Return to the nearest enclosing list before leaving it.
+                let next = parent_item(text, row, &line).unwrap_or(next);
                 // Keep the original caret in the undo record when removing an empty item.
                 let range = text.offset_to_offset_utf16(start)..text.offset_to_offset_utf16(cursor);
                 input.replace_text_in_range(Some(range), &next, window, c);
@@ -487,6 +535,65 @@ fn in_list_context(text: &Rope, start: usize, line: &str) -> bool {
 
 fn code_indent(line: &str) -> bool {
     line.starts_with("    ") || line.trim_start_matches(' ').starts_with('\t')
+}
+
+// Limit smart paste to complete list blocks. A single item, mixed prose,
+// quoted text or a selection gets the editor's normal paste semantics.
+fn list_paste_suffix<'a>(marker: &str, clipboard: &'a str) -> Option<&'a str> {
+    let suffix = clipboard.strip_prefix(marker)?;
+    clipboard.lines().nth(1)?;
+    clipboard
+        .lines()
+        .all(|line| list_prefix(line).is_some_and(|prefix| !prefix.is_empty()))
+        .then_some(suffix)
+}
+
+fn ordered_indent(text: &Rope, row: usize, line: &str, forward: bool) -> Option<usize> {
+    let current = split_quote(line).1;
+    let previous = preceding_item(text, row, line, forward)?;
+    let body = split_quote(&previous).1;
+    let marker = body.trim_start_matches(' ');
+    if !marker.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let content = list_text(marker)?;
+    let width = marker.len() - content.len();
+    let offset = body.len() - marker.len();
+    // Let the editor handle tabs and indented code after the delimiter.
+    if marker[..width].contains('\t') || marker[..width].ends_with("     ") {
+        return None;
+    }
+    let expected = if forward { offset } else { offset + width };
+    (current.len() - current.trim_start_matches(' ').len() == expected).then_some(width)
+}
+
+fn parent_item(text: &Rope, row: usize, line: &str) -> Option<String> {
+    let previous = preceding_item(text, row, line, false)?;
+    let (quote, body) = split_quote(&previous);
+    let parent = list_prefix(body)?;
+    (!parent.is_empty()).then(|| format!("{quote}{parent}"))
+}
+
+// Tab nests beneath the preceding sibling. Shift+Tab and Enter on a
+// blank item look past siblings to the first less-indented line.
+fn preceding_item(text: &Rope, row: usize, line: &str, sibling: bool) -> Option<String> {
+    let (quote, body) = split_quote(line);
+    let indent = body.len() - body.trim_start_matches([' ', '\t']).len();
+    if (!sibling && indent == 0) || body.trim().is_empty() {
+        return None;
+    }
+    for previous in (0..row).rev() {
+        let previous = text.slice_line(previous).to_string();
+        let (prefix, rest) = split_quote(&previous);
+        if prefix != quote || rest.trim().is_empty() {
+            return None;
+        }
+        let offset = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        if offset < indent || (sibling && offset == indent) {
+            return Some(previous);
+        }
+    }
+    None
 }
 
 // A newline continues the current line. Otherwise replace the empty
@@ -1209,6 +1316,66 @@ mod tests {
         assert_eq!(test_support::contents(cx, Scope::Inbox), ["* 水"]);
         keys(cx, window, &["shift-enter", "text:Next"]);
         assert_eq!(test_support::contents(cx, Scope::Inbox), ["* 水\nNext"]);
+    }
+
+    #[gpui_kit::test]
+    fn tab_aligns_with_numbered_parent_and_shift_tab_reverses_it(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _) = open(cx);
+        for quote in ["", "> "] {
+            let parent = format!("{quote}10. [x] café 🍵");
+            let flat = format!("{parent}\n{quote}11. [ ] tea");
+            let nested = format!("{parent}\n{quote}    11. [ ] tea");
+            keys(cx, window, &["secondary-a", &format!("text:{flat}"), "tab"]);
+            assert_eq!(test_support::contents(cx, Scope::Inbox), [nested.as_str()]);
+            keys(cx, window, &["shift-tab"]);
+            assert_eq!(test_support::contents(cx, Scope::Inbox), [flat.as_str()]);
+            keys(cx, window, &["secondary-z"]);
+            assert_eq!(test_support::contents(cx, Scope::Inbox), [nested.as_str()]);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn nested_enter_returns_to_the_parent_numbering_and_is_undoable(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _) = open(cx);
+        let source = "> 09) [x] café 🍵\n>     * [x] tea\n>       + child";
+        keys(cx, window, &[&format!("text:{source}"), "enter", "enter"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [format!("{source}\n>     * [ ] ")]
+        );
+        keys(cx, window, &["enter"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [format!("{source}\n> 10) [ ] ")]
+        );
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [format!("{source}\n>     * [ ] ")]
+        );
+    }
+
+    #[gpui_kit::test]
+    fn pasting_a_list_reuses_only_an_identical_empty_marker(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _) = open(cx);
+        let pasted = "- [ ] café\n  - [x] 🍵\n- [ ] tea";
+        cx.update(|c| c.write_to_clipboard(gpui_kit::ClipboardItem::new_string(pasted.into())));
+        keys(cx, window, &["text:- [x] start", "enter", "secondary-v"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [format!("- [x] start\n{pasted}")]
+        );
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            ["- [x] start\n- [ ] "]
+        );
+        for other in ["- single\n", "- first\nparagraph", "* a\n* b", "- a\n- - -"] {
+            assert!(list_paste_suffix("- ", other).is_none());
+        }
     }
 
     #[gpui_kit::test]

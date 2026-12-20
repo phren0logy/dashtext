@@ -190,6 +190,16 @@ fn sibling(text: &str) -> Option<String> {
     Some(resource.strip_prefix("./")?.to_owned())
 }
 
+pub(super) fn check_source(folder: &Path, name: &str, expected: &str) -> anyhow::Result<()> {
+    let now = snapshot(folder, Some(name), false, false)?;
+    anyhow::ensure!(
+        !now.ambiguous(name) && now.preview.as_deref() == Some(expected),
+        "{}",
+        tr("Comparison changed. Review again.")
+    );
+    Ok(())
+}
+
 fn snapshot(
     folder: &Path,
     selected: Option<&str>,
@@ -499,7 +509,7 @@ impl Live {
             return view.child(tr("Waiting for a readable note (up to 64 KiB)…"));
         };
         let owner = Rc::clone(inbox);
-        let source = name.clone();
+        let source = (name.clone(), text.clone());
         let compact = matches!(inbox.mode, Mode::Send(_) | Mode::Proposal(_));
         let note = preview("okf-preview", name, text, compact, snapshot.status(name));
         let view = view.when(!compact && snapshot.status(name) == "deprecated", |v| {

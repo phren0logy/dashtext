@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use collections::Folders;
 use gpui_kit::PathPromptOptions;
+use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::component::input::InputEvent;
 
 use super::*;
@@ -206,18 +207,7 @@ impl Inbox {
         w: &mut Window,
         cx: &mut App,
     ) {
-        let inbox = Rc::new(Self {
-            paths: paths.clone(),
-            mode,
-            folder: folder.clone(),
-            live: live::Live::default(),
-            count: Cell::new(None),
-        });
-        if let Some(name) = selected {
-            inbox.live.select(name, w);
-        }
-        live::Live::start(&inbox, w, cx);
-        Self::load_pending(&inbox, paths, folder, w, cx);
+        let inbox = Self::watch(paths, mode, folder, selected, w, cx);
         let search = matches!(inbox.mode, Mode::Collections).then(|| Self::filter(&inbox, w, cx));
         let focus = search
             .as_ref()
@@ -226,9 +216,11 @@ impl Inbox {
         let keys = focus.clone();
         w.open_dialog(cx, move |dialog, window, _| {
             let handler = Rc::clone(&inbox);
-            if matches!(inbox.mode, Mode::Proposal(_)) {
+            if let Mode::Proposal(response) = &inbox.mode {
                 return dialog.width(window.rem_size() * 46.).title(inbox.mode.title())
                     .child(div().track_focus(&keys).text_sm().child(inbox.folder.display().to_string()))
+                    .child(tr("Response to save"))
+                    .child(div().id("proposal-response").max_h(window.viewport_size().height * 0.14).overflow_y_scroll().text_sm().child(response.clone()))
                     .child(tr("Choose the original Markdown file to cite."))
                     .child(live::Live::view(&inbox, &folders))
                     .child(Button::new("proposal-folder").small().label(tr("Change folder…"))
@@ -308,6 +300,29 @@ impl Inbox {
         focus.focus(w, cx);
     }
 
+    fn watch(
+        paths: Paths,
+        mode: Mode,
+        folder: PathBuf,
+        selected: Option<String>,
+        w: &mut Window,
+        cx: &mut App,
+    ) -> Rc<Self> {
+        let inbox = Rc::new(Self {
+            paths: paths.clone(),
+            mode,
+            folder: folder.clone(),
+            live: live::Live::default(),
+            count: Cell::new(None),
+        });
+        if let Some(name) = selected {
+            inbox.live.select(name, w);
+        }
+        live::Live::start(&inbox, w, cx);
+        Self::load_pending(&inbox, paths, folder, w, cx);
+        inbox
+    }
+
     fn load_pending(inbox: &Rc<Self>, paths: Paths, folder: PathBuf, w: &mut Window, cx: &mut App) {
         if matches!(inbox.mode, Mode::Send(_)) {
             let updating = Rc::clone(inbox);
@@ -355,7 +370,7 @@ impl Inbox {
         self.publish(key == "2", None, w, cx);
     }
 
-    fn publish(&self, retry: bool, source: Option<String>, w: &mut Window, cx: &mut App) {
+    fn publish(&self, retry: bool, source: Option<(String, String)>, w: &mut Window, cx: &mut App) {
         w.close_dialog(cx);
         let paths = self.paths.clone();
         let text = match self.mode.clone() {
@@ -387,8 +402,12 @@ impl Inbox {
                 .background_spawn(async move {
                     let result = if retry {
                         okf::retry(&paths, &folder).map(|n| format.replace("%1", &n.to_string()))
+                    } else if let Some((name, expected)) = source {
+                        live::check_source(&folder, &name, &expected)
+                            .and_then(|()| okf::capture(&paths, &folder, &text, Some(&name)))
+                            .map(|file| format.replace("%1", &file))
                     } else {
-                        okf::capture(&paths, &folder, &text, source.as_deref())
+                        okf::capture(&paths, &folder, &text, None)
                             .map(|file| format.replace("%1", &file))
                     };
                     // Even a failed retry may have published some of the notes.
@@ -446,8 +465,11 @@ mod tests {
             live: live::Live::default(),
             count: Cell::new(None),
         };
-        for source in [None, Some("source.md".to_owned())] {
-            let expected = 1 + usize::from(source.is_some());
+        for (source, expected) in [
+            (None, 1),
+            (Some(("source.md".into(), "stale".into())), 1),
+            (Some(("source.md".into(), "original".into())), 2),
+        ] {
             cx.update_window(window.into(), |_, w, c| inbox.publish(false, source, w, c))
                 .expect("publish");
             cx.run_until_parked();

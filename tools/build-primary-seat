@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Opt-in Linux build for compositors advertising the user's Wayland seat first.
+"""Linux build that selects the session's Wayland seat before binding input devices.
 
 Run tools/build-primary-seat --profile release-fast, then tools/test-wayland
 target/primary-seat/release-fast/dashtext --seat-before and again with
---seat-after. This keeps the initial seat for the lifetime of the client.
+--seat-after and --seat-named. Prefer XDG_SEAT, then seat0, then the first usable seat.
 It cannot switch seats or recover if the compositor removes that seat.
 """
 

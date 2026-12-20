@@ -1,6 +1,7 @@
 //! Standalone Markdown editing. Never create a library draft or autosave a file.
 mod history;
 mod panes;
+pub(crate) mod preview;
 use std::path::PathBuf;
 
 use dashtext_core::markdown_file::MarkdownFile;
@@ -82,7 +83,10 @@ pub(crate) struct FileEditor {
     error: Option<String>,
     pane: Option<Pane>,
     external: bool,
+    preview: Option<preview::MarkdownPreview>,
+    _scroll: Subscription,
     preview_update: Option<Task<()>>,
+    preview_checkpoint: Option<Task<()>>,
     comparison: Option<Task<()>>,
     disk_check: Option<Task<()>>,
     _activation: Subscription,
@@ -131,6 +135,13 @@ impl FileEditor {
         Self {
             pane: None,
             external: false,
+            preview: None,
+            _scroll: cx.observe(&input, |this, input, c| {
+                if let Some(preview) = this.preview.as_mut().filter(|p| p.visible) {
+                    preview.follow(&input, false, c);
+                }
+            }),
+            preview_checkpoint: None,
             preview_update: None,
             comparison: None,
             disk_check: None,
@@ -252,6 +263,10 @@ impl FileEditor {
                             history::remember(copy.path());
                             this.file = Some(copy);
                             this.saved = text;
+                            this.comparison = None;
+                            this.preview_update = None;
+                            this.preview_checkpoint = None;
+                            this.preview = None;
                             this.pane = None;
                             this.external = false;
                             this.error = None;
@@ -284,7 +299,7 @@ impl FileEditor {
                     .small()
                     .ghost()
                     .label(tr("Markdown Preview"))
-                    .on_click(cx.listener(|this, _, _, c| this.toggle_preview(c))),
+                    .on_click(cx.listener(|this, _, w, c| this.toggle_preview(w, c))),
             )
             .child(
                 Button::new("file-outline")
@@ -386,9 +401,9 @@ impl Render for FileEditor {
             .on_action(cx.listener(|this, _: &commands::SectionHandoff, w, c| {
                 crate::section_handoff::open(&this.input, w, c);
             }))
-            .on_action(
-                cx.listener(|this, _: &commands::ToggleSplitPreview, _, c| this.toggle_preview(c)),
-            )
+            .on_action(cx.listener(|this, _: &commands::ToggleSplitPreview, w, c| {
+                this.toggle_preview(w, c);
+            }))
             .on_action(cx.listener(|this, _: &commands::FindReplace, w, c| this.find(w, c)))
             .on_action(cx.listener(|this, _: &commands::DraftOutline, w, c| {
                 crate::drafts::open_outline(&this.input, w, c);

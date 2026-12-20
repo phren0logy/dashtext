@@ -208,5 +208,11 @@ for scale in (1, 1.25, 1.5, 2):
 assert total, f"No themes at {stock}"
 print(f"{total} live Omarchy theme and scale checks passed")
 log = (root / "app.log").read_text(errors="replace")
-print("GPUI missing windows:", log.count("gpui::window] window not found"),
-      "Vulkan surface losses:", log.count("ERROR_SURFACE_LOST_KHR"))
+print("GPUI missing windows:", log.count("gpui::window] window not found"))
+probe, selected, active = log.partition("Selected GPU adapter:")
+loss = "ERROR_SURFACE_LOST_KHR"
+if selected:
+    print("Vulkan surface losses before adapter selection:", probe.count(loss),
+          "after selection:", active.count(loss))
+else:
+    print("Vulkan surface losses (selection unknown):", log.count(loss))

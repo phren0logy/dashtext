@@ -48,6 +48,39 @@ pub(super) fn button(owner: WeakEntity<DraftsWindow>) -> Div {
     )
 }
 
+pub(super) fn review_action(
+    notice: Notification,
+    owner: WeakEntity<DraftsWindow>,
+    id: DraftId,
+) -> Notification {
+    notice.action(move |_, _, _| {
+        let owner = owner.clone();
+        Button::new("review-blocked-move")
+            .small()
+            .label(tr("Review"))
+            .on_click(move |_, w, c| {
+                let status = match sync::status() {
+                    Ok(status) => status,
+                    Err(e) => return report(w, c, tr("Couldn’t load sync status."), &e),
+                };
+                let version = status
+                    .conflicts
+                    .iter()
+                    .find(|item| item.id == id)
+                    .map(|item| item.version.clone());
+                let panel = Panel {
+                    owner: owner.clone(),
+                    status: c.new(|_| status),
+                };
+                if let Some(version) = version {
+                    panel.review(id, &version, w, c);
+                } else {
+                    panel.open(w, c);
+                }
+            })
+    })
+}
+
 impl Panel {
     fn open(self, window: &mut Window, cx: &mut App) {
         window.open_dialog(cx, move |dialog, _, cx| {

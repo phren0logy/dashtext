@@ -20,6 +20,14 @@ def release(*names, **kwargs):
 
 
 class Recipes(unittest.TestCase):
+    def test_wayland_source_build(self):
+        current = aur["recipe"]("0.15.0", 1, False, "a" * 64)
+        self.assertIn("CARGO_NET_OFFLINE=true tools/build-primary-seat", current)
+        self.assertEqual(current.count("target/primary-seat/release-fast/dashtext"), 2)
+        legacy = aur["recipe"]("0.14.0", 1, False, "a" * 64)
+        self.assertNotIn("primary-seat", legacy)
+        self.assertEqual(legacy.count("target/release-fast/dashtext"), 2)
+
     def test_stable_by_default(self):
         beta = release(source, package, prerelease=True)
         with self.assertRaises(ValueError):

@@ -557,7 +557,23 @@ impl DraftsWindow {
         {
             Ok(moved) => moved,
             Err(error) => {
-                report(window, cx, tr("Couldn’t move the draft."), &error);
+                if error
+                    .downcast_ref::<dashtext_core::StoreError>()
+                    .is_some_and(dashtext_core::StoreError::requires_move_review)
+                {
+                    let notice = Notification::warning(tr(
+                        "Review the sync conflict before moving this draft.",
+                    ));
+                    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+                    let notice = if crate::sync::available() {
+                        sync::review_action(notice, cx.weak_entity(), draft.id())
+                    } else {
+                        notice
+                    };
+                    window.push_notification(notice, cx);
+                } else {
+                    report(window, cx, tr("Couldn’t move the draft."), &error);
+                }
                 return;
             }
         };

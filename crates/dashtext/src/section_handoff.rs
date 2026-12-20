@@ -9,6 +9,7 @@ use gpui_kit::App;
 use gpui_kit::AppContext as _;
 use gpui_kit::ClipboardItem;
 use gpui_kit::Entity;
+use gpui_kit::Focusable as _;
 use gpui_kit::InteractiveElement as _;
 use gpui_kit::ParentElement as _;
 use gpui_kit::SharedString;
@@ -20,6 +21,7 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::h_flex;
+use gpui_kit::component::input::Editor;
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::div;
@@ -67,6 +69,13 @@ impl Intent {
 }
 
 type Origin = (WeakEntity<DraftEditor>, Option<DraftId>);
+
+#[derive(Clone, Copy)]
+enum Destination {
+    Inbox,
+    Proposal,
+    Replace,
+}
 
 struct Snapshot {
     source: String,
@@ -219,12 +228,7 @@ impl Snapshot {
                         .flex_wrap()
                         .child(Button::new("extract-section").small().label(tr("Extract Section to New Draft")).on_click(move |_, w, c| inbox(extract.text(), w, c)))
                         .child(Button::new("review-section").small().label(tr("Review Clipboard Response…")).on_click(move |_, w, c| {
-                            let Some(reply) = c.read_from_clipboard().and_then(|i| i.text()).filter(|s| valid_reply(s, review.text())) else {
-                                w.push_notification(Notification::info(tr("Copy a different text response from T3 first.")), c);
-                                return;
-                            };
-                            w.close_dialog(c);
-                            Rc::clone(&review).review(reply, w, c);
+                            _ = review.review_clipboard(w, c);
                         })),
                 )
                 .on_ok(|_, _, _| false)
@@ -232,45 +236,92 @@ impl Snapshot {
         focus.focus(w, c);
     }
 
-    fn review(self: Rc<Self>, reply: String, w: &mut Window, c: &mut App) {
-        let reply = SharedString::from(reply);
-        let focus = c.focus_handle();
-        let keys = focus.clone();
+    // Only read on the explicit review action. Keep edits in this dialog,
+    // independent of both the document and later clipboard changes.
+    fn review_clipboard(
+        self: &Rc<Self>,
+        w: &mut Window,
+        c: &mut App,
+    ) -> Option<Entity<EditorState>> {
+        let Some(reply) = c
+            .read_from_clipboard()
+            .and_then(|i| i.text())
+            .filter(|s| valid_reply(s, self.text()))
+        else {
+            w.push_notification(
+                Notification::info(tr("Copy a different text response from T3 first.")),
+                c,
+            );
+            return None;
+        };
+        w.close_dialog(c);
+        let response = c.new(|cx| {
+            EditorState::new(w, cx)
+                .auto_close(false)
+                .folding(false)
+                .line_number(false)
+                .soft_wrap(true)
+        });
+        response.update(c, |state, c| state.set_value(reply, w, c));
+        let editor = response.clone();
         let excerpt = SharedString::from(self.text().to_owned());
+        let snapshot = Rc::clone(self);
         w.open_dialog(c, move |dialog, w, _| {
-            let original = Rc::clone(&self);
-            let replace = reply.clone();
-            let copy = reply.clone();
-            let proposal = reply.clone();
-            let pane = |id: &'static str, text: &SharedString| div().id(id).max_h(w.viewport_size().height * 0.22).overflow_y_scroll().text_sm().child(text.clone());
+            let mut actions = h_flex().gap_1().flex_wrap();
+            for (id,label,dest) in [
+                ("section-copy", tr("Save to Inbox"), Destination::Inbox),
+                ("section-propose", tr("Save Response as Proposal…"), Destination::Proposal),
+                ("section-replace", tr("Replace selected text"), Destination::Replace),
+            ] {
+                let source = Rc::clone(&snapshot);
+                let input = editor.clone();
+                actions = actions.child(Button::new(id).small().label(label).on_click(move |_,w,c| {
+                    source.apply(&input,dest,w,c);
+                }));
+            }
             dialog
                 .title(tr("Review Clipboard Response…"))
                 .w(w.rem_size() * 46.)
                 .max_w(w.viewport_size().width * 0.94)
-                .child(div().track_focus(&keys).child(tr("Original")))
-                .child(pane("section-original", &excerpt))
-                .child(tr("Clipboard text · Confirm the source and remove any private commentary before sharing."))
-                .child(pane("section-reply", &reply))
-                .child(
-                    h_flex()
-                        .gap_1()
-                        .flex_wrap()
-                        .child(Button::new("section-copy").small().label(tr("Save to Inbox")).on_click(move |_, w, c| inbox(&copy, w, c)))
-                        .child(Button::new("section-propose").small().label(tr("Save Response as Proposal…")).on_click(move |_, w, c| {
-                            w.close_dialog(c);
-                            crate::drafts::send::proposal(proposal.to_string(), w, c);
-                        }))
-                        .child(Button::new("section-replace").small().label(tr("Replace selected text")).on_click(move |_, w, c| {
-                            if original.replace(&replace, w, c) {
-                                w.close_dialog(c);
-                            } else {
-                                changed(w, c);
-                            }
-                        })),
-                )
+                .child(tr("Original"))
+                .child(div().id("section-original").max_h(w.viewport_size().height * 0.18).overflow_y_scroll().text_sm().child(excerpt.clone()))
+                .child(tr("Edit the response below. Confirm the source and remove private comments before sharing."))
+                .child(div().h(w.viewport_size().height * 0.26).child(Editor::new(&editor).h_full()))
+                .child(actions)
                 .on_ok(|_, _, _| false)
         });
-        focus.focus(w, c);
+        response.focus_handle(c).focus(w, c);
+        Some(response)
+    }
+
+    fn apply(
+        &self,
+        input: &Entity<EditorState>,
+        destination: Destination,
+        w: &mut Window,
+        c: &mut App,
+    ) {
+        let text = input.read(c).value();
+        if !valid_reply(&text, self.text()) {
+            w.push_notification(
+                Notification::warning(tr("Use a different, nonempty response up to 1 MiB.")),
+                c,
+            );
+            return;
+        }
+        match destination {
+            Destination::Inbox => inbox(&text, w, c),
+            // Leave the editable response underneath the source picker. Cancel,
+            // a stale citation or a failed write must not discard reviewed text.
+            Destination::Proposal => crate::drafts::send::proposal(text.to_string(), w, c),
+            Destination::Replace => {
+                if self.replace(&text, w, c) {
+                    w.close_dialog(c);
+                } else {
+                    changed(w, c);
+                }
+            }
+        }
     }
 
     fn replace(&self, reply: &str, w: &mut Window, c: &mut App) -> bool {
@@ -309,6 +360,7 @@ fn valid_reply(text: &str, original: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
 
     use super::*;
     use crate::test_support;
@@ -349,6 +401,69 @@ mod tests {
             assert!(!valid_reply(bad, "original"));
         }
         assert!(valid_reply("revised", "original"));
+    }
+
+    #[gpui_kit::test]
+    fn prompt_round_trip_reviews_and_edits_only_the_explicit_clipboard_snapshot(
+        cx: &mut TestAppContext,
+    ) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = test_support::open(cx, |w, c| {
+            c.new(|c| DraftEditor::new(Library::global(c), w, c))
+        });
+        let original = "# A\nCedar 417\n# Private\nUnrelated";
+        let (snapshot, response) = cx
+            .update_window(window.into(), |_, w, c| {
+                let input = editor.read(c).section_input();
+                input.update(c, |i, c| i.set_value(original, w, c));
+                let snapshot = Rc::new(Snapshot {
+                    range: scope(original, 4..4).expect("section"),
+                    source: original.into(),
+                    input: input.downgrade(),
+                    draft: None,
+                });
+                Rc::clone(&snapshot).show(false, w, c);
+                snapshot.handoff(Intent::Develop, w, c);
+                assert_eq!(
+                    c.read_from_clipboard()
+                        .and_then(|item| item.text())
+                        .as_deref(),
+                    Some("# A\nCedar 417\n")
+                );
+                assert!(snapshot.review_clipboard(w, c).is_none());
+                c.write_to_clipboard(ClipboardItem::new_string(
+                    "Private commentary\n# A\nSeed swap".into(),
+                ));
+                let response = snapshot.review_clipboard(w, c).expect("review");
+                c.write_to_clipboard(ClipboardItem::new_string("unrelated clipboard".into()));
+                assert_eq!(
+                    response.read(c).value().as_str(),
+                    "Private commentary\n# A\nSeed swap"
+                );
+                assert!(w.has_active_dialog(c));
+                assert_eq!(input.read(c).value().as_str(), original);
+                (snapshot, response)
+            })
+            .expect("open review");
+        cx.run_until_parked();
+        assert_eq!(cx.opened_url(), Some(Intent::Develop.link()));
+        cx.update_window(window.into(), |_, w, c| {
+            let input = editor.read(c).section_input();
+            w.press("secondary-a", c);
+            w.input(" ", c);
+            assert_eq!(response.read(c).value().as_str(), " ");
+            snapshot.apply(&response, Destination::Replace, w, c);
+            assert_eq!(input.read(c).value().as_str(), original);
+            w.press("secondary-a", c);
+            w.input("# A\nSeed swap", c);
+            snapshot.apply(&response, Destination::Replace, w, c);
+            assert_eq!(
+                input.read(c).value().as_str(),
+                "# A\nSeed swap\n# Private\nUnrelated"
+            );
+            assert!(!w.has_active_dialog(c));
+        })
+        .expect("confirm");
     }
 
     #[gpui_kit::test]

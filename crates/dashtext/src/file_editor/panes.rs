@@ -25,6 +25,9 @@ use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
 
 use super::FileEditor;
+use super::preview::LIVE_UPDATE_LIMIT;
+use super::preview::MarkdownPreview;
+use super::preview::preserve_position;
 use crate::i18n::tr;
 
 pub(super) enum Pane {
@@ -37,38 +40,53 @@ pub(super) enum Pane {
 }
 
 impl FileEditor {
-    pub(super) fn toggle_preview(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn toggle_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.comparison = None;
         self.preview_update = None;
-        self.pane = if matches!(self.pane, Some(Pane::Preview(_))) {
-            None
+        self.preview_checkpoint = None;
+        if let Some(preview) = self.preview.as_mut().filter(|p| p.visible) {
+            preview.visible = false;
+            self.pane = None;
         } else {
-            let text = self.input.read(cx).value();
-            Some(Pane::Preview(cx.new(|c| TextViewState::markdown(&text, c))))
-        };
+            self.update_preview(cx);
+        }
+        preserve_position(&self.input, |_| (), (), w, cx);
+    }
+
+    fn update_preview(&mut self, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).value();
+        self.pane = Some(Pane::Preview(MarkdownPreview::open(
+            &mut self.preview,
+            &self.input,
+            text,
+            cx,
+        )));
         cx.notify();
     }
 
     pub(super) fn changed(&mut self, cx: &mut Context<Self>) {
-        let Some(Pane::Preview(state)) = &self.pane else {
+        if !matches!(self.pane, Some(Pane::Preview(_))) {
             return;
-        };
-        if self.input.read(cx).text().len() <= 32 * 1024 {
+        }
+        if self.input.read(cx).text().len() <= LIVE_UPDATE_LIMIT {
             self.preview_update = None;
-            let text = self.input.read(cx).value();
-            state.update(cx, |state, c| state.set_text(&text, c));
+            self.preview_checkpoint = None;
+            self.update_preview(cx);
         } else {
-            self.preview_update = Some(cx.spawn(async move |view, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(400))
-                    .await;
-                _ = view.update(cx, |this, c| {
-                    if let Some(Pane::Preview(state)) = &this.pane {
-                        let text = this.input.read(c).value();
-                        state.update(c, |state, c| state.set_text(&text, c));
-                    }
-                });
-            }));
+            let schedule = |delay, cx: &mut Context<Self>| {
+                cx.spawn(async move |view, cx| {
+                    cx.background_executor().timer(delay).await;
+                    _ = view.update(cx, |this, c| {
+                        this.preview_update = None;
+                        this.preview_checkpoint = None;
+                        this.update_preview(c);
+                    });
+                })
+            };
+            self.preview_update = Some(schedule(Duration::from_millis(400), cx));
+            if self.preview_checkpoint.is_none() {
+                self.preview_checkpoint = Some(schedule(Duration::from_secs(2), cx));
+            }
         }
     }
 
@@ -108,6 +126,8 @@ impl FileEditor {
         let recovery = snapshot.is_some();
         let path = snapshot.unwrap_or_else(|| file.path().to_owned());
         self.preview_update = None;
+        self.preview_checkpoint = None;
+        self.preview = None;
         // While the new copy is being read, never offer to apply an earlier one.
         self.pane = None;
         self.error = None;
@@ -311,5 +331,131 @@ mod tests {
         })
         .expect("restore");
         assert_eq!(fs::read_to_string(p).expect("disk"), "Outside");
+    }
+
+    fn scroll_source(
+        view: &gpui_kit::Entity<FileEditor>,
+        w: &mut gpui_kit::Window,
+        c: &mut gpui_kit::App,
+    ) {
+        use gpui_kit::InputEvent as _;
+        use gpui_kit::ScrollDelta;
+        use gpui_kit::ScrollWheelEvent;
+        use gpui_kit::point;
+        let input = view.read(c).input.read(c);
+        let position = input.input_bounds().center();
+        let dy = -input.line_height().expect("height") * 160.;
+        w.simulate_mouse_move(position, c);
+        w.dispatch_event(
+            ScrollWheelEvent {
+                position,
+                delta: ScrollDelta::Pixels(point(gpui_kit::Pixels::default(), dy)),
+                ..ScrollWheelEvent::default()
+            }
+            .to_platform_input(),
+            c,
+        );
+    }
+
+    #[gpui_kit::test]
+    fn standalone_preview_follows_the_source_and_reuses_its_parse(cx: &mut TestAppContext) {
+        let root = test_support::init(cx, &[]);
+        let p = root.path().join("file.md");
+        let source =
+            "# Café\n\nA paragraph of Markdown about the weather and the seasons.\n\n".repeat(510);
+        assert!(source.len() > LIVE_UPDATE_LIMIT);
+        fs::write(&p, &source).expect("write");
+        let file = MarkdownFile::open(&p).expect("open");
+        let (handle, view) = test_support::open(cx, |w, c| {
+            c.new(|cx| FileEditor::new(file, root.path().join("recovery"), w, cx))
+        });
+        let draw = |cx: &mut TestAppContext| {
+            for _ in 0..4 {
+                cx.run_until_parked();
+                cx.update_window(handle.into(), |_, w, c| {
+                    w.simulate_next_frame(c);
+                    w.render_frame(c);
+                })
+                .expect("frame");
+            }
+        };
+        let press = |cx: &mut TestAppContext, key: &str| {
+            cx.update_window(handle.into(), |_, w, c| w.press(key, c))
+                .expect("press");
+            draw(cx);
+        };
+        draw(cx);
+        cx.update(|c| {
+            view.read(c).input.clone().update(c, |i, c| {
+                let mut offset = i.scroll_offset();
+                offset.y = -i.line_height().expect("height") * 185.;
+                i.set_scroll_offset(offset, c);
+            });
+        });
+        draw(cx);
+        let row = |cx: &mut TestAppContext| {
+            cx.update(|c| {
+                view.read(c)
+                    .input
+                    .read(c)
+                    .visible_row_range()
+                    .expect("viewport")
+                    .start
+            })
+        };
+        let reading = row(cx);
+        assert!(reading > 0);
+        press(cx, "secondary-p");
+        assert!(reading.abs_diff(row(cx)) <= 1);
+        cx.executor().advance_clock(Duration::from_millis(100));
+        draw(cx);
+        let state = cx.update(|c| {
+            view.read(c)
+                .preview
+                .as_ref()
+                .expect("preview")
+                .state
+                .clone()
+        });
+        let top = |cx: &mut TestAppContext| {
+            cx.update(|c| state.read(c).list_state().logical_scroll_top().item_ix)
+        };
+        let first = top(cx);
+        assert!(first > 0, "preview did not follow the source");
+        cx.update_window(handle.into(), |_, w, c| scroll_source(&view, w, c))
+            .expect("scroll");
+        draw(cx);
+        cx.executor().advance_clock(Duration::from_millis(100));
+        draw(cx);
+        assert!(top(cx) > first, "scroll should move the preview");
+        let reading = row(cx);
+        press(cx, "secondary-p");
+        assert!(reading.abs_diff(row(cx)) <= 1);
+        press(cx, "secondary-p");
+        assert_eq!(
+            state.entity_id(),
+            cx.update(|c| view
+                .read(c)
+                .preview
+                .as_ref()
+                .expect("preview")
+                .state
+                .entity_id())
+        );
+        for _ in 0..7 {
+            cx.update_window(handle.into(), |_, w, c| w.input("x", c))
+                .expect("type");
+            cx.run_until_parked();
+            cx.executor().advance_clock(Duration::from_millis(300));
+        }
+        cx.run_until_parked();
+        assert!(cx.update(|c| {
+            state
+                .read(c)
+                .rendered_text()
+                .source()
+                .starts_with("xxxxxxx")
+        }));
+        assert_eq!(fs::read_to_string(p).expect("disk"), source);
     }
 }

@@ -19,20 +19,20 @@ optdepends=('python: Omarchy setup, diagnostics and launcher'
             'less: read a draft in an Omarchy terminal'
             'libnotify: clipboard notifications on Omarchy'
             'xdg-desktop-portal: global shortcuts and native folder selection')
-makedepends=('cargo' 'git' 'pkgconf' 'clang' 'cmake')
+makedepends=('cargo' 'git' 'pkgconf' 'clang' 'cmake' 'python' 'patch')
 options=('!debug' '!lto' '!buildflags')
 
 build() {
     cd "$startdir/../.." || return 1
     export DASHTEXT_PACKAGED=1
     export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$PWD=/usr/src/dashtext"
-    cargo build --profile release-fast --locked --target-dir target
+    tools/build-primary-seat --profile release-fast
 }
 
 package() {
     cd "$startdir/../.." || return 1
     local id=app.dashtext.Dashtext
-    install -Dm755 target/release-fast/dashtext "$pkgdir/usr/bin/dashtext"
+    install -Dm755 target/primary-seat/release-fast/dashtext "$pkgdir/usr/bin/dashtext"
     install -Dm644 -t "$pkgdir/usr/lib/systemd/user" resources/linux/*.service resources/linux/*.timer
     install -Dm755 resources/share/dashtext-share "$pkgdir/usr/bin/dashtext-share"
     install -Dm644 -t "$pkgdir/usr/share/applications" resources/share/*.desktop

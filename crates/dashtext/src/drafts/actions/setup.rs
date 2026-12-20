@@ -256,13 +256,6 @@ mod tests {
             .expect("window");
             cx.run_until_parked();
         }
-        for _ in 0..100 {
-            cx.run_until_parked();
-            if test_support::contents(cx, Scope::All) == ["Hello [[draft]]"] {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
         assert_eq!(test_support::contents(cx, Scope::All), ["Hello [[draft]]"]);
     }
 }

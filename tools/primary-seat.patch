@@ -1,15 +1,74 @@
 --- a/crates/gpui_linux/src/linux/wayland/client.rs
 +++ b/crates/gpui_linux/src/linux/wayland/client.rs
-@@ -968,7 +968,7 @@
+@@ -898,6 +898,50 @@
+     Ok(socket_path)
+ }
+
++// Query names only when there are multiple usable seats. Do this before
++// creating the keyboard, data devices and cursor so they share a single seat.
++struct SeatNames(Vec<(u32, String)>);
++
++impl Dispatch<wl_seat::WlSeat, u32> for SeatNames {
++    fn event(
++        state: &mut Self,
++        _: &wl_seat::WlSeat,
++        event: wl_seat::Event,
++        id: &u32,
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++        if let wl_seat::Event::Name { name } = event {
++            state.0.push((*id, name));
++        }
++    }
++}
++
++fn choose_seat(conn: &Connection, globals: &GlobalList) -> anyhow::Result<u32> {
++    let candidates = globals.contents().with_list(|list| {
++        list.iter()
++            .filter(|g| g.interface == "wl_seat")
++            .filter_map(|g| Some((g.name, wl_seat_version(g.version).ok()?)))
++            .collect::<Vec<_>>()
++    });
++    let &(first, _) = candidates.first().context("no compatible Wayland seat")?;
++    if candidates.len() == 1 {
++        return Ok(first);
++    }
++    let mut queue = conn.new_event_queue::<SeatNames>();
++    let probes: Vec<_> = candidates.iter().map(|&(id, version)| {
++        globals.registry().bind::<wl_seat::WlSeat, _, _>(id, version, &queue.handle(), id)
++    }).collect();
++    let mut names = SeatNames(Vec::new());
++    queue.roundtrip(&mut names)?;
++    for probe in probes {
++        probe.release();
++    }
++    let preferred = std::env::var("XDG_SEAT").unwrap_or_default();
++    let find = |wanted: &str| names.0.iter().find(|(_, name)| name == wanted).map(|x| x.0);
++    Ok(find(&preferred).or_else(|| find("seat0")).unwrap_or(first))
++}
++
+ fn wl_seat_version(version: u32) -> anyhow::Result<u32> {
+     // We rely on the wl_pointer.frame event
+     const WL_SEAT_MIN_VERSION: u32 = 5;
+@@ -960,6 +1004,7 @@
+             .context("failed to initialize Wayland registry")?;
+         let qh = event_queue.handle();
+
++        let chosen = choose_seat(&conn, &globals)?;
+         let mut seat: Option<wl_seat::WlSeat> = None;
+         #[allow(clippy::mutable_key_type)]
+         let mut in_progress_outputs = HashMap::default();
+@@ -968,7 +1013,7 @@
          globals.contents().with_list(|list| -> anyhow::Result<()> {
              for global in list {
                  match &global.interface[..] {
 -                    "wl_seat" => {
-+                    "wl_seat" if seat.is_none() => {
++                    "wl_seat" if global.name == chosen => {
                          seat = Some(globals.registry().bind::<wl_seat::WlSeat, _, _>(
                              global.name,
                              wl_seat_version(global.version)?,
-@@ -1561,20 +1561,7 @@
+@@ -1561,20 +1606,7 @@
                  interface,
                  version,
              } => match &interface[..] {
@@ -27,7 +86,7 @@
 -                    state.wl_seat.release();
 -                    state.wl_seat = registry.bind::<wl_seat::WlSeat, _, _>(name, version, qh, ());
 -                }
-+                // Keep the initial seat when an auxiliary input seat appears.
++                // Keep the selected seat when an auxiliary input seat appears.
                  "wl_output" => {
                      let Ok(version) = wl_output_version(version) else {
                          log::error!("ignoring wl_output below the required version");

@@ -33,12 +33,12 @@ build() {
     cd "$srcdir/$pkgname-$pkgver" || return 1
     export DASHTEXT_PACKAGED=1
     export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$PWD=/usr/src/dashtext"
-    cargo build --profile release-fast --frozen --target-dir target
+    %s
 }
 
 check() {
     cd "$srcdir/$pkgname-$pkgver" || return 1
-    test "$(target/release-fast/dashtext --version)" = "dashtext $pkgver"
+    test "$(%s/dashtext --version)" = "dashtext $pkgver"
 }
 
 """
@@ -94,7 +94,14 @@ def recipe(version, revision, binary, digest):
     # The 0.6 beta predates packaged icons and the action guide.
     if version == "0.6.0":
         package = package.replace(",md,png}", ",md}").replace("README.md resources/actions.md", "README.md")
-    return text + BUILD + package
+    if tuple(map(int, version.split("."))) >= (0, 15, 0):
+        build = BUILD % ("CARGO_NET_OFFLINE=true tools/build-primary-seat --profile release-fast",
+                         "target/primary-seat/release-fast")
+    else:
+        build = BUILD % ("cargo build --profile release-fast --frozen --target-dir target",
+                         "target/release-fast")
+        package = package.replace("target/primary-seat/release-fast", "target/release-fast")
+    return text + build + package
 
 
 def generate(tag, output, local=None):

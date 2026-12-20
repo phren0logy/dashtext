@@ -33,32 +33,23 @@ use gpui_kit::component::h_flex;
 use gpui_kit::component::input::Editor;
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::input::RopeExt as _;
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::text::TextViewState;
 use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
 
+use crate::file_editor::preview::LIVE_UPDATE_LIMIT;
+use crate::file_editor::preview::MarkdownPreview;
+use crate::file_editor::preview::preserve_position;
 use crate::i18n::tr;
 use crate::library::Library;
 
 /// How long typing must pause before the draft is written to the library.
 const SAVE_DELAY: Duration = Duration::from_millis(400);
 
-// A full Markdown preview can take more than a frame for long drafts.
-// Reuse the autosave pause and continuous-typing checkpoint for those.
-const LIVE_UPDATE_LIMIT: usize = 32 * 1024;
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EditorRole {
     Main,
     Scratchpad,
-}
-
-struct MarkdownPreview {
-    source: SharedString,
-    state: Entity<TextViewState>,
-    visible: bool,
 }
 
 /// Edits one draft at a time and keeps it saved.
@@ -124,6 +115,11 @@ impl DraftEditor {
                 this.schedule_proof(w, c);
             }),
             cx.subscribe_in(&input, window, Self::on_input_event),
+            cx.observe(&input, |this, input, c| {
+                if let Some(preview) = this.preview.as_mut().filter(|p| p.visible) {
+                    preview.follow(&input, false, c);
+                }
+            }),
             cx.on_app_quit(|this, cx| {
                 this.finish(cx);
                 async {}
@@ -421,79 +417,8 @@ impl DraftEditor {
         cx.notify();
     }
 
-    // GPUI keeps the previous pixel offset when paragraphs rewrap. Preserve
-    // the caret when editing, or the first visible paragraph when reading.
     fn writing_layout_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        cx.notify();
-        let input = self.input.read(cx);
-        let Some((caret, line_height)) = input.cursor_layout() else {
-            return;
-        };
-        let viewport = input.input_bounds();
-        let offset = input.scroll_offset();
-        let y = caret.center().y + offset.y - viewport.origin.y;
-        let reading = if y < gpui_kit::Pixels::default() || y >= viewport.size.height {
-            let Some(rows) = input.visible_row_range() else {
-                return;
-            };
-            let start = input.text().line_start_offset(rows.start);
-            let Some(bounds) = input.range_to_bounds(&(start..start)) else {
-                return;
-            };
-            Some((rows.start, start, bounds.origin.y - viewport.origin.y))
-        } else {
-            None
-        };
-        let cursor = input.cursor();
-        let length = input.text().len();
-        let id = self.draft_id();
-        let anchor = move |this: &mut Self, cx: &mut Context<Self>, expected| {
-            let state = this.input.read(cx);
-            let bounds = state.input_bounds();
-            if this.draft_id() != id
-                || state.cursor() != cursor
-                || state.text().len() != length
-                || (bounds.size.width == viewport.size.width
-                    && state.line_height() == Some(line_height))
-                || state.scroll_offset() != expected
-            {
-                return None;
-            }
-            let mut target = expected;
-            if let Some((row, start, top)) = reading {
-                let visible = state.visible_row_range()?;
-                if visible.contains(&row) {
-                    let line = state.range_to_bounds(&(start..start))?;
-                    target.y += top + bounds.origin.y - line.origin.y;
-                } else {
-                    // Only visible rows have bounds. Estimate from the wrapped
-                    // height so far, then refine once the paragraph is laid out.
-                    let height = state.line_height()?;
-                    let ratio = (height * row) / (height * visible.start.max(1));
-                    target.y = expected.y * ratio;
-                }
-            } else {
-                let (caret, _) = state.cursor_layout()?;
-                target.y = y + bounds.origin.y - caret.center().y;
-            }
-            if target == expected {
-                return None;
-            }
-            this.input
-                .update(cx, |input, cx| input.set_scroll_offset(target, cx));
-            Some(target)
-        };
-        // GPUI runs frame callbacks before drawing. Wait for the new size,
-        // then refine once if a wrapped row initially lay outside the layout.
-        cx.on_next_frame(window, move |_, w, c| {
-            c.on_next_frame(w, move |this, w, c| {
-                if let Some(target) = anchor(this, c, offset) {
-                    c.on_next_frame(w, move |this, _, c| {
-                        anchor(this, c, target);
-                    });
-                }
-            });
-        });
+        preserve_position(&self.input, Self::draft_id, self.draft_id(), window, cx);
     }
 
     fn refresh_summary(&mut self, text: &SharedString, cx: &mut Context<Self>) {
@@ -505,35 +430,7 @@ impl DraftEditor {
     }
 
     fn open_preview(&mut self, source: SharedString, cx: &mut Context<Self>) {
-        if let Some(preview) = &mut self.preview {
-            if preview.source == source {
-                preview.visible = true;
-                return;
-            }
-            // GPUI reparses the last block plus the suffix for exact appends,
-            // even if the preview was hidden while the writer typed. A reference
-            // definition can change links outside that block in either direction,
-            // so retain the fresh parse on reopen when one might be present.
-            // For short notes a fresh synchronous parse measured slightly faster.
-            if preview.visible
-                || (preview.source.len() > LIVE_UPDATE_LIMIT
-                    && source.starts_with(preview.source.as_ref())
-                    && !source.contains("]:"))
-            {
-                preview
-                    .state
-                    .update(cx, |state, cx| state.set_text(&source, cx));
-                preview.source = source;
-                preview.visible = true;
-                return;
-            }
-        }
-        let state = cx.new(|cx| TextViewState::markdown(&source, cx));
-        self.preview = Some(MarkdownPreview {
-            source,
-            state,
-            visible: true,
-        });
+        MarkdownPreview::open(&mut self.preview, &self.input, source, cx);
     }
 
     fn on_input_event(

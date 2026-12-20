@@ -147,9 +147,9 @@ if [[ ${2:-} == --send-to ]]; then
     exit 0
 fi
 
-# Exercise the opt-in tools/build-primary-seat build with a second Wayland
+# Exercise the tools/build-primary-seat build with a second Wayland
 # seat present at discovery or announced after the window has opened.
-if [[ ${2:-} == --seat-before || ${2:-} == --seat-after ]]; then
+if [[ ${2:-} == --seat-before || ${2:-} == --seat-after || ${2:-} == --seat-named ]]; then
     wait_keyboards() {
         local attempt
         for ((attempt=0; attempt<30; attempt++)); do
@@ -164,21 +164,31 @@ sys.exit(sum(bool(s["capabilities"] & 2) for s in json.load(sys.stdin)) != int(s
         exit 1
     }
     # Start wtype while only seat0 exists so its input stays on that seat.
-    wtype -s 4300 seattest -s 300 -M ctrl -k s -m ctrl &
+    export XDG_SEAT=seat0
+    if [[ $2 == --seat-named ]]; then
+        export XDG_SEAT=auxiliary
+        wtype -s 6000 &
+    else
+        wtype -s 4300 seattest -s 300 -M ctrl -k s -m ctrl &
+    fi
     writer=$!
     wait_keyboards 1
     if [[ $2 == --seat-after ]]; then launch open; fi
     swaymsg -q seat auxiliary fallback false
     # A second keyboard makes both seats plausible input targets.
-    wtype -s 6000 &
+    if [[ $2 == --seat-named ]]; then
+        wtype -s 4300 seattest -s 300 -M ctrl -k s -m ctrl &
+    else
+        wtype -s 6000 &
+    fi
     auxiliary=$!
     wait_keyboards 2
-    if [[ $2 == --seat-before ]]; then launch open; fi
+    if [[ $2 != --seat-after ]]; then launch open; fi
     wait "$writer"
     sleep .7
     expect "SELECT count(*) FROM drafts WHERE content='seattest'" 1
     wait "$auxiliary"
-    echo "Primary seat retained keyboard input ($2)"
+    echo "Selected seat retained keyboard input ($2)"
     exit 0
 fi
 
@@ -294,6 +304,7 @@ if [[ ${DASHTEXT_BENCHMARK:-} == 1 ]]; then
     exit
 fi
 if [[ ${DASHTEXT_TEST_THEMES:-} == 1 ]]; then
+    export RUST_LOG=${RUST_LOG:-warn,dashtext=info,gpui_wgpu::wgpu_context=info}
     mkdir -p "$HOME/.local/state/omarchy/current" "$XDG_CONFIG_HOME/omarchy" "$HOME/.config/omarchy" "$HOME/.config/fontconfig"
     launch
     timeout 8 "$bin" capture
@@ -459,7 +470,7 @@ launch
 press -M ctrl -k n -m ctrl
 press -d 20 '1. [x] First' -k Return -k Tab 'Second'
 expect_autosave "SELECT count(*) FROM drafts WHERE content='1. [x] First
-  2. [ ] Second'" 1
+   2. [ ] Second'" 1
 press -M shift -k Tab -m shift -k Return -k Return 'Done'
 expect_autosave "SELECT count(*) FROM drafts WHERE content='1. [x] First
 2. [ ] Second

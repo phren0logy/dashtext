@@ -68,6 +68,13 @@ test-okf binary="target/release-fast/dashtext":
 test-wayland binary="target/release-fast/dashtext":
     timeout -k 5s 180s tools/test-wayland "$1"
 
+# Verify keyboard input with a second Wayland seat at startup or added later.
+[positional-arguments]
+test-seats binary="target/primary-seat/release-fast/dashtext":
+    timeout -k 5s 30s tools/test-wayland "$1" --seat-before
+    timeout -k 5s 30s tools/test-wayland "$1" --seat-after
+    timeout -k 5s 30s tools/test-wayland "$1" --seat-named
+
 # Package a clean, committed checkout, including a checksummed AUR recipe.
 release-arch:
     tools/arch-release

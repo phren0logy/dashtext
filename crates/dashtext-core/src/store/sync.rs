@@ -241,6 +241,17 @@ impl Store {
     }
 }
 
+impl StoreError {
+    /// Only the existing `protect_sync_review` trigger blocks a folder change
+    /// for this reason. Keep other constraint and storage errors distinct.
+    #[must_use]
+    pub fn requires_move_review(&self) -> bool {
+        matches!(self, Self::Sqlite(rusqlite::Error::SqliteFailure(code, Some(message)))
+            if code.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER
+                && message == "Review this draft in sync settings before moving it.")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,6 +268,37 @@ mod tests {
             bytes: vec![1, 0, 2],
             conflict: false,
         }
+    }
+
+    #[test]
+    fn blocked_trash_identifies_review_and_preserves_the_snapshot() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut store = Store::open(&dir.path().join("library.db")).expect("library");
+        store.sync_init().expect("sync");
+        let mut pending = sample();
+        pending.conflict = true;
+        let id = pending.draft.id;
+        store.sync_apply(None, None, &pending).expect("fixture");
+        let error = store.move_to(id, Folder::Trash).expect_err("protected");
+        assert!(error.requires_move_review());
+        assert_eq!(store.sync_state(id).expect("state"), Some(pending));
+        assert_eq!(
+            store.existing_draft(id).expect("draft").folder(),
+            Folder::Inbox
+        );
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER another BEFORE UPDATE OF folder ON drafts
+            BEGIN SELECT RAISE(ABORT,'unrelated'); END;",
+            )
+            .expect("trigger");
+        assert!(
+            !store
+                .move_to(id, Folder::Trash)
+                .expect_err("unrelated")
+                .requires_move_review()
+        );
     }
 
     #[test]

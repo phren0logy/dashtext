@@ -160,7 +160,9 @@ Press `Ctrl+Alt+N` to save the current search as a workspace. Dashtext combines 
 
 ### Writing
 
-Press `Enter` at the end of a Markdown list item to continue it. Numbers advance and new tasks start unchecked. With the caret in a list item, press `Tab` to indent that line or `Shift+Tab` to outdent it. Press `Enter` on an empty item to leave the list, or `Shift+Enter` for a plain line break.
+Press `Enter` at the end of a Markdown list item to continue it. Numbers advance and new tasks start unchecked. With the caret in a list item, press `Tab` to indent that line or `Shift+Tab` to outdent it. Tab aligns a child with the parent’s text, including after wider markers like `10.`. Press `Enter` on an empty nested item to return to the parent list and continue its numbering. At the top level, an empty item ends the list. Use `Shift+Enter` for a plain line break.
+
+When you paste a multiline list into an empty top-level item with the same marker, Dashtext reuses that marker. Undo restores the empty item.
 
 Enter continues a blockquote, including lists inside it. Select several quoted list items and press Tab or Shift+Tab to change their indentation inside the quote. An empty list item ends the list and keeps the quote. Press Enter on an empty quote line to leave one level of quoting.
 
@@ -184,7 +186,7 @@ Press `F8` to select the next suggestion in the draft or `Shift+F8` for the prev
 - `D` adds a spelling word to this library’s personal dictionary. The dictionary ignores capitalization and leaves grammar checks active.
 - `Esc` returns to the draft. Editing clears outdated suggestions.
 
-Click the eye button or press `Ctrl+P` (`Command+P` on Mac) to toggle Markdown Preview. Keep typing in the source on the left. If you scroll away from the caret, toggling preview tries to keep the same paragraph at the top of the editor. The rendered text on the right is selectable and read-only. The editor shortcut `Ctrl+Shift+M` toggles the same pane. For drafts larger than 32 KiB, the preview and word count refresh after a 400 ms pause or every two seconds during continuous typing. Shorter notes update as you type.
+Click the eye button or press `Ctrl+P` (`Command+P` on Mac) to toggle Markdown Preview. Keep typing in the source on the left. If you scroll away from the caret, toggling preview tries to keep the same paragraph at the top of the editor. The rendered text on the right is selectable and read-only. The editor shortcut `Ctrl+Shift+M` toggles the same pane. In both drafts and standalone files, the preview tries to show the corresponding passage when you stop scrolling the source. Scrolling the preview leaves the source in place. For documents larger than 32 KiB, the preview refreshes after a 400 ms pause or every two seconds during continuous typing. Shorter notes update as you type.
 
 **Focus Mode** (`Ctrl+Shift+F`) hides navigation and centers the text. Choose a width of 60, 72 (default) or 90 columns in Settings, or use the full window. The measure follows your font size and shrinks to fit narrow tiles. Settings also lets you change the typeface and line spacing or select **Reduce motion** to skip the brief fades when switching drafts and workspaces.
 
@@ -194,7 +196,7 @@ In **Format**, turn on **Typewriter Mode** to keep the active line near the midd
 
 Choose **Draft → Section Actions…** or **Section Actions…** in a file window. Check the selected text or the section under the cursor. **Extract Section to New Draft** copies it to Inbox and leaves the original intact.
 
-For a [T3 prompt link](https://github.com/pingdotgg/t3code/blob/main/docs/user/prompt-links.md), choose **Send Section to T3**, **Develop This Idea** or **Rewrite This Section**. The link contains a fixed instruction. Dashtext copies the excerpt to the clipboard, where clipboard managers may retain it. Paste it in T3, verify the destination and contents, then send. Copy the response and return to **Review Clipboard Response…**. Check the entire response and its source before replacing text or saving a copy. **Save Response as Proposal…** asks you to choose the original in a collection and writes a separate proposal alongside it. If the source is uncertain, use **Save to Inbox**.
+For a [T3 prompt link](https://github.com/pingdotgg/t3code/blob/main/docs/user/prompt-links.md), choose **Send Section to T3**, **Develop This Idea** or **Rewrite This Section**. The link contains a fixed instruction. Dashtext copies the excerpt to the clipboard, where clipboard managers may retain it. Paste it in T3, verify the destination and contents, then send. Copy the response and return to **Review Clipboard Response…**. Edit out private comments in the review window. This leaves the clipboard unchanged. Check the result and its source before replacing text or saving a copy. **Save Response as Proposal…** asks you to choose the original in a collection and writes a separate proposal alongside it. Review both texts before saving. If the original changes, review it again. If the source is uncertain, use **Save to Inbox**.
 
 ### Edit a Markdown file in place
 
@@ -639,7 +641,9 @@ Dashtext draws with the GPU through Vulkan. Without a Vulkan driver (in many VMs
 
 ### Dashtext ignores both typing and clicks on Wayland
 
-A compositor can advertise multiple groups of input devices, called seats. If the keyboard and pointer work in other apps, check whether the compositor added a virtual seat. On systems that always advertise the physical seat first, build with `tools/build-primary-seat --profile release-fast`. The resulting `target/primary-seat/release-fast/dashtext` keeps the first seat for the life of the app. It cannot switch seats or recover if that seat disappears. The workaround leaves the shared GPUI checkout and desktop settings unchanged.
+A compositor can advertise multiple groups of input devices, called seats. If the keyboard and pointer work in other apps, check whether the compositor added a virtual seat. The Omarchy package prefers the session’s `XDG_SEAT`, then `seat0`, then the first compatible seat. Adding a virtual seat later leaves the keyboard on the selected seat. If that seat disappears, restart Dashtext.
+
+For the same behavior in a local Linux build, run `tools/build-primary-seat --profile release-fast`, then `just test-seats`. This builds `target/primary-seat/release-fast/dashtext` using a temporary copy of GPUI. A plain Cargo build still uses upstream seat selection.
 
 ### Building runs out of memory
 
@@ -671,6 +675,8 @@ On native Linux, macOS and Windows, **sync is on by default** while Dashtext is 
 Tailscale authenticates the device. Any process on an eligible device can claim to be Dashtext, so only use sync with devices you trust.
 
 To keep a first launch offline, run `DASHTEXT_SYNC_OFF=1 dashtext inbox` before opening any other Dashtext window. This affects that process only. Flatpak has no network access.
+
+If a move is blocked by a sync conflict, choose **Review** in the notification or go to **Settings → Draft sync… → Review**. Check the edited text, then choose **Keep in Trash** or **Move to Inbox**. Both choices preserve the edited text. Closing the review leaves the conflict unresolved.
 
 In **Settings → Draft sync…**, turn sync off, exclude a device, refresh the last sync time or review a conflict. Exclusion stops direct exchange. Other devices can still relay copies. If an excluded device re-registers with a new Tailscale ID, exclude it again. A tailnet change pauses sync. Dashtext and Heddly have separate sync switches and exclusions.
 

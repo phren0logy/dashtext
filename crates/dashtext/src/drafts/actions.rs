@@ -544,7 +544,7 @@ fn start(
     let name = script.name;
     let draft = snapshot.draft.clone();
     let (sender, result) = async_channel::bounded(1);
-    if let Err(error) = std::thread::Builder::new().spawn(move || {
+    let work = move || {
         let output = if let Some(action) = script.action {
             script
                 .path
@@ -564,7 +564,14 @@ fn start(
             }
         };
         _ = sender.send_blocking(output);
-    }) {
+    };
+    // An OS thread must not wake GPUI's single-threaded test scheduler.
+    // Real scripts still run on a dedicated thread so blocking commands
+    // cannot starve the app's background executor.
+    #[cfg(test)]
+    cx.background_spawn(async move { work() }).detach();
+    #[cfg(not(test))]
+    if let Err(error) = std::thread::Builder::new().spawn(work) {
         window.push_notification(
             Notification::error(format!("Could not start {name} ({error})")),
             cx,
