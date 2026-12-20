@@ -39,6 +39,10 @@ def check_theme(source, scale):
     shutil.copyfile(source, next_theme / "colors.toml")
     subprocess.run(["omarchy-theme-set-templates"], check=True)
     palette = json.loads((next_theme / "dashtext.json").read_text())
+    # Use the desktop renderer as a reference for both input paths.
+    # At two scales Dashtext receives only the native Omarchy colors.
+    if scale in (1, 1.5):
+        (next_theme / "dashtext.json").unlink()
     colors = palette["colors"]
     assert palette["mode"] in ("light", "dark")
     assert all(re.fullmatch("#[0-9A-Fa-f]{6}", c) for c in colors.values()), source

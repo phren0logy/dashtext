@@ -409,7 +409,9 @@ After setup, choose **Settings → Shortcuts…** to change global bindings. Use
 
 Run `dashtext omarchy widget install` to add an optional Quickshell Inbox counter. Click to open the Inbox, right-click for Quick Capture, or middle-click to search. The chevron opens a keyboard-navigable menu with Scratchpad, Today’s Note, pinned drafts and recent drafts. A dot marks unfinished capture text. See [widget settings](resources/omarchy/README.md#quickshell-widget) to hide titles or turn off save confirmations.
 
-Install the package, then run `dashtext doctor` and `dashtext omarchy setup --dry-run` in a Lua-based Omarchy session. Run `dashtext omarchy setup` to add shortcuts, floating capture and live themes. Occupied bindings are skipped. Use `dashtext omarchy remove` to reverse setup. See the [integration guide](resources/omarchy/README.md) for existing manual installs, optional Waybar support and launcher behavior.
+On Linux, Dashtext follows the active Omarchy theme automatically. Switch themes with the editor and Quick Capture open to see both update. No setup is needed for colors.
+
+For optional desktop integration, install the package, then run `dashtext doctor` and `dashtext omarchy setup --dry-run` in a Lua-based Omarchy session. Run `dashtext omarchy setup` to add shortcuts, floating capture and a customizable theme template. Occupied bindings are skipped. Use `dashtext omarchy remove` to reverse setup. See the [integration guide](resources/omarchy/README.md) for existing manual installs, optional Waybar support and launcher behavior.
 
 | Shortcut | Action |
 | --- | --- |

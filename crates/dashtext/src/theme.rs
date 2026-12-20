@@ -62,6 +62,8 @@ mod macos;
 
 #[cfg(target_os = "linux")]
 mod desktop;
+#[cfg(target_os = "linux")]
+mod palette;
 
 #[cfg(target_os = "linux")]
 mod omarchy {
@@ -163,6 +165,7 @@ mod omarchy {
             current.join("theme"),
             current.join("theme.generation"),
             path.to_owned(),
+            path.with_file_name("colors.toml"),
             path.with_file_name("shell.toml"),
             shell.to_owned(),
             fonts.join("fonts.conf"),
@@ -271,34 +274,48 @@ mod omarchy {
             .map(SharedString::from)
     }
 
-    fn reload(path: &Path, shell: &Path, cx: &mut App) {
+    fn load(path: &Path) -> anyhow::Result<Option<ThemeConfig>> {
         match fs::read(path) {
-            Ok(bytes) => match parse(&bytes) {
-                Ok(mut config) => {
-                    if !cx.has_global::<SystemThemes>() {
-                        let theme = Theme::global(cx);
-                        cx.set_global(SystemThemes {
-                            light: Rc::clone(&theme.light_theme),
-                            dark: Rc::clone(&theme.dark_theme),
-                            ui: theme.font_family.clone(),
-                            mono: theme.mono_font_family.clone(),
-                            metrics: desktop::Metrics::capture(theme),
-                            font_lookup: Task::ready(()),
-                        });
-                    }
-                    config.mono_font_family = Some(Theme::global(cx).mono_font_family.clone());
-                    follow_font(cx);
-                    let scale = desktop::scale(shell, &path.with_file_name("shell.toml"));
-                    let metrics = cx.global::<SystemThemes>().metrics;
-                    let radius = desktop::Radius::current(cx);
-                    Theme::update(cx, |theme| {
-                        theme.apply_config(&Rc::new(config));
-                        metrics.apply(theme, scale, radius);
+            Ok(bytes) => return parse(&bytes).map(Some),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        let colors = path.with_file_name("colors.toml");
+        match fs::read_to_string(&colors) {
+            Ok(source) => super::palette::render(&source)
+                .and_then(config)
+                .map(Some)
+                .with_context(|| format!("invalid {}", colors.display())),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn reload(path: &Path, shell: &Path, cx: &mut App) {
+        match load(path) {
+            Ok(Some(mut config)) => {
+                if !cx.has_global::<SystemThemes>() {
+                    let theme = Theme::global(cx);
+                    cx.set_global(SystemThemes {
+                        light: Rc::clone(&theme.light_theme),
+                        dark: Rc::clone(&theme.dark_theme),
+                        ui: theme.font_family.clone(),
+                        mono: theme.mono_font_family.clone(),
+                        metrics: desktop::Metrics::capture(theme),
+                        font_lookup: Task::ready(()),
                     });
                 }
-                Err(error) => log::warn!("invalid {}: {error}", path.display()),
-            },
-            Err(error) if error.kind() == ErrorKind::NotFound => {
+                config.mono_font_family = Some(Theme::global(cx).mono_font_family.clone());
+                follow_font(cx);
+                let scale = desktop::scale(shell, &path.with_file_name("shell.toml"));
+                let metrics = cx.global::<SystemThemes>().metrics;
+                let radius = desktop::Radius::current(cx);
+                Theme::update(cx, |theme| {
+                    theme.apply_config(&Rc::new(config));
+                    metrics.apply(theme, scale, radius);
+                });
+            }
+            Ok(None) => {
                 if cx.has_global::<SystemThemes>() {
                     let defaults = cx.remove_global::<SystemThemes>();
                     let theme = Theme::global_mut(cx);
@@ -310,12 +327,15 @@ mod omarchy {
                     super::apply_preference(None, cx);
                 }
             }
-            Err(error) => log::warn!("could not read {}: {error}", path.display()),
+            Err(error) => log::warn!("could not load Omarchy theme: {error:#}"),
         }
     }
 
     fn parse(bytes: &[u8]) -> anyhow::Result<ThemeConfig> {
-        let mut value: serde_json::Value = serde_json::from_slice(bytes)?;
+        config(serde_json::from_slice(bytes)?)
+    }
+
+    fn config(mut value: serde_json::Value) -> anyhow::Result<ThemeConfig> {
         let colors = value["colors"].as_object().context("missing colors")?;
         for key in ["background", "foreground", "primary.background"] {
             ensure!(colors.contains_key(key), "missing {key}");
@@ -422,6 +442,51 @@ mod omarchy {
                 rendered = rendered.replace(&format!("{{{{ {token} }}}}"), "#123456");
             }
             rendered
+        }
+
+        #[test]
+        fn native_colors_follow_the_template_and_yield_to_a_custom_palette() {
+            let dir = tempfile::tempdir().expect("temp");
+            let custom = dir.path().join("dashtext.json");
+            let native = dir.path().join("colors.toml");
+            let source = r##"
+mode = "dark"
+background = "#000000"
+foreground = "#ffffff" # comment
+accent = "#1144ff"
+selection = "#002233"
+red = "#aa0000"
+green = "#00aa00"
+blue = "#0000aa"
+magenta = "#aa00aa"
+cyan = "#00aaaa"
+yellow = "#aaaa00"
+"##;
+            assert!(load(&custom).expect("no theme").is_none());
+            fs::write(&native, source).expect("colors");
+            let theme = load(&custom).expect("parse").expect("theme");
+            assert_eq!(theme.mode, ThemeMode::Dark);
+            assert_eq!(theme.colors.border.as_deref(), Some("#2e2e2e"));
+            assert_eq!(theme.colors.primary.as_deref(), Some("#1144ff"));
+            assert_eq!(theme.colors.list_active.as_deref(), Some("#002233"));
+            fs::write(&custom, palette("light")).expect("override");
+            assert_eq!(
+                load(&custom).expect("override").expect("theme").mode,
+                ThemeMode::Light
+            );
+            fs::remove_file(&custom).expect("remove override");
+            assert_eq!(
+                load(&custom).expect("fallback").expect("theme").mode,
+                ThemeMode::Dark
+            );
+            for bad in [
+                String::new(),
+                source.replace("#1144ff", "bad"),
+                source.replace("#00aa00", "invalid"),
+            ] {
+                fs::write(&native, bad).expect("malformed colors");
+                assert!(load(&custom).is_err());
+            }
         }
 
         #[test]

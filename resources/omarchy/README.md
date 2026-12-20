@@ -145,12 +145,14 @@ Removal deletes only the managed entries and files. It leaves backups, other set
 
 ## Live themes
 
-Run `dashtext omarchy setup` again after upgrading to refresh the managed template. Dashtext reads the generated palette at `~/.local/state/omarchy/current/theme/dashtext.json`. Omarchy controls the window chrome, sidebar, list selection, buttons, text selection, Markdown highlighting and Quick Capture. The monospace editor and Quick Capture follow the font selected by `omarchy font set`. The editor’s other typefaces remain available in Settings.
+Dashtext follows `~/.local/state/omarchy/current/theme/colors.toml` on startup and when the theme changes. This works without running setup or changing any Hyprland bindings. If Omarchy generates a `dashtext.json` in the same folder, that palette takes precedence. Run `dashtext omarchy setup` again after upgrading to refresh the managed template.
+
+Omarchy controls the window chrome, sidebar, list selection, buttons, text selection, Markdown highlighting and Quick Capture. The monospace editor and Quick Capture follow the font selected by `omarchy font set`. The editor’s other typefaces remain available in Settings.
 
 Setup adds Dashtext to Omarchy’s Papercraft and Arcade icon sets under `~/.config/omarchy/icons/`. The launcher icon follows theme changes. Existing custom icons and templates stay in place. For older per-user installs, setup moves the stock Dashtext SVG from the hicolor path to `$XDG_DATA_HOME/icons/app.dashtext.Dashtext.svg` (by default `~/.local/share/icons/app.dashtext.Dashtext.svg`). It stays there as a fallback for the Original set and after removal.
 
 Draft and workspace changes use a 100 ms fade. Dashtext skips the fade when Omarchy disables animations or you choose **Reduce motion** in Dashtext Settings.
 
-An invalid palette keeps the last working theme. Removing the palette restores the saved appearance preference. The browser popup uses the browser’s system colors and has no access to desktop configuration files.
+An invalid palette keeps the last working theme. Removing the generated palette falls back to Omarchy’s colors. If neither file is present, Dashtext uses your saved appearance preference. The browser popup uses the browser’s system colors and has no access to desktop configuration files.
 
 To test locally, run `just build --profile release-fast --locked` and `just test-themes`. This uses the headless Wayland test dependencies plus grim, Python 3 and Omarchy’s installed theme renderer. It renders each stock theme in a temporary home, switches themes with both windows open and checks the background pixels in each window.
