@@ -18,6 +18,7 @@ const INBOX: &str = "send.okf-inbox";
 #[derive(Clone)]
 enum Mode {
     Send(String),
+    Proposal(String),
     Collections,
     Review,
 }
@@ -25,6 +26,7 @@ enum Mode {
 impl Mode {
     fn title(&self) -> &'static str {
         match self {
+            Self::Proposal(_) => tr("Save Response as Proposal…"),
             Self::Send(_) => tr("OKF inbox…"),
             Self::Collections => tr("Collections"),
             Self::Review => tr("Review"),
@@ -79,6 +81,10 @@ pub(super) fn start(text: String, w: &mut Window, cx: &mut App) {
     launch(Mode::Send(text), w, cx);
 }
 
+pub(super) fn proposal(text: String, w: &mut Window, cx: &mut App) {
+    launch(Mode::Proposal(text), w, cx);
+}
+
 fn launch(mode: Mode, w: &mut Window, cx: &mut App) {
     match Paths::resolve() {
         Ok(paths) => open(paths, mode, w, cx),
@@ -125,7 +131,9 @@ fn choose(paths: Paths, mode: Mode, previous: Option<PathBuf>, w: &mut Window, c
                     w.push_notification(Notification::error(tr("Couldn’t open OKF inbox.")), cx);
                     return;
                 };
-                let save = if matches!(mode, Mode::Send(_)) {
+                let save = if matches!(mode, Mode::Proposal(_)) {
+                    Ok(())
+                } else if matches!(mode, Mode::Send(_)) {
                     Library::global(cx).read(cx).set_setting(INBOX, path)
                 } else {
                     Folders::remember(&folder, cx)
@@ -218,6 +226,14 @@ impl Inbox {
         let keys = focus.clone();
         w.open_dialog(cx, move |dialog, window, _| {
             let handler = Rc::clone(&inbox);
+            if matches!(inbox.mode, Mode::Proposal(_)) {
+                return dialog.width(window.rem_size() * 46.).title(inbox.mode.title())
+                    .child(div().track_focus(&keys).text_sm().child(inbox.folder.display().to_string()))
+                    .child(tr("Choose the original Markdown file to cite."))
+                    .child(live::Live::view(&inbox, &folders))
+                    .child(Button::new("proposal-folder").small().label(tr("Change folder…"))
+                        .on_click(move |_,w,c| handler.act("3",w,c)));
+            }
             if !matches!(inbox.mode, Mode::Send(_)) {
                 let review = matches!(inbox.mode, Mode::Review);
                 let switching = Rc::clone(&inbox);
@@ -229,7 +245,7 @@ impl Inbox {
                     .when_some(search.as_ref(),|d,(input,_)| {
                         d.child(tag_filter::view(&inbox,input))
                     })
-                    .child(live::Live::view(&inbox))
+                    .child(live::Live::view(&inbox,&folders))
                     .child(h_flex().gap_1().when(review,|f| f.track_focus(&keys))
                         .on_key_down(move |event,w,c| {
                             if event.keystroke.modifiers.modified() { return; }
@@ -257,7 +273,7 @@ impl Inbox {
                 .title(tr("OKF inbox…"))
                 .child(div().text_sm().child(inbox.folder.display().to_string()))
                 .child(queue_status(inbox.count.get()))
-                .child(live::Live::view(&inbox))
+                .child(live::Live::view(&inbox,&folders))
                 .when(matches!(inbox.count.get(), Some(Ok(1..))), |dialog| {
                     dialog.child(div().text_sm().child(tr(
                         "Retry sends the queued copies to this folder. Saving again creates another file. Changing folders leaves these copies pending.",
@@ -317,7 +333,9 @@ impl Inbox {
 
     fn disabled(&self, key: &str) -> bool {
         match key {
-            "1" => !matches!(&self.mode, Mode::Send(text) if !text.trim().is_empty()),
+            "1" => {
+                !matches!(&self.mode, Mode::Send(text) | Mode::Proposal(text) if !text.trim().is_empty())
+            }
             "2" => !matches!(self.count.get(), Some(Ok(1..))),
             _ => false,
         }
@@ -340,8 +358,10 @@ impl Inbox {
     fn publish(&self, retry: bool, source: Option<String>, w: &mut Window, cx: &mut App) {
         w.close_dialog(cx);
         let paths = self.paths.clone();
-        let Mode::Send(text) = self.mode.clone() else {
-            return;
+        let text = match self.mode.clone() {
+            Mode::Send(text) => text,
+            Mode::Proposal(text) if !retry && source.is_some() => text,
+            Mode::Proposal(_) | Mode::Collections | Mode::Review => return,
         };
         let folder = self.folder.clone();
         let destination = folder.display().to_string();
@@ -408,6 +428,52 @@ mod tests {
 
     use super::*;
     use crate::test_support;
+
+    #[gpui_kit::test]
+    fn response_requires_a_citation_and_never_replaces_the_original(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let dir = test_support::init(cx, &[]);
+        let folder = dir.path().join("Collection");
+        std::fs::create_dir(&folder).expect("folder");
+        let original = folder.join("source.md");
+        std::fs::write(&original, "original").expect("source");
+        let (window, _) = test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        let inbox = Inbox {
+            paths: Paths::in_dir(dir.path()),
+            mode: Mode::Proposal("response".into()),
+            folder: folder.clone(),
+            live: live::Live::default(),
+            count: Cell::new(None),
+        };
+        for source in [None, Some("source.md".to_owned())] {
+            let expected = 1 + usize::from(source.is_some());
+            cx.update_window(window.into(), |_, w, c| inbox.publish(false, source, w, c))
+                .expect("publish");
+            cx.run_until_parked();
+            assert_eq!(
+                std::fs::read_dir(&folder).expect("folder").count(),
+                expected
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(&original).expect("source"),
+            "original"
+        );
+        let proposal = std::fs::read_dir(&folder)
+            .expect("files")
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p != &original)
+            .expect("proposal");
+        let body = std::fs::read_to_string(proposal).expect("read");
+        assert!(
+            body.contains("status: draft")
+                && body.contains("./source.md")
+                && body.contains("response")
+        );
+        assert_eq!(cx.update(|c| configured(c)), None);
+    }
 
     #[gpui_kit::test]
     fn browse_without_a_draft_never_retargets_send(cx: &mut gpui_kit::TestAppContext) {

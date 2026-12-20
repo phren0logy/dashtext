@@ -188,13 +188,23 @@ Click the eye button or press `Ctrl+P` (`Command+P` on Mac) to toggle Markdown P
 
 **Focus Mode** (`Ctrl+Shift+F`) hides navigation and centers the text. Choose a width of 60, 72 (default) or 90 columns in Settings, or use the full window. The measure follows your font size and shrinks to fit narrow tiles. Settings also lets you change the typeface and line spacing or select **Reduce motion** to skip the brief fades when switching drafts and workspaces.
 
+In **Format**, turn on **Typewriter Mode** to keep the active line near the middle of the window or **Paragraph Focus** to dim surrounding paragraphs. Increase or decrease draft text size with **Ctrl+=** and **Ctrl+-**, and reset with **Ctrl+0** (Command on Mac). These settings last for the editor session and leave Quick Capture unchanged.
+
+### Work with a section
+
+Choose **Draft → Section Actions…** or **Section Actions…** in a file window. Check the selected text or the section under the cursor. **Extract Section to New Draft** copies it to Inbox and leaves the original intact.
+
+For a [T3 prompt link](https://github.com/pingdotgg/t3code/blob/main/docs/user/prompt-links.md), choose **Send Section to T3**, **Develop This Idea** or **Rewrite This Section**. The link contains a fixed instruction. Dashtext copies the excerpt to the clipboard, where clipboard managers may retain it. Paste it in T3, verify the destination and contents, then send. Copy the response and return to **Review Clipboard Response…**. Check the entire response and its source before replacing text or saving a copy. **Save Response as Proposal…** asks you to choose the original in a collection and writes a separate proposal alongside it. If the source is uncertain, use **Save to Inbox**.
+
 ### Edit a Markdown file in place
 
 From the drafts window, choose **File → Open Markdown…** and pick a local UTF-8 `.md` or `.markdown` file up to 8 MiB. The file opens in its own window and stays outside the draft library and draft sync. Use **Select Section** in a file window or **Format → Select Section** in a library draft to select the heading above the caret, its text and any subheadings up to the next heading of equal or higher rank. Headings inside code examples, lists and blockquotes are excluded.
 
-Press **Ctrl+S** (**Command+S** on Mac) to save explicitly. Closing with unsaved edits gives you a chance to save, cancel or discard. If the file changed on disk, Dashtext keeps your edits in the window. Open the file again to compare the two copies. A local revision check cannot see edits on an offline peer.
+Use the toolbar for Markdown preview, outline and find and replace. **File → Recent Markdown…** lists up to ten local paths and lets you clear the list. You can also [open a file from the desktop](resources/share/README.md#edit-a-file-in-place) or run `dashtext markdown open -- notes.md`.
 
-Each changed save first writes the previous file to `markdown-recovery` beside [your library](#where-your-drafts-live). Open a snapshot like any Markdown file to recover text. These files contain the original contents and stay on this device until you remove them. Saves preserve UTF-8 BOM and consistent LF or CRLF line endings. Use ordinary files with a single line-ending convention. Mixed endings and symlink files are unsupported. Saving replaces the file and may change filesystem metadata such as extended attributes.
+Press **Ctrl+S** (**Command+S** on Mac) to save explicitly. Closing with unsaved edits gives you a chance to save, cancel or discard. If the file changed on disk, Dashtext keeps your edits in the window. Choose **Compare** to inspect the disk copy, then reload it or use **Save As…** to keep your edits in a new file. A local revision check cannot see edits on an offline peer.
+
+Each changed save first writes the previous file to `markdown-recovery` beside [your library](#where-your-drafts-live). Use **File History** to compare a snapshot and restore it to the editor. Save explicitly to write the restored text. These files contain the original contents and stay on this device until you remove them. Saves preserve UTF-8 BOM and consistent LF or CRLF line endings. Use ordinary files with a single line-ending convention. Mixed endings and symlink files are unsupported. Saving replaces the file and may change filesystem metadata such as extended attributes.
 
 In a shared collection, reserve direct edits for authorized corrections. Use a [separate proposal](resources/agents.md#review-an-agent-proposal) for a new decision so the original remains readable.
 

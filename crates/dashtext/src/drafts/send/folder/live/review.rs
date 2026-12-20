@@ -7,6 +7,9 @@ use super::*;
 
 impl Snapshot {
     pub(super) fn pair(&self, folder: &Path, name: &str) -> Option<Comparison> {
+        if self.comparing {
+            return None;
+        }
         let (source, original) = self.original.as_ref()?;
         let pair = Comparison {
             folder: folder.to_str()?.to_owned(),
@@ -93,7 +96,10 @@ fn apply(inbox: &Rc<Inbox>, pair: Comparison, choice: ReviewChoice, w: &mut Wind
             if let Some(wake) = live.wake.get() {
                 _ = wake.try_send(());
             }
-            if !current || live.selected.borrow().as_ref() != Some(&pair.name) {
+            if !current
+                || live.citation.borrow().is_some()
+                || live.selected.borrow().as_ref() != Some(&pair.name)
+            {
                 w.push_notification(
                     Notification::warning(tr("Comparison changed. Review again.")),
                     c,

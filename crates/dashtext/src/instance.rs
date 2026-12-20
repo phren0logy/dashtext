@@ -17,6 +17,7 @@ use std::str::FromStr;
 pub enum Request {
     /// Show the drafts window.
     Open,
+    Markdown(String),
     Draft(dashtext_core::DraftId),
     /// Show the inbox even if the drafts window is in another scope.
     Inbox,
@@ -39,6 +40,7 @@ impl fmt::Display for Request {
         f.write_str(match self {
             Self::Draft(id) => return write!(f, "draft {id}"),
             Self::Open => "open",
+            Self::Markdown(path) => return write!(f, "markdown {}", path.len()),
             Self::Inbox => "inbox",
             Self::Capture => "capture",
             Self::Review { text, ai } => {
@@ -98,6 +100,11 @@ impl Request {
 
 /// Bound allocation before reading a body. Existing commands have no body.
 fn body_size(header: &str) -> anyhow::Result<usize> {
+    if let Some(size) = header.strip_prefix("markdown ") {
+        let n = size.parse()?;
+        anyhow::ensure!((1..=32768).contains(&n), "invalid path length");
+        return Ok(n);
+    }
     let Some(size) = header
         .strip_prefix("review ")
         .or_else(|| header.strip_prefix("assist "))
@@ -110,7 +117,14 @@ fn body_size(header: &str) -> anyhow::Result<usize> {
 }
 
 fn decode(header: &str, bytes: Vec<u8>) -> anyhow::Result<Request> {
-    if bytes.is_empty() {
+    if header.starts_with("markdown ") {
+        let path = String::from_utf8(bytes)?;
+        anyhow::ensure!(
+            std::path::Path::new(&path).is_absolute() && !path.contains('\0'),
+            "expected absolute path"
+        );
+        Ok(Request::Markdown(path))
+    } else if bytes.is_empty() {
         header.parse().map_err(anyhow::Error::msg)
     } else {
         Request::review(bytes, header.starts_with("assist "))
@@ -227,7 +241,7 @@ mod platform {
         stream.set_read_timeout(Some(TIMEOUT))?;
         stream.set_write_timeout(Some(TIMEOUT))?;
         writeln!(stream, "{request}")?;
-        if let Request::Review { text, .. } = request {
+        if let Request::Review { text, .. } | Request::Markdown(text) = request {
             stream.write_all(text.as_bytes())?;
         }
 
@@ -441,6 +455,16 @@ mod tests {
         let _guard = listener.serve(sender).expect("serve");
         let mut text = "  café\r\ninbox\n".to_owned();
         text.push_str(&" ".repeat(MAX_REVIEW - text.len()));
+        let file = Request::Markdown(
+            dir.path()
+                .join("Café note.md")
+                .to_string_lossy()
+                .into_owned(),
+        );
+        assert!(matches!(claim(&paths, &file), Ok(Claim::Forwarded)));
+        assert_eq!(requests.recv_blocking(), Ok(file));
+        assert!(body_size("markdown 32769").is_err());
+        assert!(decode("markdown 4", b"x.md".to_vec()).is_err());
         for (ai, header) in [(false, "review"), (true, "assist")] {
             let request = Request::read_review(text.as_bytes(), ai).expect("maximum review");
             assert_eq!(request.to_string(), format!("{header} {MAX_REVIEW}"));

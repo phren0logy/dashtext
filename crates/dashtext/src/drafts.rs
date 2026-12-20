@@ -6,6 +6,7 @@ pub(crate) use actions::assist::SAVE_AS_KEY;
 pub(crate) use actions::assist::assist_capture;
 mod clients;
 mod editor;
+pub(crate) use editor::outline::open_outline;
 mod list;
 mod navigation;
 mod processing;
@@ -75,7 +76,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
 
-use self::editor::DraftEditor;
+pub(crate) use self::editor::DraftEditor;
 use self::editor::DraftEditorEvent;
 use self::list::DraftList;
 use self::list::DraftListView;
@@ -1346,6 +1347,19 @@ impl DraftsWindow {
             .on_action(cx.listener(|this, _: &commands::RunAction, window, cx| {
                 actions::show(this, None, window, cx);
             }))
+            .on_action(cx.listener(|this, _: &commands::SectionHandoff, w, c| {
+                this.editor.update(c, DraftEditor::save);
+                let editor = this.editor.read(c);
+                if !editor.draft().is_some_and(|d| d.folder() == Folder::Trash) {
+                    crate::section_handoff::open_draft(
+                        &editor.section_input(),
+                        this.editor.downgrade(),
+                        editor.draft_id(),
+                        w,
+                        c,
+                    );
+                }
+            }))
             .on_action(cx.listener(|this, _: &commands::AssistText, window, cx| {
                 actions::assist::open(this, window, cx);
             }))
@@ -1430,6 +1444,7 @@ impl Render for DraftsWindow {
             )
             .on_action(cx.listener(|this, _: &commands::UndoMove, w, c| this.undo_move(w, c)))
             .on_action(crate::file_editor::choose)
+            .on_action(crate::file_editor::recent)
             .on_action(cx.listener(|this, _: &commands::SaveDraft, _, cx| {
                 this.editor.update(cx, DraftEditor::save);
             }))

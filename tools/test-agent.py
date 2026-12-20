@@ -79,6 +79,8 @@ with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else Non
     run(*okf, "retry")
     assert len(list(inbox.iterdir())) == 2
     assert not list(home.rglob("library.db"))
+    assert b"open" in run("markdown", "--help")
+    run("markdown", "open", "--", str(home / "missing.md"), fail=True)
     note = home / "external.md"
     prefix = b"---\r\nunknown: true\r\n---\r\n# Same\r\nfirst\r\n"
     note.write_bytes(prefix + b"# Same\r\nsecond\r\n")

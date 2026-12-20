@@ -187,6 +187,34 @@ pub fn handle(request: Request, cx: &mut App) {
                 open_drafts(None, cx);
             }
         }
+        Request::Markdown(path) => {
+            cx.spawn(async move |cx| {
+                let file = cx
+                    .background_spawn(async move {
+                        dashtext_core::markdown_file::MarkdownFile::open(std::path::Path::new(
+                            &path,
+                        ))
+                    })
+                    .await;
+                cx.update(|cx| {
+                    if let Err(err) = file.and_then(|file| open_markdown(file, cx)) {
+                        open_drafts(None, cx);
+                        if let Some((handle, _)) = cx.global::<Windows>().drafts.clone() {
+                            _ = cx.update_window(handle.into(), |_, w, c| {
+                                w.push_notification(
+                                    Notification::error(format!(
+                                        "{} {err}",
+                                        crate::i18n::tr("Couldn’t open Markdown.")
+                                    )),
+                                    c,
+                                );
+                            });
+                        }
+                    }
+                });
+            })
+            .detach();
+        }
         Request::Draft(id) => {
             open_drafts(None, cx);
             if let Some((handle, view)) = cx.global::<Windows>().drafts.clone() {

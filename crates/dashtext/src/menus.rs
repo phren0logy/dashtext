@@ -97,6 +97,7 @@ pub(crate) fn build(state: MenuState) -> Vec<Menu> {
             MenuItem::action(tr("New from Template…"), commands::FromTemplate),
         ]),
         Menu::new(tr("Draft")).items([
+            MenuItem::action(tr("Section Actions…"), commands::SectionHandoff).disabled(in_trash),
             MenuItem::action(tr("Send To…"), commands::SendTo).disabled(no_draft),
             MenuItem::action(tr("Tags…"), commands::EditTags).disabled(no_draft || in_trash),
             MenuItem::action(tr("Edit in Heddly…"), commands::EditSystemTags)
@@ -191,6 +192,11 @@ fn format_menu(writable: bool) -> Menu {
         MenuItem::action(tr("Draft Outline…"), commands::DraftOutline),
         MenuItem::action(tr("Select Section"), commands::SelectSection),
         MenuItem::action(tr("Focus Mode"), commands::ToggleFocusMode),
+        MenuItem::action(tr("Typewriter Mode"), commands::ToggleTypewriter),
+        MenuItem::action(tr("Paragraph Focus"), commands::ToggleParagraphFocus),
+        MenuItem::action(tr("Increase Text Size"), commands::ZoomTextIn),
+        MenuItem::action(tr("Decrease Text Size"), commands::ZoomTextOut),
+        MenuItem::action(tr("Reset Text Size"), commands::ResetTextZoom),
     ])
 }
 
@@ -216,6 +222,7 @@ fn file_menu() -> Menu {
         MenuItem::action(tr("New Draft"), commands::NewDraft),
         MenuItem::action(tr("Save Draft"), commands::SaveDraft),
         MenuItem::action(tr("Open Markdown…"), commands::OpenMarkdown),
+        MenuItem::action(tr("Recent Markdown…"), commands::RecentMarkdown),
         MenuItem::action(tr("Save Markdown"), commands::SaveMarkdown),
         MenuItem::action(tr("Quick Capture…"), commands::QuickCapture),
         clipboard_item(),

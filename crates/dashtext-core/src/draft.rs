@@ -157,7 +157,7 @@ impl Draft {
     /// SHA-256 of the exact UTF-8 text, independent of tags and other metadata.
     #[must_use]
     pub fn content_hash(&self) -> String {
-        text_hash(&self.content)
+        content_digest(self.content.as_bytes())
     }
 
     #[must_use]
@@ -325,9 +325,9 @@ fn preview_of(content: &str, max_chars: usize) -> String {
     preview
 }
 
-pub(crate) fn text_hash(text: &str) -> String {
+pub(crate) fn content_digest(bytes: &[u8]) -> String {
     let mut hex = String::with_capacity(64);
-    for byte in Sha256::digest(text.as_bytes()) {
+    for byte in Sha256::digest(bytes) {
         // Writing to a String is infallible.
         _ = write!(hex, "{byte:02x}");
     }

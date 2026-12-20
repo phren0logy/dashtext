@@ -1,4 +1,6 @@
 //! Standalone Markdown editing. Never create a library draft or autosave a file.
+mod history;
+mod panes;
 use std::path::PathBuf;
 
 use dashtext_core::markdown_file::MarkdownFile;
@@ -16,6 +18,7 @@ use gpui_kit::Render;
 use gpui_kit::SharedString;
 use gpui_kit::Styled as _;
 use gpui_kit::Subscription;
+use gpui_kit::Task;
 use gpui_kit::Window;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
@@ -25,13 +28,14 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::h_flex;
-use gpui_kit::component::input::Editor;
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::v_flex;
 use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
+pub(crate) use history::recent;
+use panes::Pane;
 
 use crate::commands;
 use crate::i18n::tr;
@@ -76,6 +80,12 @@ pub(crate) struct FileEditor {
     title: SharedString,
     confirm_close: bool,
     error: Option<String>,
+    pane: Option<Pane>,
+    external: bool,
+    preview_update: Option<Task<()>>,
+    comparison: Option<Task<()>>,
+    disk_check: Option<Task<()>>,
+    _activation: Subscription,
     _changes: Subscription,
 }
 
@@ -108,10 +118,23 @@ impl FileEditor {
         let changes = cx.subscribe(&input, |this, _, event, c| {
             if matches!(event, InputEvent::Change) {
                 this.confirm_close = false;
+                this.changed(c);
                 c.notify();
             }
         });
+        history::remember(file.path());
+        let activation = cx.observe_window_activation(window, |this, w, c| {
+            if w.is_window_active() {
+                this.refresh_disk(c);
+            }
+        });
         Self {
+            pane: None,
+            external: false,
+            preview_update: None,
+            comparison: None,
+            disk_check: None,
+            _activation: activation,
             file: Some(file),
             recovery,
             saved,
@@ -153,6 +176,8 @@ impl FileEditor {
             return;
         };
         self.confirm_close = false;
+        self.comparison = None;
+        self.disk_check = None;
         self.error = None;
         cx.notify();
         let recovery = self.recovery.clone();
@@ -166,8 +191,15 @@ impl FileEditor {
             _ = this.update(cx, |this, c| {
                 this.file = Some(file);
                 match result {
-                    Ok(()) => this.saved = text,
+                    Ok(()) => {
+                        this.saved = text;
+                        this.external = false;
+                        if matches!(this.pane, Some(Pane::Compare { .. })) {
+                            this.pane = None;
+                        }
+                    }
                     Err(error) => {
+                        this.refresh_disk(c);
                         this.error = Some(format!(
                             "{} {error}",
                             tr("Couldn’t save. Your edits are still here.")
@@ -178,6 +210,122 @@ impl FileEditor {
             });
         })
         .detach();
+    }
+    fn save_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(file) = self.file.take() else { return };
+        let Some(parent) = file.path().parent() else {
+            self.file = Some(file);
+            return;
+        };
+        let path = cx.prompt_for_new_path(parent, Some("Copy.md"));
+        self.comparison = None;
+        self.disk_check = None;
+        self.confirm_close = false;
+        cx.notify();
+        let text = self.input.read(cx).value();
+        cx.spawn_in(window, async move |view, cx| {
+            let (file, result) = cx
+                .background_spawn({
+                    let text = text.clone();
+                    async move {
+                        let result: anyhow::Result<Option<MarkdownFile>> = async {
+                            let Some(mut dest) = path.await?? else {
+                                return Ok(None);
+                            };
+                            if dest.extension().is_none() {
+                                dest.set_extension("md");
+                            }
+                            file.save_as(&dest, &text).map(Some)
+                        }
+                        .await;
+                        (file, result)
+                    }
+                })
+                .await;
+            _ = cx.update(|w, c| {
+                view.update(c, |this, c| {
+                    this.file = Some(file);
+                    match result {
+                        Ok(Some(copy)) => {
+                            this.title = copy.path().display().to_string().into();
+                            w.set_window_title(&this.title);
+                            history::remember(copy.path());
+                            this.file = Some(copy);
+                            this.saved = text;
+                            this.pane = None;
+                            this.external = false;
+                            this.error = None;
+                        }
+                        Ok(None) => {}
+                        Err(error) => this.error = Some(error.to_string()),
+                    }
+                    c.notify();
+                })
+            });
+        })
+        .detach();
+    }
+
+    fn find(&self, w: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |input, c| {
+            input.focus(w, c);
+            input.set_searchable(true, c);
+            input.open_search(true, c);
+            input.set_searchable(false, c);
+        });
+    }
+    fn toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
+        h_flex()
+            .p_1()
+            .gap_1()
+            .flex_wrap()
+            .child(
+                Button::new("file-preview")
+                    .small()
+                    .ghost()
+                    .label(tr("Markdown Preview"))
+                    .on_click(cx.listener(|this, _, _, c| this.toggle_preview(c))),
+            )
+            .child(
+                Button::new("file-outline")
+                    .small()
+                    .ghost()
+                    .label(tr("Outline"))
+                    .on_click(
+                        cx.listener(|this, _, w, c| crate::drafts::open_outline(&this.input, w, c)),
+                    ),
+            )
+            .child(
+                Button::new("file-find")
+                    .small()
+                    .ghost()
+                    .label(tr("Find and Replace"))
+                    .on_click(cx.listener(|this, _, w, c| this.find(w, c))),
+            )
+            .child(
+                Button::new("file-compare")
+                    .small()
+                    .ghost()
+                    .label(tr("Compare"))
+                    .disabled(self.file.is_none())
+                    .on_click(cx.listener(|this, _, w, c| this.compare(None, w, c))),
+            )
+            .child(
+                Button::new("file-history")
+                    .small()
+                    .ghost()
+                    .label(tr("File History"))
+                    .disabled(self.file.is_none())
+                    .on_click(cx.listener(|this, _, w, c| this.history(w, c))),
+            )
+            .child(
+                Button::new("file-save-as")
+                    .small()
+                    .ghost()
+                    .label(tr("Save As…"))
+                    .disabled(self.file.is_none())
+                    .on_click(cx.listener(|this, _, w, c| this.save_as(w, c))),
+            )
     }
 }
 
@@ -234,6 +382,17 @@ impl Render for FileEditor {
             .text_color(cx.theme().foreground)
             .key_context("MarkdownFile")
             .on_action(choose)
+            .on_action(recent)
+            .on_action(cx.listener(|this, _: &commands::SectionHandoff, w, c| {
+                crate::section_handoff::open(&this.input, w, c);
+            }))
+            .on_action(
+                cx.listener(|this, _: &commands::ToggleSplitPreview, _, c| this.toggle_preview(c)),
+            )
+            .on_action(cx.listener(|this, _: &commands::FindReplace, w, c| this.find(w, c)))
+            .on_action(cx.listener(|this, _: &commands::DraftOutline, w, c| {
+                crate::drafts::open_outline(&this.input, w, c);
+            }))
             .on_action(cx.listener(|this, _: &commands::SelectSection, w, c| {
                 select_section(&this.input, w, c);
             }))
@@ -246,12 +405,17 @@ impl Render for FileEditor {
                         .child(div().text_sm().truncate().child(self.title.clone())),
                 )
             })
-            .child(
-                div()
-                    .min_h_0()
-                    .flex_1()
-                    .child(Editor::new(&self.input).appearance(false).h_full().p_4()),
-            )
+            .child(self.toolbar(cx))
+            .when(self.external, |el| {
+                el.child(
+                    div()
+                        .px_2()
+                        .text_sm()
+                        .text_color(cx.theme().danger)
+                        .child(tr("File changed or unavailable. Compare before saving.")),
+                )
+            })
+            .child(self.content(cx))
             .when_some(self.error.clone(), |el, error| {
                 el.child(
                     div()
@@ -261,53 +425,73 @@ impl Render for FileEditor {
                         .child(error),
                 )
             })
+            .child(self.footer(saving, dirty, status, cx))
+    }
+}
+
+impl FileEditor {
+    fn footer(
+        &self,
+        saving: bool,
+        dirty: bool,
+        status: &'static str,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        h_flex()
+            .p_2()
+            .gap_2()
+            .text_sm()
+            .flex_wrap()
+            .child(div().flex_1().child(status))
+            .when(!self.confirm_close, |bar| {
+                bar.child(
+                    Button::new("section-actions")
+                        .small()
+                        .ghost()
+                        .label(tr("Section Actions…"))
+                        .on_click(cx.listener(|this, _, w, c| {
+                            crate::section_handoff::open(&this.input, w, c);
+                        })),
+                )
+            })
+            .when(self.confirm_close, |bar| {
+                bar.child(
+                    Button::new("cancel")
+                        .small()
+                        .ghost()
+                        .label(tr("Cancel"))
+                        .on_click(cx.listener(|this, _, _, c| {
+                            this.confirm_close = false;
+                            c.notify();
+                        })),
+                )
+                .child(
+                    Button::new("discard")
+                        .small()
+                        .label(tr("Discard and Close"))
+                        .on_click(cx.listener(|this, _, w, _| {
+                            if this.confirm_close && this.file.is_some() {
+                                w.remove_window();
+                            }
+                        })),
+                )
+            })
+            .when(!self.confirm_close, |bar| {
+                bar.child(
+                    Button::new("select-section")
+                        .small()
+                        .ghost()
+                        .label(tr("Select Section"))
+                        .on_click(cx.listener(|this, _, w, c| select_section(&this.input, w, c))),
+                )
+            })
             .child(
-                h_flex()
-                    .p_2()
-                    .gap_2()
-                    .text_sm()
-                    .child(div().flex_1().child(status))
-                    .when(self.confirm_close, |bar| {
-                        bar.child(
-                            Button::new("cancel")
-                                .small()
-                                .ghost()
-                                .label(tr("Cancel"))
-                                .on_click(cx.listener(|this, _, _, c| {
-                                    this.confirm_close = false;
-                                    c.notify();
-                                })),
-                        )
-                        .child(
-                            Button::new("discard")
-                                .small()
-                                .label(tr("Discard and Close"))
-                                .on_click(cx.listener(|this, _, w, _| {
-                                    if this.confirm_close && this.file.is_some() {
-                                        w.remove_window();
-                                    }
-                                })),
-                        )
-                    })
-                    .when(!self.confirm_close, |bar| {
-                        bar.child(
-                            Button::new("select-section")
-                                .small()
-                                .ghost()
-                                .label(tr("Select Section"))
-                                .on_click(
-                                    cx.listener(|this, _, w, c| select_section(&this.input, w, c)),
-                                ),
-                        )
-                    })
-                    .child(
-                        Button::new("save-file")
-                            .small()
-                            .primary()
-                            .label(tr("Save"))
-                            .disabled(saving || !dirty)
-                            .on_click(cx.listener(|this, _, _, c| this.save(c))),
-                    ),
+                Button::new("save-file")
+                    .small()
+                    .primary()
+                    .label(tr("Save"))
+                    .disabled(saving || !dirty)
+                    .on_click(cx.listener(|this, _, _, c| this.save(c))),
             )
     }
 }

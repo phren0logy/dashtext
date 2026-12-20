@@ -1,5 +1,9 @@
 # Send to Dashtext
 
+## Edit a file in place
+
+Select a single local Markdown file. On Linux, use **Open With → Edit Markdown in Dashtext**. On Mac, choose **Open With → Dashtext** in Finder. On Windows, install the shortcuts below and use **Send to → Edit Markdown in Dashtext**. You can also run `dashtext markdown open -- notes.md`. The file stays outside the Inbox. Save explicitly to update the original.
+
 ## Review before saving
 
 Use `dashtext capture --stdin` for a pipe or `dashtext capture --files one.md two.txt` for files. Up to 16 regular .txt, .md or .markdown files open together in order, separated by a blank line. Input must be nonblank UTF-8 without NUL bytes, up to 1 MiB including separators. If a capture is unfinished, Enter appends and Esc declines the incoming text. Save with Ctrl+Enter or Command+Enter on Mac.

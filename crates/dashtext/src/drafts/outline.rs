@@ -75,56 +75,65 @@ struct Outline {
 
 impl DraftEditor {
     pub(super) fn outline(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = self.input.downgrade();
-        let source = self.input.read(cx).value();
-        window
-            .spawn(cx, async move |cx| {
-                let text = source.clone();
-                let headings = cx.background_spawn(async move { headings(&text) }).await;
-                _ = cx.update(|w, c| {
-                    let Some(editor) = input.upgrade() else {
-                        return;
-                    };
-                    if editor.read(c).value() != source || !editor.focus_handle(c).is_focused(w) {
-                        return;
-                    }
-                    if headings.is_empty() {
-                        w.push_notification(
-                            Notification::info(tr("No Markdown headings in this draft.")),
-                            c,
-                        );
-                        return;
-                    }
-                    let cursor = editor.read(c).selected_range().start;
-                    let index = headings
-                        .partition_point(|heading| heading.offset <= cursor)
-                        .saturating_sub(1);
-                    let outline = Outline {
-                        input,
-                        source,
-                        matches: (0..headings.len()).collect(),
-                        headings,
-                        selected: None,
-                    };
-                    let list = c.new(|c| {
-                        let mut state = ListState::new(outline, w, c).searchable(true);
-                        state.set_selected_index(Some(IndexPath::new(index)), w, c);
-                        state.scroll_to_selected_item(w, c);
-                        state
-                    });
-                    let focus = list.focus_handle(c);
-                    w.open_dialog(c, move |dialog, _, _| {
-                        dialog.title(tr("Draft Outline")).child(
-                            List::new(&list)
-                                .search_placeholder(tr("Search headings…"))
-                                .h_56(),
-                        )
-                    });
-                    focus.focus(w, c);
-                });
-            })
-            .detach();
+        open_outline(&self.input, window, cx);
     }
+}
+
+pub(crate) fn open_outline(
+    editor: &gpui_kit::Entity<EditorState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    editor.focus_handle(cx).focus(window, cx);
+    let input = editor.downgrade();
+    let source = editor.read(cx).value();
+    window
+        .spawn(cx, async move |cx| {
+            let text = source.clone();
+            let headings = cx.background_spawn(async move { headings(&text) }).await;
+            _ = cx.update(|w, c| {
+                let Some(editor) = input.upgrade() else {
+                    return;
+                };
+                if editor.read(c).value() != source || !editor.focus_handle(c).is_focused(w) {
+                    return;
+                }
+                if headings.is_empty() {
+                    w.push_notification(
+                        Notification::info(tr("No Markdown headings in this draft.")),
+                        c,
+                    );
+                    return;
+                }
+                let cursor = editor.read(c).selected_range().start;
+                let index = headings
+                    .partition_point(|heading| heading.offset <= cursor)
+                    .saturating_sub(1);
+                let outline = Outline {
+                    input,
+                    source,
+                    matches: (0..headings.len()).collect(),
+                    headings,
+                    selected: None,
+                };
+                let list = c.new(|c| {
+                    let mut state = ListState::new(outline, w, c).searchable(true);
+                    state.set_selected_index(Some(IndexPath::new(index)), w, c);
+                    state.scroll_to_selected_item(w, c);
+                    state
+                });
+                let focus = list.focus_handle(c);
+                w.open_dialog(c, move |dialog, _, _| {
+                    dialog.title(tr("Draft Outline")).child(
+                        List::new(&list)
+                            .search_placeholder(tr("Search headings…"))
+                            .h_56(),
+                    )
+                });
+                focus.focus(w, c);
+            });
+        })
+        .detach();
 }
 
 impl Outline {

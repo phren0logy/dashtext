@@ -85,6 +85,7 @@ impl DraftEditor {
             .on_action(cx.listener(|this, _: &commands::ToggleChecklist, w, c| {
                 this.format(Format::Task, w, c);
             }))
+            .map(|div| Self::mode_commands(div, cx))
             .map(|div| Self::writing_review_commands(div, cx))
             .on_action(cx.listener(|this, _: &commands::SelectSection, w, c| {
                 crate::file_editor::select_section(&this.input, w, c);

@@ -44,6 +44,23 @@ In **Review**, select a nonempty draft proposal with a readable source beside it
 
 Change the source or proposal externally and inspect the new comparison. A decision only covers the exact versions you saw. Reopening never deletes earlier copies. Conflict copies, missing sources and notes flagged only for age require manual review.
 
+## Compare sources and browse history on desktop
+
+Add two folders next to each other, `Inbox` and `Proposals`, to **Collections**. A draft in Proposals can cite an original in Inbox using this header.
+
+```markdown
+---
+type: Note
+status: draft
+sources:
+  - resource: ../Inbox/workshop.md
+---
+```
+
+Choose **Compare source** to see the cited text next to the proposal. **Stop comparing** restores the default view. Extra comparisons are read-only. Only exact names of direct Markdown files in this folder or a separately saved sibling folder are supported. The viewer skips links, ambiguous names, conflict copies and unavailable sources. Arbitrary relative paths, URLs and nested folders are unsupported.
+
+In the same folder, open a note whose predecessor has `status: deprecated` and `superseded_by: ./current.md` targeting it. **Previous decision** opens that historical note. **Open replacement** returns to the successor. Check that the history stays intact. For plain Markdown without a header, **Open Markdown…** opens the selected file in a separate editor. Only saving explicitly changes the file.
+
 ## Optional replication
 
 Pair only disposable folders on your own devices. Keep **Watch for Changes** and periodic scans enabled in Syncthing. On iPhone choose the local SyncUp folder in Files. Foreground SyncUp to let it catch up if iOS suspends it, then return to Dashtext. Test both directions and a save while one peer is stopped. After restart verify filenames and contents on both ends before repeating a save. There is no requirement for continuous background mode.

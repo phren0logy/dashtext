@@ -91,6 +91,10 @@ pub(crate) fn show(
     focus.focus(window, cx);
 }
 
+pub(crate) fn proposal(text: String, w: &mut Window, cx: &mut App) {
+    folder::proposal(text, w, cx);
+}
+
 const FAVORITES: &str = "send.favorites";
 
 struct Picker {

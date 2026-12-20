@@ -104,6 +104,12 @@ with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         "CFBundleExecutable": "dashtext",
         "CFBundlePackageType": "APPL",
         "CFBundleIconFile": "Dashtext.icns",
+        "CFBundleDocumentTypes": [{
+            "CFBundleTypeName": "Markdown",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeExtensions": ["md", "markdown"],
+        }],
         "CFBundleShortVersionString": version,
         "CFBundleVersion": version,
         "CFBundleDevelopmentRegion": "en",

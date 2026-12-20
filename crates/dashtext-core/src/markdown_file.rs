@@ -15,6 +15,7 @@ use tempfile::NamedTempFile;
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 const BOM: &str = "\u{feff}";
 
+#[derive(PartialEq, Eq)]
 pub struct MarkdownFile {
     path: PathBuf,
     original: String,
@@ -43,7 +44,7 @@ fn validate(text: &str) -> Result<()> {
 }
 
 impl MarkdownFile {
-    pub fn open(path: &Path) -> Result<Self> {
+    fn check_extension(path: &Path) -> Result<()> {
         ensure!(
             path.extension()
                 .and_then(|ext| ext.to_str())
@@ -52,6 +53,46 @@ impl MarkdownFile {
                 ),
             "Choose a .md or .markdown file"
         );
+        Ok(())
+    }
+
+    /// Save As only creates a new destination. Never replace a file that the
+    /// editor has not opened and checked against its original revision.
+    pub fn save_as(&self, path: &Path, text: &str) -> Result<Self> {
+        Self::check_extension(path)?;
+        let path = std::path::absolute(path)?;
+        let mut original = self.convert_lines(text).unwrap_or_else(|_| text.to_owned());
+        if self.original.starts_with(BOM) {
+            original.insert(0, '\u{feff}');
+        }
+        validate(&original)?;
+        let mut staged = NamedTempFile::new_in(path.parent().context("Missing folder")?)?;
+        staged.write_all(original.as_bytes())?;
+        staged.as_file().sync_all()?;
+        staged
+            .persist_noclobber(&path)
+            .context("Choose a new file name in a writable folder")?;
+        Ok(Self { path, original })
+    }
+
+    /// The path distinguishes documents with the same name in different folders.
+    #[must_use]
+    pub fn snapshot_prefix(&self) -> String {
+        let stem: String = self
+            .path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .chars()
+            .filter(|c| c.is_alphanumeric() || *c == '-')
+            .take(32)
+            .collect();
+        let key = crate::draft::content_digest(self.path.as_os_str().as_encoded_bytes());
+        format!("before-{stem}-{}-", &key[..24])
+    }
+
+    pub fn open(path: &Path) -> Result<Self> {
+        Self::check_extension(path)?;
         let path = std::path::absolute(path)?;
         let original = read(&path)?;
         Ok(Self { path, original })
@@ -69,7 +110,7 @@ impl MarkdownFile {
 
     #[must_use]
     pub fn revision(&self) -> String {
-        crate::draft::text_hash(&self.original)
+        crate::draft::content_digest(self.original.as_bytes())
     }
 
     /// Convert the editor's LF text back to the document's line endings.
@@ -149,16 +190,8 @@ impl MarkdownFile {
             builder.mode(0o700);
         }
         builder.recursive(true).create(recovery_dir)?;
-        let stem: String = path
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .chars()
-            .filter(|c| c.is_alphanumeric() || *c == '-')
-            .take(32)
-            .collect();
         let mut backup = tempfile::Builder::new()
-            .prefix(&format!("before-{stem}-"))
+            .prefix(&self.snapshot_prefix())
             .suffix(".md")
             .tempfile_in(recovery_dir)?;
         backup.write_all(self.original.as_bytes())?;
@@ -264,6 +297,24 @@ impl MarkdownFile {
 #[allow(clippy::panic_in_result_fn)] // Tests use ? for fixture I/O and assertions for behavior.
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_as_never_clobbers_and_scopes_history_to_path() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join("note.md");
+        let other = dir.path().join("other");
+        fs::create_dir(&other)?;
+        let dest = other.join("note.md");
+        fs::write(&source, "\u{feff}first\r\n")?;
+        let file = MarkdownFile::open(&source)?;
+        let copy = file.save_as(&dest, "second\n")?;
+        assert_ne!(file.snapshot_prefix(), copy.snapshot_prefix());
+        assert!(file.save_as(&dest, "changed").is_err());
+        assert!(file.save_as(&dest.with_extension("txt"), "bad").is_err());
+        assert_eq!(fs::read_to_string(dest)?, "\u{feff}second\r\n");
+        assert_eq!(fs::read_to_string(source)?, "\u{feff}first\r\n");
+        Ok(())
+    }
 
     #[test]
     fn section_occurrence_and_snapshot() -> Result<()> {

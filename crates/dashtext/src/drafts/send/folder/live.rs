@@ -1,5 +1,6 @@
 //! A read-only view of the selected directory. Replication belongs to the
 //! folder provider. Never feed incoming files back into the capture queue.
+mod links;
 mod review;
 use std::fs;
 use std::io::Read as _;
@@ -12,6 +13,9 @@ use super::*;
 #[derive(Default, Eq, PartialEq)]
 struct Snapshot {
     names: Vec<String>,
+    predecessors: Vec<String>,
+    comparing: bool,
+    compared_status: String,
     collisions: std::collections::HashSet<String>,
     cards: dashtext_core::collection::Catalog,
     preview: Option<String>,
@@ -20,6 +24,19 @@ struct Snapshot {
 }
 
 impl Snapshot {
+    fn compare(&mut self, name: &str, reference: &links::Citation) {
+        self.comparing = true;
+        self.original = None;
+        self.compared_status.clear();
+        if !self.ambiguous(name)
+            && let Some(note) = self.preview.as_deref()
+            && let Some((label, body)) = reference.read(note)
+        {
+            self.compared_status = Card::read(&reference.name, &body).status;
+            self.original = Some((label, body));
+        }
+    }
+
     fn ambiguous(&self, name: &str) -> bool {
         name.contains(".sync-conflict-") || self.collisions.contains(&name.to_lowercase())
     }
@@ -169,13 +186,7 @@ fn sibling(text: &str) -> Option<String> {
         }
     }
     let value = lines.next()?.strip_prefix("  - resource: ")?.trim();
-    let resource: String = if value.starts_with('"') {
-        serde_json::from_str(value).ok()?
-    } else if let Some(single) = value.strip_prefix('\'') {
-        single.strip_suffix('\'')?.replace("''", "'")
-    } else {
-        value.to_owned()
-    };
+    let resource = links::resource(value)?;
     Some(resource.strip_prefix("./")?.to_owned())
 }
 
@@ -229,7 +240,7 @@ fn snapshot(
             }
             let include = !review
                 || result.ambiguous(name)
-                || card.status == "draft"
+                || !matches!(card.status.as_str(), "" | "stable" | "deprecated")
                 || matches!(meta, Some((_, true)));
             result.cards.insert(name.clone(), card);
             if !include {
@@ -252,6 +263,16 @@ fn snapshot(
     {
         result.original = Some((name, body));
     }
+    if let Some(active) = selected
+        && (review || discover)
+    {
+        result.predecessors = candidates
+            .keys()
+            .filter(|name| result.replacement(name) == Some(active))
+            .cloned()
+            .collect();
+        result.predecessors.sort_unstable();
+    }
     result.names.sort_unstable();
     Ok(result)
 }
@@ -262,6 +283,7 @@ pub(super) struct Live {
     checking: Cell<bool>,
     wake: std::cell::OnceCell<async_channel::Sender<()>>,
     selected: RefCell<Option<String>>,
+    citation: RefCell<Option<links::Citation>>,
     files: RefCell<Option<Result<Snapshot, ()>>>,
 }
 
@@ -275,14 +297,23 @@ impl Live {
         let discover = matches!(inbox.mode, Mode::Collections);
         let weak = Rc::downgrade(inbox);
         w.spawn(cx, async move |cx| {
-            while let Some((folder, selected)) = weak
-                .upgrade()
-                .map(|i| (i.folder.clone(), i.live.selected.borrow().clone()))
-            {
+            while let Some((folder, selected, citation)) = weak.upgrade().map(|i| {
+                (
+                    i.folder.clone(),
+                    i.live.selected.borrow().clone(),
+                    i.live.citation.borrow().clone(),
+                )
+            }) {
                 let query = selected.clone();
+                let compare = citation.clone();
                 let mut next = cx
                     .background_spawn(async move {
-                        snapshot(&folder, query.as_deref(), review, discover).map_err(|_error| ())
+                        let mut data = snapshot(&folder, query.as_deref(), review, discover)
+                            .map_err(|_error| ())?;
+                        if let (Some(reference), Some(name)) = (compare, query) {
+                            data.compare(&name, &reference);
+                        }
+                        Ok(data)
                     })
                     .await;
                 if cx
@@ -295,6 +326,7 @@ impl Live {
                             data.decision = Library::global(c).read(c).reviewed(&pair);
                         }
                         if selected == *live.selected.borrow()
+                            && citation == *live.citation.borrow()
                             && live.files.borrow().as_ref() != Some(&next)
                         {
                             live.files.replace(Some(next));
@@ -355,6 +387,7 @@ impl Live {
 
     pub(super) fn select(&self, name: String, w: &mut Window) {
         self.selected.replace(Some(name));
+        self.citation.replace(None);
         if let Some(wake) = self.wake.get() {
             _ = wake.try_send(());
         }
@@ -429,7 +462,7 @@ impl Live {
         }
     }
 
-    pub(super) fn view(inbox: &Rc<Inbox>) -> impl IntoElement {
+    pub(super) fn view(inbox: &Rc<Inbox>, folders: &Folders) -> impl IntoElement + use<> {
         let files = inbox.live.files.borrow();
         let view = v_flex().gap_1().text_sm();
         let Some(result) = &*files else {
@@ -467,43 +500,33 @@ impl Live {
         };
         let owner = Rc::clone(inbox);
         let source = name.clone();
-        let compact = matches!(inbox.mode, Mode::Send(_));
+        let compact = matches!(inbox.mode, Mode::Send(_) | Mode::Proposal(_));
         let note = preview("okf-preview", name, text, compact, snapshot.status(name));
         let view = view.when(!compact && snapshot.status(name) == "deprecated", |v| {
             v.child(Self::replacement_link(inbox, snapshot, name))
         });
-        let view = if let Some((original, body)) = &snapshot.original {
-            view.child(
-                h_flex()
-                    .gap_3()
-                    .items_start()
-                    .child(preview(
-                        "okf-original",
-                        &format!("{} · {original}", tr("Source")),
-                        body,
-                        false,
-                        snapshot.status(original),
-                    ))
-                    .child(note),
-            )
-        } else {
-            view.child(note)
-        };
+        let view = view.when(!compact, |v| {
+            v.child(links::controls(inbox, snapshot, name, text, folders))
+        });
+        let view = view.child(comparison(snapshot, note));
         let view = if snapshot.ambiguous(name) {
             view.child(tr("Copy to recover separately. No file will be changed."))
-        } else if matches!(inbox.mode, Mode::Review)
-            && snapshot.original.is_none()
-            && sibling(text).is_some()
+        } else if snapshot.original.is_none()
+            && (snapshot.comparing
+                || (matches!(inbox.mode, Mode::Review) && sibling(text).is_some()))
         {
             view.child(tr("Source unavailable or ambiguous"))
         } else {
             view
         };
-        let view = view.when_some(snapshot.pair(&inbox.folder, name), |view, pair| {
-            view.child(review::controls(inbox, pair, snapshot.decision))
-        });
+        let view = view.when_some(
+            snapshot
+                .pair(&inbox.folder, name)
+                .filter(|_| inbox.live.citation.borrow().is_none()),
+            |view, pair| view.child(review::controls(inbox, pair, snapshot.decision)),
+        );
         view.when(
-            matches!(inbox.mode, Mode::Send(_)) && !snapshot.ambiguous(name),
+            matches!(inbox.mode, Mode::Send(_) | Mode::Proposal(_)) && !snapshot.ambiguous(name),
             |view| {
                 view.child(
                     Button::new("okf-propose")
@@ -515,7 +538,7 @@ impl Live {
             },
         )
         .when(
-            !matches!(inbox.mode, Mode::Send(_)) || snapshot.ambiguous(name),
+            !matches!(inbox.mode, Mode::Send(_) | Mode::Proposal(_)) || snapshot.ambiguous(name),
             |view| {
                 let copy = text.clone();
                 view.child(
@@ -526,6 +549,26 @@ impl Live {
                 )
             },
         )
+    }
+}
+
+fn comparison(snapshot: &Snapshot, note: impl IntoElement) -> impl IntoElement {
+    let row = h_flex().gap_3().items_start();
+    if let Some((original, body)) = &snapshot.original {
+        row.child(preview(
+            "okf-original",
+            &format!("{} · {original}", tr("Source")),
+            body,
+            false,
+            if snapshot.comparing {
+                &snapshot.compared_status
+            } else {
+                snapshot.status(original)
+            },
+        ))
+        .child(note)
+    } else {
+        row.child(note)
     }
 }
 
@@ -767,6 +810,23 @@ mod tests {
                 .len(),
             6
         );
+    }
+
+    #[test]
+    fn unfamiliar_status_is_visible_for_review_without_approval() {
+        let dir = tempfile::tempdir().expect("folder");
+        let folder = dir.path();
+        fs::write(folder.join("old.md"), "old").expect("original");
+        fs::write(
+            folder.join("proposal.md"),
+            "---\ntype: Note\nstatus: pending\nsources:\n  - resource: ./old.md\n---\nnew",
+        )
+        .expect("note");
+        let review = snapshot(folder, Some("proposal.md"), true, false).expect("review");
+        assert_eq!(review.names, ["proposal.md"]);
+        assert_eq!(review.status("proposal.md"), "pending");
+        assert!(review.original.is_some());
+        assert!(review.pair(folder, "proposal.md").is_none());
     }
 
     #[test]

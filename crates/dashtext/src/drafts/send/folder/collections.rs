@@ -67,7 +67,19 @@ impl Folders {
         self.0.first().map(|e| e.path.clone())
     }
 
-    fn select(&mut self, path: &Path) {
+    pub(super) fn sibling(&self, current: &Path, name: &str) -> Option<PathBuf> {
+        let parent = current.parent()?;
+        self.0
+            .iter()
+            .find(|entry| {
+                entry.path != current
+                    && entry.path.parent() == Some(parent)
+                    && entry.path.file_name().and_then(|file| file.to_str()) == Some(name)
+            })
+            .map(|entry| entry.path.clone())
+    }
+
+    pub(super) fn select(&mut self, path: &Path) {
         if let Some(index) = self.0.iter().position(|e| e.path == path) {
             self.0[..=index].rotate_right(1);
         } else {

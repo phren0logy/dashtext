@@ -28,6 +28,7 @@ mod okf;
 mod paths;
 mod picker;
 mod preferences;
+mod section_handoff;
 mod self_test;
 #[cfg(target_os = "linux")]
 mod shortcuts;
@@ -97,6 +98,8 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
     // Serving only after opening the library would let a slow open look like
     // a stale socket to a second launch.
     let (sender, requests) = async_channel::bounded(16);
+    #[cfg(target_os = "macos")]
+    let opener = sender.clone();
     let socket = listener.serve(sender)?;
 
     let library_path = paths.library();
@@ -115,6 +118,19 @@ fn run_gui(paths: &Paths, listener: instance::Listener, request: Request) -> any
     let application = gpui_kit::application().with_assets(AppAssets);
     #[cfg(target_os = "macos")]
     application.on_reopen(app::reopen);
+    #[cfg(target_os = "macos")]
+    application.on_open_urls(move |urls| {
+        for url in urls {
+            if let Ok(url) = url::Url::parse(&url)
+                && url.scheme() == "file"
+                && let Ok(path) = url.to_file_path()
+                && let Some(path) = path.to_str()
+                && opener.try_send(Request::Markdown(path.to_owned())).is_err()
+            {
+                log::warn!("Too many file requests");
+            }
+        }
+    });
     application.run(move |cx| {
         gpui_kit::init(cx);
         cx.set_app_identity(app::APP_ID, "Dashtext");

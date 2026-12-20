@@ -1,4 +1,4 @@
-//! Standalone Markdown commands do not open a draft library.
+//! Only the open command starts or contacts the desktop app.
 use std::io::IsTerminal as _;
 use std::io::Read as _;
 use std::io::Write as _;
@@ -16,6 +16,8 @@ use super::Paths;
 
 #[derive(Debug, clap::Subcommand)]
 pub(super) enum Command {
+    /// Open one local Markdown file in its own editor window.
+    Open { file: PathBuf },
     /// Print the file revision and heading hierarchy as JSON.
     Outline { file: PathBuf },
     /// Print the selected heading and all its descendants, preserving line endings.
@@ -44,6 +46,17 @@ impl Command {
     pub(super) fn run(self, paths: &Paths) -> Result<Invocation> {
         let mut out = std::io::stdout().lock();
         match self {
+            Self::Open { file } => {
+                let document = MarkdownFile::open(&file)?;
+                let path = document
+                    .path()
+                    .to_str()
+                    .ok_or_else(|| anyhow::anyhow!("Expected a UTF-8 file path"))?;
+                ensure!(path.len() <= 32768, "File path too long");
+                return Ok(Invocation::Gui(crate::instance::Request::Markdown(
+                    path.to_owned(),
+                )));
+            }
             Self::Outline { file } => {
                 let file = MarkdownFile::open(&file)?;
                 writeln!(

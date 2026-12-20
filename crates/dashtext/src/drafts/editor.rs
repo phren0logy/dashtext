@@ -1,5 +1,6 @@
+mod modes;
 #[path = "outline.rs"]
-mod outline;
+pub(crate) mod outline;
 mod proof;
 #[cfg(test)]
 mod stability;
@@ -78,6 +79,7 @@ pub struct DraftEditor {
     loading: bool,
     role: EditorRole,
     focused_writing: bool,
+    modes: modes::WritingModes,
     preview: Option<MarkdownPreview>,
     proof: proof::Proof,
     save_task: Task<()>,
@@ -136,6 +138,7 @@ impl DraftEditor {
             loading: false,
             role: EditorRole::Main,
             focused_writing: false,
+            modes: modes::WritingModes::default(),
             preview: None,
             proof: proof::Proof::default(),
             save_task: Task::ready(()),
@@ -173,6 +176,10 @@ impl DraftEditor {
     /// Include edits still waiting for the autosave timer.
     pub fn action_text(&self, cx: &gpui_kit::App) -> String {
         self.input.read(cx).value().to_string()
+    }
+
+    pub(crate) fn section_input(&self) -> Entity<EditorState> {
+        self.input.clone()
     }
 
     pub fn selection(&self, cx: &gpui_kit::App) -> std::ops::Range<usize> {
@@ -419,7 +426,7 @@ impl DraftEditor {
     fn writing_layout_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         let input = self.input.read(cx);
-        let Some((caret, _)) = input.cursor_layout() else {
+        let Some((caret, line_height)) = input.cursor_layout() else {
             return;
         };
         let viewport = input.input_bounds();
@@ -446,7 +453,8 @@ impl DraftEditor {
             if this.draft_id() != id
                 || state.cursor() != cursor
                 || state.text().len() != length
-                || bounds.size.width == viewport.size.width
+                || (bounds.size.width == viewport.size.width
+                    && state.line_height() == Some(line_height))
                 || state.scroll_offset() != expected
             {
                 return None;
@@ -475,7 +483,7 @@ impl DraftEditor {
                 .update(cx, |input, cx| input.set_scroll_offset(target, cx));
             Some(target)
         };
-        // GPUI runs frame callbacks before drawing. Wait for the new width,
+        // GPUI runs frame callbacks before drawing. Wait for the new size,
         // then refine once if a wrapped row initially lay outside the layout.
         cx.on_next_frame(window, move |_, w, c| {
             c.on_next_frame(w, move |this, w, c| {
@@ -611,12 +619,13 @@ impl Render for DraftEditor {
             2 => "serif".into(),
             _ => cx.theme().mono_font_family.clone(),
         };
-        let size = match prefs.font {
-            1 => 0.875,
-            2 => 1.125,
-            3 => 1.25,
-            _ => 1.0,
-        };
+        let size = self.modes.scale()
+            * match prefs.font {
+                1 => 0.875,
+                2 => 1.125,
+                3 => 1.25,
+                _ => 1.0,
+            };
         let line_width = if self.focus_mode() {
             columns(prefs.writing_width).map(|chars| {
                 let text = cx.text_system();
@@ -655,7 +664,11 @@ impl Render for DraftEditor {
             .flex_1()
             .min_w_0()
             .when_some(line_width, gpui_kit::Styled::max_w)
-            .child(editor);
+            .relative()
+            .child(editor)
+            .when(self.modes.paragraph, |source| {
+                source.child(modes::shade(self.input.clone()))
+            });
         h_flex()
             .size_full()
             .justify_center()
