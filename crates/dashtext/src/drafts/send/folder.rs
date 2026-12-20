@@ -187,6 +187,17 @@ impl Inbox {
     }
 
     fn show(paths: Paths, mode: Mode, folder: PathBuf, w: &mut Window, cx: &mut App) {
+        Self::show_selected(paths, mode, folder, None, w, cx);
+    }
+
+    fn show_selected(
+        paths: Paths,
+        mode: Mode,
+        folder: PathBuf,
+        selected: Option<String>,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
         let inbox = Rc::new(Self {
             paths: paths.clone(),
             mode,
@@ -194,6 +205,9 @@ impl Inbox {
             live: live::Live::default(),
             count: Cell::new(None),
         });
+        if let Some(name) = selected {
+            inbox.live.select(name, w);
+        }
         live::Live::start(&inbox, w, cx);
         Self::load_pending(&inbox, paths, folder, w, cx);
         let search = matches!(inbox.mode, Mode::Collections).then(|| Self::filter(&inbox, w, cx));

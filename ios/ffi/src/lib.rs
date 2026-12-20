@@ -353,7 +353,10 @@ fn discovery_never_opens_the_store() {
         },
     )
     .unwrap();
-    assert_eq!(result, json!({"title":"Pilot","tags":["work"]}));
+    assert_eq!(
+        result,
+        json!({"title":"Pilot","tags":["work"],"status":"stable","replacement":null})
+    );
     let query = json!({"op":"filter","query":"pilot #WORK","cards":{"file.md":result,"other.md":{"title":"Pilot","tags":[]}}});
     assert_eq!(
         execute(&path, serde_json::from_value(query).unwrap()).unwrap(),

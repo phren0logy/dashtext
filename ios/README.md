@@ -182,6 +182,8 @@ The folder must support hard links and exact readback. Some Files providers may 
 
 **Inbox** holds your drafts and incoming shares. Open **Collections** to browse a folder directly from Files. **Review** filters that same folder to drafts, overdue or unrecognized freshness dates and possible conflict copies. Tap a proposal and expand **Source** to compare it with the current linked Markdown file in the same folder when available. Browsing leaves the files and your private library unchanged.
 
+In **Collections**, search includes stable notes and drafts pending review. An OKF note without a status defaults to stable. Only stable notes are ready. Clear the filter to browse deprecated notes and unknown status values. A deprecated note can link to a replacement in the same folder. Open it to check its status and text. Following the link never approves a draft or rewrites a file.
+
 For a nonempty proposal with a readable source in the same folder, choose **Accept into Inbox** to open a new draft or **Revise flagged copy** to flag it for further editing. Both keep the proposal’s full Markdown. **Reject locally** records a decision without creating a draft. Neither file is rewritten. Decisions apply on this device to the exact versions compared. Select the proposal again to see the decision or **Reopen review**. Earlier copies remain in the library and follow your usual draft sync settings.
 
 In **Collections**, filter by filename, title or tag. For example, `pilot #work #team` requires the text “pilot” and both tags. A parent tag includes descendants such as `work/design`. The search uses local metadata, never body text. Plain files and files without readable metadata remain listed by filename.

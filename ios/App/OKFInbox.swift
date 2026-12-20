@@ -20,6 +20,12 @@ struct OKFInbox: Equatable, Sendable {
         collisions.contains(name.lowercased()) || name.contains(".sync-conflict-")
     }
     var original: Original?
+    struct Replacement: Equatable, Sendable {
+        let name: String
+        let statusLabel: String?
+        let text: String?
+    }
+    var replacement: Replacement?
     var cards: [String: Library.Card] = [:]
 
     // Only match references against enumerated files. Never open a path
@@ -55,7 +61,7 @@ struct OKFInbox: Equatable, Sendable {
         }
     }
 
-    static func read(_ folder: URL, selected: String?, review: Bool = false, discover: Bool = false) throws -> Self {
+    static func read(_ folder: URL, selected: String?, review: Bool = false, discover: Bool = false, openReplacement: String? = nil) throws -> Self {
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
         let urls = try FileManager.default.contentsOfDirectory(at: folder,
             includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
@@ -74,20 +80,35 @@ struct OKFInbox: Equatable, Sendable {
             if !["index.md", "log.md"].contains(name) { candidates[name] = url }
         }
         for (name, url) in candidates {
-            if review && !name.contains(".sync-conflict-") && !collisions.contains(name.lowercased()) {
-                guard let header = try? readText(url, headerOnly: true),
-                      let fields = metadata(header, now: Date()),
-                      fields.status == "draft" || fields.overdue else { continue }
-            }
-            if discover {
+            if discover || review {
                 let prefix = (try? readText(url, headerOnly: true)) ?? ""
-                cards[name] = Library.discover(name, prefix)
+                var card = Library.discover(name, prefix)
+                let fields = metadata(prefix, now: Date())
+                // Untyped headers can identify a proposal or history, never readiness.
+                if card.status.isEmpty, let status = fields?.status, status == "draft" || status == "deprecated" {
+                    card.status = status
+                }
+                cards[name] = card
+                if review && !name.contains(".sync-conflict-") && !collisions.contains(name.lowercased()) {
+                    guard card.status == "draft" || fields?.overdue == true else { continue }
+                }
             }
             names.append(name)
             if selected?.utf8.elementsEqual(name.utf8) == true { preview = try? readText(url) }
         }
         var result = Self(names: names.sorted(), preview: preview, cards: cards)
         result.collisions = collisions
+        // Match the exact enumerated sibling again on each refresh. Never build
+        // a URL from frontmatter or follow a chain of replacements.
+        if let selected, names.contains(where: { $0.utf8.elementsEqual(selected.utf8) }),
+           !result.ambiguous(selected), let card = cards[selected],
+           card.status == "deprecated", let name = card.replacement,
+           name != selected, !result.ambiguous(name), let url = candidates[name],
+           url.lastPathComponent.utf8.elementsEqual(name.utf8), let target = cards[name] {
+            let opened = openReplacement?.utf8.elementsEqual(name.utf8) == true
+            result.replacement = Replacement(name: name, statusLabel: target.statusLabel,
+                                             text: opened ? (try? readText(url)) : nil)
+        }
         if review, let selected, !result.ambiguous(selected), let preview, let name = sibling(preview) {
             if name != selected, !result.ambiguous(name), let url = candidates[name],
                url.lastPathComponent.utf8.elementsEqual(name.utf8), let text = try? readText(url) {
@@ -118,13 +139,16 @@ struct OKFInbox: Equatable, Sendable {
     // Display only. Unknown fields and sections stay in the raw preview.
     static func hints(_ text: String, now: Date = Date()) -> String {
         guard let fields = metadata(text, now: now) else { return "" }
-        return "status: " + fields.status + (fields.overdue ? " · ⚠ stale_after" : "")
+        var parts: [String] = []
+        if !fields.status.isEmpty { parts.append("status: " + fields.status) }
+        if fields.overdue { parts.append("⚠ stale_after") }
+        return parts.joined(separator: " · ")
     }
 
     private static func metadata(_ text: String, now: Date) -> (status: String, overdue: Bool)? {
         let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         guard lines.first == "---" else { return nil }
-        var status = "stable"
+        var status = ""
         var review = false
         for line in lines.dropFirst() {
             if line == "---" { return (status, review) }
@@ -133,7 +157,7 @@ struct OKFInbox: Equatable, Sendable {
                 .trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
             switch line[..<colon] {
             case "status":
-                status = ["stable", "draft", "deprecated"].contains(value) ? value : "?"
+                status = value
             case "stale_after":
                 let iso = ISO8601DateFormatter()
                 let day = value.count == 10

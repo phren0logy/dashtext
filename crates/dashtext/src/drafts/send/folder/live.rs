@@ -4,6 +4,7 @@ mod review;
 use std::fs;
 use std::io::Read as _;
 
+use dashtext_core::collection::Card;
 use gpui_kit::StatefulInteractiveElement as _;
 
 use super::*;
@@ -23,6 +24,26 @@ impl Snapshot {
         name.contains(".sync-conflict-") || self.collisions.contains(&name.to_lowercase())
     }
 
+    // Only the exact, unambiguous siblings already enumerated by this scan
+    // can become navigation targets. Never open a path from front matter.
+    fn replacement(&self, name: &str) -> Option<&str> {
+        let card = self.cards.get(name)?;
+        let next = card.replacement.as_deref()?;
+        (card.status == "deprecated"
+            && next != name
+            && !self.ambiguous(name)
+            && !self.ambiguous(next)
+            && self.cards.get(next).is_some())
+        .then_some(next)
+    }
+
+    fn status(&self, file: &str) -> &str {
+        self.cards
+            .get(file)
+            .filter(|_| !self.ambiguous(file))
+            .map_or("", |card| card.status.as_str())
+    }
+
     fn label(&self, name: &str) -> String {
         let label = if self.collisions.contains(&name.to_lowercase()) {
             format!("⚠ {} · {name}", tr("Case collision"))
@@ -33,6 +54,9 @@ impl Snapshot {
         };
         let mut label = label;
         if let Some(card) = self.cards.get(name) {
+            if !self.ambiguous(name) && !card.status.is_empty() {
+                label = format!("{} · {label}", lifecycle(&card.status));
+            }
             if !card.title.is_empty() {
                 label.push_str(" · ");
                 label.push_str(&truncate(&card.title, 40));
@@ -46,14 +70,25 @@ impl Snapshot {
     }
 }
 
-// Display hints for the pilot's simple top-level scalars. Never use these
-// labels to authorize an action or modify the source.
-fn hints(text: &str, now: chrono::DateTime<chrono::Utc>) -> String {
-    match metadata(text, now) {
-        None => String::new(),
-        Some((status, true)) => format!("status: {status} · ⚠ stale_after"),
-        Some((status, false)) => format!("status: {status}"),
+fn lifecycle(status: &str) -> String {
+    match status {
+        "draft" => tr("Draft · Pending review").to_owned(),
+        "stable" => tr("Stable · Ready").to_owned(),
+        "deprecated" => tr("Deprecated · History").to_owned(),
+        "" => String::new(),
+        _ => format!("{} · {}", tr("Unknown status"), truncate(status, 40)),
     }
+}
+
+fn hints(status: &str, text: &str, now: chrono::DateTime<chrono::Utc>) -> String {
+    let mut label = lifecycle(status);
+    if let Some((_, true)) = metadata(text, now) {
+        if !label.is_empty() {
+            label.push_str(" · ");
+        }
+        label.push_str("⚠ stale_after");
+    }
+    label
 }
 
 fn metadata(text: &str, now: chrono::DateTime<chrono::Utc>) -> Option<(&str, bool)> {
@@ -61,7 +96,7 @@ fn metadata(text: &str, now: chrono::DateTime<chrono::Utc>) -> Option<(&str, boo
     if lines.next() != Some("---") {
         return None;
     }
-    let mut status = "stable";
+    let mut status = "";
     let mut review = false;
     for line in lines {
         if line == "---" {
@@ -72,12 +107,7 @@ fn metadata(text: &str, now: chrono::DateTime<chrono::Utc>) -> Option<(&str, boo
         };
         let value = value.trim().trim_matches(['\'', '"']);
         match key {
-            "status" => {
-                status = match value {
-                    "draft" | "deprecated" | "stable" => value,
-                    _ => "?",
-                }
-            }
+            "status" => status = value,
             "stale_after" => {
                 review = if let Ok(at) = chrono::DateTime::parse_from_rfc3339(value) {
                     at < now
@@ -180,27 +210,34 @@ fn snapshot(
     }
     for (name, path) in &candidates {
         let active = selected == Some(name);
-        let conflict = name.contains(".sync-conflict-");
-        if review && !conflict && !result.collisions.contains(&name.to_lowercase()) {
-            let header = read_note(path, true);
-            if !matches!(
-                header
-                    .as_deref()
-                    .and_then(|s| metadata(s, chrono::Utc::now())),
-                Some(("draft", _) | (_, true))
-            ) {
+        let preview = if active { read_note(path, false) } else { None };
+        if discover || review || active {
+            let prefix = if preview.is_none() {
+                read_note(path, true)
+            } else {
+                None
+            };
+            let text = preview.as_deref().or(prefix.as_deref()).unwrap_or_default();
+            let mut card = Card::read(name, text);
+            let meta = metadata(text, chrono::Utc::now());
+            // Legacy untyped drafts still belong in Review. A missing type
+            // or malformed header must never imply readiness.
+            if card.status.is_empty()
+                && let Some((status @ ("draft" | "deprecated"), _)) = meta
+            {
+                card.status.push_str(status);
+            }
+            let include = !review
+                || result.ambiguous(name)
+                || card.status == "draft"
+                || matches!(meta, Some((_, true)));
+            result.cards.insert(name.clone(), card);
+            if !include {
                 continue;
             }
         }
-        if discover {
-            let prefix = read_note(path, true).unwrap_or_default();
-            result.cards.insert(
-                name.clone(),
-                dashtext_core::collection::Card::read(name, &prefix),
-            );
-        }
         if active {
-            result.preview = read_note(path, false);
+            result.preview = preview;
         }
         result.names.push(name.clone());
     }
@@ -316,7 +353,7 @@ impl Live {
         self.select(next, w);
     }
 
-    fn select(&self, name: String, w: &mut Window) {
+    pub(super) fn select(&self, name: String, w: &mut Window) {
         self.selected.replace(Some(name));
         if let Some(wake) = self.wake.get() {
             _ = wake.try_send(());
@@ -353,6 +390,43 @@ impl Live {
             .max_h_32()
             .overflow_y_scroll()
             .children(rows)
+    }
+
+    fn replacement_link(
+        inbox: &Rc<Inbox>,
+        snapshot: &Snapshot,
+        name: &str,
+    ) -> impl IntoElement + use<> {
+        if let Some(next) = snapshot.replacement(name) {
+            let target = next.to_owned();
+            let handler = Rc::clone(inbox);
+            div().child(
+                Button::new("okf-replacement")
+                    .small()
+                    .label(format!(
+                        "{} · {}",
+                        tr("Open replacement"),
+                        snapshot.label(next)
+                    ))
+                    .on_click(move |_, w, c| {
+                        if matches!(handler.mode, Mode::Review) {
+                            w.close_dialog(c);
+                            Inbox::show_selected(
+                                handler.paths.clone(),
+                                Mode::Collections,
+                                handler.folder.clone(),
+                                Some(target.clone()),
+                                w,
+                                c,
+                            );
+                        } else {
+                            handler.live.select(target.clone(), w);
+                        }
+                    }),
+            )
+        } else {
+            div().child(tr("Replacement unavailable or ambiguous"))
+        }
     }
 
     pub(super) fn view(inbox: &Rc<Inbox>) -> impl IntoElement {
@@ -394,7 +468,10 @@ impl Live {
         let owner = Rc::clone(inbox);
         let source = name.clone();
         let compact = matches!(inbox.mode, Mode::Send(_));
-        let note = preview("okf-preview", name, text, compact);
+        let note = preview("okf-preview", name, text, compact, snapshot.status(name));
+        let view = view.when(!compact && snapshot.status(name) == "deprecated", |v| {
+            v.child(Self::replacement_link(inbox, snapshot, name))
+        });
         let view = if let Some((original, body)) = &snapshot.original {
             view.child(
                 h_flex()
@@ -405,6 +482,7 @@ impl Live {
                         &format!("{} · {original}", tr("Source")),
                         body,
                         false,
+                        snapshot.status(original),
                     ))
                     .child(note),
             )
@@ -451,7 +529,13 @@ impl Live {
     }
 }
 
-fn preview(id: &'static str, name: &str, text: &str, compact: bool) -> impl IntoElement {
+fn preview(
+    id: &'static str,
+    name: &str,
+    text: &str,
+    compact: bool,
+    status: &str,
+) -> impl IntoElement {
     v_flex()
         .flex_1()
         .min_w_0()
@@ -461,7 +545,7 @@ fn preview(id: &'static str, name: &str, text: &str, compact: bool) -> impl Into
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(name.to_owned()),
         )
-        .child(hints(text, chrono::Utc::now()))
+        .child(hints(status, text, chrono::Utc::now()))
         .child(
             div()
                 .id(id)
@@ -511,6 +595,48 @@ mod tests {
         assert!(read("reply.md").original.is_none());
         assert_eq!(read(copy).preview.as_deref(), Some(note));
         assert!(!source.exists());
+    }
+
+    #[test]
+    fn history_links_only_to_unambiguous_siblings_and_preserves_draft_status() {
+        let root = tempfile::tempdir().expect("collection");
+        let dir = root.path();
+        let old = "---\ntype: Note\nstatus: deprecated\nsuperseded_by: ./next.md\nstale_after: 2000-01-01\n---\nold";
+        let draft = "---\ntype: Note\nstatus: draft\n---\nproposal";
+        fs::write(dir.join("old.md"), old).expect("history");
+        let browse = || snapshot(dir, Some("old.md"), false, true).expect("browse");
+        assert!(browse().replacement("old.md").is_none());
+        fs::write(dir.join("next.md"), draft).expect("draft");
+        fs::write(
+            dir.join("odd.md"),
+            "---\ntype: Note\nstatus: paused\n---\nother",
+        )
+        .expect("unknown");
+        let mut view = browse();
+        assert!(view.label("old.md").starts_with(tr("Deprecated · History")));
+        assert!(
+            view.label("odd.md")
+                .starts_with(&format!("{} · paused", tr("Unknown status")))
+        );
+        assert_eq!(view.replacement("old.md"), Some("next.md"));
+        assert!(
+            view.label("next.md")
+                .starts_with(tr("Draft · Pending review"))
+        );
+        assert_eq!(view.cards.search(""), ["next.md"]);
+        assert_eq!(view.preview.as_deref(), Some(old));
+        view.collisions.insert("next.md".into());
+        assert!(view.replacement("old.md").is_none());
+        let review = snapshot(dir, Some("old.md"), true, false).expect("review");
+        assert_eq!(review.replacement("old.md"), Some("next.md"));
+        assert_eq!(
+            fs::read_to_string(dir.join("next.md")).expect("draft"),
+            draft
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("old.md")).expect("history"),
+            old
+        );
     }
 
     #[test]
@@ -668,10 +794,14 @@ mod tests {
         assert_eq!(view.names, ["kit.md", "old.md", "orchard.md", "trial.md"]);
         assert_eq!(view.preview.as_deref(), Some(kit));
         let day = "2026-12-19T00:00:00Z".parse().expect("day");
-        assert_eq!(hints(kit, day), "status: stable");
-        assert_eq!(hints(&orchard, day), "status: stable");
-        assert_eq!(hints(old, day), "status: deprecated");
-        assert_eq!(hints(trial, day), "status: draft · ⚠ stale_after");
+        let hint = |name, text| hints(&view.cards.get(name).expect("card").status, text, day);
+        assert_eq!(hint("kit.md", kit), tr("Stable · Ready"));
+        assert_eq!(hint("orchard.md", &orchard), tr("Stable · Ready"));
+        assert_eq!(hint("old.md", old), tr("Deprecated · History"));
+        assert_eq!(
+            hint("trial.md", trial),
+            format!("{} · ⚠ stale_after", tr("Draft · Pending review"))
+        );
         let input = format!("{kit}\n{decision}\n{old}");
         let start = input.find(decision).expect("selection");
         let selected = navigation::copy_source(&input, start..start + decision.len());

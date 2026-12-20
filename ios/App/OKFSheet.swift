@@ -49,6 +49,7 @@ struct OKFSheet: View {
     @State private var filtering = false
     @State private var reviewEditor: Document?
     @State private var selected: String?
+    @State private var openReplacement: String?
     @State private var snapshot: OKFInbox?
     @State private var destination: URL?
     @State private var folderError: String?
@@ -56,6 +57,7 @@ struct OKFSheet: View {
     private struct Query: Equatable {
         let bookmark: Data
         let selected: String?
+        let replacement: String?
         let active: Bool
     }
 
@@ -115,6 +117,9 @@ struct OKFSheet: View {
                         Text("Case collision").font(.caption)
                     }
                     if let card = snapshot.cards[name] {
+                        if let label = card.statusLabel, !snapshot.ambiguous(name) {
+                            Text(verbatim: label).font(.caption).lineLimit(2)
+                        }
                         if !card.title.isEmpty { Text(verbatim: card.title).lineLimit(1) }
                         if !card.tags.isEmpty {
                             Text(verbatim: card.tags.map { "#" + $0 }.joined(separator: " "))
@@ -123,8 +128,28 @@ struct OKFSheet: View {
                     }
                 }
             }
+            if selected == name, snapshot.cards[name]?.status == "deprecated" {
+                if let target = snapshot.replacement {
+                    DisclosureGroup(isExpanded: Binding(
+                        get: { openReplacement == target.name },
+                        set: { openReplacement = $0 ? target.name : nil }
+                    )) {
+                        if let body = target.text {
+                            Text(verbatim: body).textSelection(.enabled)
+                        } else {
+                            Text("Replacement preview unavailable")
+                        }
+                    } label: {
+                        Text(verbatim: "View replacement · " + target.name
+                             + (target.statusLabel.map { " · " + $0 } ?? ""))
+                    }
+                } else {
+                    Text("No available replacement in this folder")
+                }
+            }
             if selected == name, let preview = snapshot.preview {
-                Text(verbatim: OKFInbox.hints(preview)).font(.caption)
+                let hints = OKFInbox.hints(preview)
+                if !hints.isEmpty { Text(verbatim: hints).font(.caption) }
                 if let original = snapshot.original {
                     DisclosureGroup("Source · \(original.name)") {
                         Text(verbatim: original.text).textSelection(.enabled)
@@ -265,13 +290,14 @@ struct OKFSheet: View {
                 matches = []
                 suggestions = []
                 selected = nil
+                openReplacement = nil
                 snapshot = nil
                 destination = nil
                 folderError = nil
             }
-            .task(id: Query(bookmark: bookmark, selected: selected, active: phase == .active)) {
+            .task(id: Query(bookmark: bookmark, selected: selected, replacement: openReplacement, active: phase == .active)) {
                 guard phase == .active, !bookmark.isEmpty else { return }
-                await observe(bookmark, name: selected)
+                await observe(bookmark, name: selected, replacement: openReplacement)
             }
             .task(id: delivery.queueRevision) { if mode == .save { await refresh() } }
         }
@@ -287,6 +313,8 @@ struct OKFSheet: View {
     private func selectNote(_ name: String) {
         guard name != selected else { return }
         selected = name
+        openReplacement = nil
+        snapshot?.replacement = nil
         snapshot?.preview = nil
         snapshot?.original = nil
         snapshot?.sourceUnavailable = false
@@ -367,7 +395,7 @@ struct OKFSheet: View {
         } catch { notice = error.localizedDescription }
     }
 
-    private func observe(_ data: Data, name: String?) async {
+    private func observe(_ data: Data, name: String?, replacement: String?) async {
         let discover = mode == .collections
         let review = mode == .review
         await OKFInbox.observe {
@@ -378,9 +406,10 @@ struct OKFSheet: View {
                 throw OKFQueue.Failure.denied
             }
             defer { url.stopAccessingSecurityScopedResource() }
-            return (url, try OKFInbox.read(url, selected: name, review: review, discover: discover))
+            return (url, try OKFInbox.read(url, selected: name, review: review, discover: discover,
+                                           openReplacement: replacement))
         } update: { result in
-            guard data == bookmark, name == selected else { return }
+            guard data == bookmark, name == selected, replacement == openReplacement else { return }
             switch result {
             case .success(let (url, next)):
                 if destination != url { destination = url }

@@ -254,6 +254,8 @@ An explicit OKF save creates a new file. Ordinary private draft autosaves stay i
 
 In **Collections**, try `pilot #work #team` to find files containing “pilot” in their filename, title or tags and carrying both tags. `#work` also matches `work/design`. The filter uses a local, in-memory index. It reads simple OKF metadata from complete frontmatter with a `type` in the first 8 KiB of each file. Files without usable metadata remain searchable by filename. Body text stays out of search. The [pinned okf-index snapshot](crates/dashtext-core/vendor/okf-index/ORIGIN) is shared with the iPhone bridge.
 
+In **Collections**, search includes stable notes and drafts pending review. An OKF note without a status defaults to stable. Only stable notes are ready. Clear the filter to browse deprecated notes and unknown status values. A deprecated note can link to a replacement in the same folder. Open it to check its status and text. Following the link never approves a draft or rewrites a file.
+
 Collections and Review follow the same active folder. Use **Switch collection** to revisit a folder, and **Local label** to mark it Personal, Project or Shared. Labels only organize this device’s list. They never grant access or configure sync. Forgetting a collection leaves the files, explicit save destination and queued notes intact.
 
 To combine tags, type a prefix such as `#wo` and press Tab on desktop or tap a suggestion on iPhone. Counts show how many notes matching your completed filters carry each tag directly. Use quotes for spaces, as in `#"design team"`. Suggestions come from the current collection using Heddly’s shared index. Filtering never changes a note’s tags or contacts a model.

@@ -190,11 +190,23 @@ enum Library {
     struct Card: Codable, Equatable, Sendable {
         let title: String
         let tags: [String]
+        var status: String
+        let replacement: String?
+
+        var statusLabel: String? {
+            switch status {
+            case "": nil
+            case "stable": "Stable · Ready"
+            case "draft": "Draft · Pending review"
+            case "deprecated": "Deprecated · History"
+            default: "status: " + String(status.prefix(40))
+            }
+        }
     }
 
     static func discover(_ name: String, _ prefix: String) -> Card {
         (try? bridge("", ["op": "discover", "name": name, "prefix": prefix], as: Card.self))
-            ?? Card(title: "", tags: [])
+            ?? Card(title: "", tags: [], status: "", replacement: nil)
     }
 
     struct Filter: Encodable, Equatable, Sendable {

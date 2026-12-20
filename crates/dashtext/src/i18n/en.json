@@ -1,4 +1,10 @@
 {
+  "Draft · Pending review": "Draft · Pending review",
+  "Unknown status": "Unknown status",
+  "Stable · Ready": "Stable · Ready",
+  "Deprecated · History": "Deprecated · History",
+  "Open replacement": "Open replacement",
+  "Replacement unavailable or ambiguous": "Replacement unavailable or ambiguous",
   "Case collision": "Case collision",
   "Selection no longer listed": "Selection no longer listed",
   "Copy to recover separately. No file will be changed.": "Copy to recover separately. No file will be changed.",

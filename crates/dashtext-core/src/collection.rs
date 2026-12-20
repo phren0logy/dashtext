@@ -6,6 +6,11 @@ use serde::Serialize;
 pub struct Card {
     pub title: String,
     pub tags: Vec<String>,
+    /// Empty for ordinary Markdown without an OKF header.
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub replacement: Option<String>,
 }
 
 impl Card {
@@ -26,8 +31,33 @@ impl Card {
         Self {
             title: meta.title.unwrap_or_default(),
             tags: meta.tags,
+            replacement: meta
+                .superseded_by
+                .as_deref()
+                .filter(|_| meta.status == "deprecated")
+                .and_then(|target| sibling(name, target)),
+            status: meta.status,
         }
     }
+}
+
+// A collection grants access to a single directory, not a bundle root.
+// Return a lookup key only. Hosts still require an exact, unambiguous listing.
+fn sibling(name: &str, target: &str) -> Option<String> {
+    let path = target.split('#').next()?;
+    let decoded = percent_encoding::percent_decode_str(path)
+        .decode_utf8()
+        .ok()?;
+    let file = decoded.strip_prefix("./").unwrap_or(&decoded);
+    (std::path::Path::new(file)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+        && !file.starts_with('.')
+        && !file.contains(['/', '\\', ':'])
+        && !file.chars().any(char::is_control)
+        && !matches!(file, "index.md" | "log.md")
+        && file != name)
+        .then(|| file.to_owned())
 }
 
 /// Disposable directory snapshot, never serialized to the private database.
@@ -48,7 +78,13 @@ impl Eq for Catalog {}
 impl Catalog {
     pub fn insert(&mut self, name: String, card: Card) {
         self.tags.take();
-        self.index.insert(&name, &card.title, &card.tags);
+        // Retain every card for browsing history. Index only current notes
+        // and ordinary Markdown, including when a file changes status in place.
+        if matches!(card.status.as_str(), "" | "stable" | "draft") {
+            self.index.insert(&name, &card.title, &card.tags);
+        } else {
+            self.index.remove(&name);
+        }
         self.cards.insert(name, card);
     }
     #[must_use]
@@ -213,6 +249,46 @@ mod tests {
         let header = "---\ntype: Note\ntags: [1.10, 1.1]\n---\n";
         assert_eq!(Card::read("index.md", header), Card::default());
         assert_eq!(Card::read("Log.md", header).tags, ["1.10", "1.1"]);
+    }
+
+    #[test]
+    fn history_stays_browsable_but_does_not_count_toward_current_search() {
+        let mut catalog = Catalog::default();
+        for (name, status) in [
+            ("a.md", ""),
+            ("b.md", "status: draft"),
+            ("c.md", "status: stable"),
+            ("d.md", "status: deprecated"),
+            ("e.md", "status: pending"),
+        ] {
+            let header = format!("---\ntype: Note\ntags: [seed]\n{status}\n---\n");
+            catalog.insert(name.into(), Card::read(name, &header));
+        }
+        assert_eq!(catalog.search("#seed"), ["a.md", "b.md", "c.md"]);
+        assert_eq!(catalog.suggestions("")[0].count, 3);
+        assert_eq!(catalog.get("a.md").expect("default").status, "stable");
+        assert_eq!(catalog.get("e.md").expect("unknown").status, "pending");
+        let old = Card::read(
+            "b.md",
+            "---\ntype: Note\nstatus: deprecated\nsuperseded_by: ./new%20file.md#event\n---",
+        );
+        assert_eq!(old.replacement.as_deref(), Some("new file.md"));
+        catalog.insert("b.md".into(), old);
+        assert!(catalog.search("b.md").is_empty());
+        assert_eq!(catalog.suggestions("")[0].count, 2);
+        for unsafe_link in [
+            "b.md",
+            "/x.md",
+            "../x.md",
+            "x%2Fy.md",
+            "%5cx.md",
+            "https://x.md",
+            ".hidden.md",
+            "index.md",
+            "a%00.md",
+        ] {
+            assert!(super::sibling("b.md", unsafe_link).is_none());
+        }
     }
 
     #[test]

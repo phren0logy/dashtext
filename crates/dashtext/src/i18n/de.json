@@ -1,4 +1,10 @@
 {
+  "Draft · Pending review": "Entwurf · Prüfung ausstehend",
+  "Unknown status": "Unbekannter Status",
+  "Stable · Ready": "Stabil · Bereit",
+  "Deprecated · History": "Veraltet · Verlauf",
+  "Open replacement": "Ersatz öffnen",
+  "Replacement unavailable or ambiguous": "Ersatz nicht verfügbar oder mehrdeutig",
   "Case collision": "Namenskonflikt bei Groß- und Kleinschreibung",
   "Selection no longer listed": "Auswahl nicht mehr aufgeführt",
   "Copy to recover separately. No file will be changed.": "Zur separaten Wiederherstellung kopieren. Keine Datei wird geändert.",

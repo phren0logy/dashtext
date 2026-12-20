@@ -62,7 +62,7 @@ struct OKFInboxTests {
         let kitURL = folder.appendingPathComponent("kit.md")
         try Data(kit.utf8).write(to: kitURL)
         let view = try OKFInbox.read(folder, selected: "kit.md")
-        precondition(view.preview == kit && OKFInbox.hints(kit) == "status: stable")
+        precondition(view.preview == kit && OKFInbox.hints(kit).isEmpty)
         let old = "---\ntype: Note\nstatus: deprecated\nsuperseded_by: orchard.md\n---"
         let trial = "---\ntype: Note\nstatus: draft\nstale_after: \"2026-12-18T00:00:00Z\"\n---"
         let now = ISO8601DateFormatter().date(from: "2026-12-19T00:00:00Z")!
@@ -102,7 +102,10 @@ struct OKFInboxTests {
         let plain = try Library.Filter(query: "trial.md", cards: indexed.cards).results().names
         precondition(plain == ["trial.md"])
         let body = try Library.Filter(query: "secret", cards: indexed.cards).results().names
-        precondition(body.isEmpty && review.cards.isEmpty)
+        precondition(body.isEmpty && review.cards["proposal.md"]?.statusLabel == "Draft · Pending review")
+        precondition(indexed.cards["trial.md"]?.statusLabel == nil)
+        precondition(indexed.cards["kit.md"]?.statusLabel == "Stable · Ready")
+        try replacementChecks(folder: folder)
         try proposal.write(to: proposalURL)
         try proposal.write(to: conflict)
         let conflictView = try OKFInbox.read(folder, selected: conflict.lastPathComponent, review: true)
@@ -124,5 +127,46 @@ struct OKFInboxTests {
         precondition(unpaired.sourceUnavailable && unpaired.original == nil)
         precondition(!fm.fileExists(atPath: source.path))
         print("Inbox recovery, foreground changes, pause/resume, isolation and proposal passed")
+    }
+
+    private static func replacementChecks(folder: URL) throws {
+        let old = folder.appendingPathComponent("old.md")
+        let next = folder.appendingPathComponent("next.md")
+        let unknown = folder.appendingPathComponent("unknown.md")
+        let draft = "---\ntype: Note\nstatus: draft\ntags: [fresh]\n---\nPending text"
+        try Data(draft.utf8).write(to: next)
+        try Data("---\ntype: Note\nstatus: experimental\n---\n".utf8).write(to: unknown)
+        func history(_ target: String) throws {
+            let header = "---\ntype: Note\nstatus: deprecated\nstale_after: 2000-01-01\ntags: [retired]\nsuperseded_by: \(target)\n---\nHistory"
+            try Data(header.utf8).write(to: old, options: .atomic)
+        }
+        try history("./next.md")
+        let browse = try OKFInbox.read(folder, selected: "old.md", discover: true)
+        precondition(browse.names.contains("old.md"))
+        precondition(browse.cards["old.md"]?.statusLabel == "Deprecated · History")
+        precondition(browse.cards["unknown.md"]?.statusLabel == "status: experimental")
+        precondition(browse.replacement?.name == "next.md" && browse.replacement?.text == nil)
+        precondition(browse.replacement?.statusLabel == "Draft · Pending review")
+        let current = try Library.Filter(query: "#fresh", cards: browse.cards).results()
+        precondition(current.names == ["next.md"])
+        let retired = try Library.Filter(query: "old.md", cards: browse.cards).results()
+        precondition(retired.names.isEmpty)
+        let tags = try Library.Filter(query: "#ret", cards: browse.cards).results()
+        precondition(tags.suggestions.isEmpty)
+        let opened = try OKFInbox.read(folder, selected: "old.md", review: true, openReplacement: "next.md")
+        precondition(opened.replacement?.text == draft && opened.preview?.hasSuffix("History") == true)
+        precondition(opened.original == nil)
+        for ref in ["link.md", "../private.md", "old.md", "index.md", "missing.md", "NEXT.md"] {
+            try history(ref)
+            let unsafe = try OKFInbox.read(folder, selected: "old.md", discover: true, openReplacement: ref)
+            precondition(unsafe.replacement == nil)
+        }
+        try Data("---\nstatus: deprecated\n---".utf8).write(to: old)
+        try Data("---\nstatus: draft\n---".utf8).write(to: unknown)
+        let legacy = try OKFInbox.read(folder, selected: nil, discover: true)
+        precondition(legacy.cards["old.md"]?.statusLabel == "Deprecated · History")
+        precondition(legacy.cards["unknown.md"]?.statusLabel == "Draft · Pending review")
+        let unchanged = try Data(contentsOf: next)
+        precondition(unchanged == Data(draft.utf8))
     }
 }
