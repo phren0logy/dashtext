@@ -247,6 +247,26 @@ impl Library {
         self.create_tagged(content, flagged, "", cx)
     }
 
+    pub fn reviewed(
+        &self,
+        pair: &dashtext_core::Comparison,
+    ) -> Option<dashtext_core::ReviewChoice> {
+        self.store.reviewed(pair).ok().flatten()
+    }
+
+    pub fn decide(
+        &mut self,
+        pair: &dashtext_core::Comparison,
+        choice: dashtext_core::ReviewChoice,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<Option<Draft>> {
+        let copy = self.store.decide(pair, choice)?;
+        if let Some(draft) = &copy {
+            self.changed(LibraryEvent::Saved(draft.clone()), cx);
+        }
+        Ok(copy)
+    }
+
     pub fn create_tagged(
         &mut self,
         content: &str,

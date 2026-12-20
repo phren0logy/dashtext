@@ -1,12 +1,12 @@
 //! Reading a collection never changes where Send To writes.
+mod collections;
 mod live;
+mod tag_filter;
 use std::path::PathBuf;
 
+use collections::Folders;
 use gpui_kit::PathPromptOptions;
-use gpui_kit::component::input::Input;
 use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::input::MoveDown;
-use gpui_kit::component::input::MoveUp;
 
 use super::*;
 use crate::okf;
@@ -23,13 +23,6 @@ enum Mode {
 }
 
 impl Mode {
-    fn setting(&self) -> &'static str {
-        if matches!(self, Self::Send(_)) {
-            INBOX
-        } else {
-            COLLECTION
-        }
-    }
     fn title(&self) -> &'static str {
         match self {
             Self::Send(_) => tr("OKF inbox…"),
@@ -94,7 +87,15 @@ fn launch(mode: Mode, w: &mut Window, cx: &mut App) {
 }
 
 fn open(paths: Paths, mode: Mode, w: &mut Window, cx: &mut App) {
-    if let Some(folder) = saved_folder(mode.setting(), cx) {
+    let current = if matches!(mode, Mode::Send(_)) {
+        configured(cx)
+    } else {
+        match Folders::load(cx) {
+            Ok(folders) => folders.current(),
+            Err(err) => return report(w, cx, tr("Couldn’t open OKF inbox."), &err),
+        }
+    };
+    if let Some(folder) = current {
         Inbox::show(paths, mode, folder, w, cx);
     } else {
         choose(paths, mode, None, w, cx);
@@ -124,10 +125,12 @@ fn choose(paths: Paths, mode: Mode, previous: Option<PathBuf>, w: &mut Window, c
                     w.push_notification(Notification::error(tr("Couldn’t open OKF inbox.")), cx);
                     return;
                 };
-                if let Err(err) = Library::global(cx)
-                    .read(cx)
-                    .set_setting(mode.setting(), path)
-                {
+                let save = if matches!(mode, Mode::Send(_)) {
+                    Library::global(cx).read(cx).set_setting(INBOX, path)
+                } else {
+                    Folders::remember(&folder, cx)
+                };
+                if let Err(err) = save {
                     report(w, cx, tr("Couldn’t open OKF inbox."), &err);
                     return;
                 }
@@ -164,10 +167,7 @@ impl Inbox {
             if matches!(event, InputEvent::Change)
                 && let Some(inbox) = weak.upgrade()
             {
-                inbox
-                    .live
-                    .filter
-                    .replace(input.read(c).value().trim().to_owned());
+                inbox.live.filter.replace(input.read(c).value().to_string());
                 w.refresh();
             }
         });
@@ -188,6 +188,7 @@ impl Inbox {
         let focus = search
             .as_ref()
             .map_or_else(|| cx.focus_handle(), |(input, _)| input.focus_handle(cx));
+        let folders = Folders::for_mode(&inbox.mode, cx);
         let keys = focus.clone();
         w.open_dialog(cx, move |dialog, window, _| {
             let handler = Rc::clone(&inbox);
@@ -197,13 +198,10 @@ impl Inbox {
                 let keyboard = Rc::clone(&inbox);
                 return dialog.width(window.rem_size() * 46.).title(inbox.mode.title())
                     .child(div().text_sm().child(inbox.folder.display().to_string()))
+                    .child(collections::controls(&inbox,&folders))
                     .when(review, |d| d.child(tr("Proposals, overdue notes and conflict copies")))
                     .when_some(search.as_ref(),|d,(input,_)| {
-                        let up=Rc::clone(&inbox);
-                        let down=Rc::clone(&inbox);
-                        d.child(div().capture_action(move |_: &MoveUp,w,_|up.live.step(false,w))
-                            .capture_action(move |_: &MoveDown,w,_|down.live.step(true,w))
-                            .child(Input::new(input)))
+                        d.child(tag_filter::view(&inbox,input))
                     })
                     .child(live::Live::view(&inbox))
                     .child(h_flex().gap_1().when(review,|f| f.track_focus(&keys))
@@ -216,7 +214,7 @@ impl Inbox {
                             }
                             c.stop_propagation();
                         })
-                        .child(Button::new("change-collection").small().label(tr("Change folder…"))
+                        .child(Button::new("change-collection").small().label(tr("Add folder…"))
                             .on_click(move |_,w,c|handler.act("3",w,c)))
                         .child(Button::new("switch-collection").small().label(if review {tr("Collections")} else {tr("Review")})
                             .on_click(move |_,w,c| {
@@ -398,7 +396,7 @@ mod tests {
         cx.simulate_path_prompt_response(|_| Some(vec![folder.clone()]));
         cx.run_until_parked();
         assert_eq!(
-            cx.update(|c| saved_folder(COLLECTION, c)),
+            cx.update(|c| Folders::load(c).expect("collections").current()),
             Some(folder.clone())
         );
         assert_eq!(cx.update(|c| configured(c)), None);

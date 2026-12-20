@@ -13,7 +13,7 @@ If you use an iPhone, iPad, or Mac, please **[download Drafts](https://getdrafts
 Use the desktop sidebar or iPhone tabs to move between three places. Desktop shortcuts use Command on Mac in place of Ctrl.
 
 - **Inbox** (Ctrl+1) keeps captures and edits in your private draft library.
-- **Collections** (Ctrl+6) opens a Markdown folder, even with an empty Inbox. Choose a different folder whenever you need to switch collections.
+- **Collections** (Ctrl+6) opens a Markdown folder, even with an empty Inbox. Use **Switch collection** to revisit a folder or add another one.
 - **Review** (Ctrl+7) shows draft proposals, overdue notes and possible conflict copies in that folder. Select a proposal to compare it with its linked source when available.
 
 The [iPhone prototype](ios/README.md) supports offline Markdown editing, sharing, search and organization. Its separate library stays local by default. On a sync-enabled device build, **Sync All** exchanges saved drafts with eligible online computers while the app is open. After connecting, you can enable **Settings → Automatic Sync** to sync on launch, return to the app and save. The prototype is available from source only.
@@ -254,9 +254,15 @@ An explicit OKF save creates a new file. Ordinary private draft autosaves stay i
 
 In **Collections**, try `pilot #work #team` to find files containing “pilot” in their filename, title or tags and carrying both tags. `#work` also matches `work/design`. The filter uses a local, in-memory index. It reads simple OKF metadata from complete frontmatter with a `type` in the first 8 KiB of each file. Files without usable metadata remain searchable by filename. Body text stays out of search. The [pinned okf-index snapshot](crates/dashtext-core/vendor/okf-index/ORIGIN) is shared with the iPhone bridge.
 
-Collections and Review share one browsing location. On desktop, **Send To** remembers its destination separately. On iPhone, **Save OKF Note** shows the bookmarked folder for an explicit save. Check the path before saving.
+Collections and Review follow the same active folder. Use **Switch collection** to revisit a folder, and **Local label** to mark it Personal, Project or Shared. Labels only organize this device’s list. They never grant access or configure sync. Forgetting a collection leaves the files, explicit save destination and queued notes intact.
+
+To combine tags, type a prefix such as `#wo` and press Tab on desktop or tap a suggestion on iPhone. Counts show how many notes matching your completed filters carry each tag directly. Use quotes for spaces, as in `#"design team"`. Suggestions come from the current collection using Heddly’s shared index. Filtering never changes a note’s tags or contacts a model.
+
+**Send To** and **Save OKF Note** remember their own destinations. On iPhone, use **Choose Saved Destination** to explicitly select a remembered collection. Check the path before saving.
 
 Review checks simple frontmatter in the first 8 KiB for `status: draft` or an overdue or unrecognized `stale_after`. It also lists filenames containing `.sync-conflict-`. For a proposal written by Dashtext, Review can show the current source file alongside it on desktop or under **Source** on iPhone. Only visible Markdown siblings in that folder qualify. The comparison reflects the file as it exists now. Opening a proposal leaves both files unchanged and grants no approval.
+
+For a nonempty proposal with a readable source in the same folder, choose **Accept into Inbox** to open a new draft or **Revise flagged copy** to flag it for further editing. Both keep the proposal’s full Markdown. **Reject locally** records a decision without creating a draft. Neither file is rewritten. Decisions apply on this device to the exact versions compared. Select the proposal again to see the decision or **Reopen review**. Earlier copies remain in the library and follow your usual draft sync settings.
 
 While the desktop OKF dialog is open it checks the chosen folder every three seconds. Click a Markdown filename to follow its contents. The view covers direct, visible `.md` files and previews UTF-8 up to 64 KiB. It skips links and leaves optional PortableAI metadata intact. A ⚠ marks a possible Syncthing conflict. Compare both files before resolving them. No file is imported, merged or sent automatically by the viewer.
 

@@ -99,7 +99,8 @@ struct InboxView: View {
             .safeAreaInset(edge: .bottom) {
                 if let inbox, problem == nil {
                     HStack {
-                        SharedCaptureControls(pending: inbox.pending, loading: $loading) {
+                        SharedCaptureControls(pending: inbox.pending, loading: $loading,
+                                              openDraft: { open($0) }) {
                             editor = .capture($0)
                         }
                         .labelStyle(.iconOnly)

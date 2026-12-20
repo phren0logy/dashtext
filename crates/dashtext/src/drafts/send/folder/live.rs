@@ -1,5 +1,6 @@
 //! A read-only view of the selected directory. Replication belongs to the
 //! folder provider. Never feed incoming files back into the capture queue.
+mod review;
 use std::fs;
 use std::io::Read as _;
 
@@ -13,6 +14,7 @@ struct Snapshot {
     cards: dashtext_core::collection::Catalog,
     preview: Option<String>,
     original: Option<(String, String)>,
+    decision: Option<dashtext_core::ReviewChoice>,
 }
 
 impl Snapshot {
@@ -203,6 +205,7 @@ fn snapshot(
 #[derive(Default)]
 pub(super) struct Live {
     pub(super) filter: RefCell<String>,
+    checking: Cell<bool>,
     wake: std::cell::OnceCell<async_channel::Sender<()>>,
     selected: RefCell<Option<String>>,
     files: RefCell<Option<Result<Snapshot, ()>>>,
@@ -223,15 +226,20 @@ impl Live {
                 .map(|i| (i.folder.clone(), i.live.selected.borrow().clone()))
             {
                 let query = selected.clone();
-                let next = cx
+                let mut next = cx
                     .background_spawn(async move {
                         snapshot(&folder, query.as_deref(), review, discover).map_err(|_error| ())
                     })
                     .await;
                 if cx
-                    .update(|w, _| {
+                    .update(|w, c| {
                         let Some(inbox) = weak.upgrade() else { return };
                         let live = &inbox.live;
+                        if let (Ok(data), Some(name)) = (&mut next, selected.as_deref())
+                            && let Some(pair) = data.pair(&inbox.folder, name)
+                        {
+                            data.decision = Library::global(c).read(c).reviewed(&pair);
+                        }
                         if selected == *live.selected.borrow()
                             && live.files.borrow().as_ref() != Some(&next)
                         {
@@ -250,6 +258,14 @@ impl Live {
             }
         })
         .detach();
+    }
+
+    pub(super) fn suggestions(&self) -> Vec<dashtext_core::collection::Suggestion> {
+        let state = self.files.borrow();
+        let Some(Ok(snapshot)) = &*state else {
+            return Vec::new();
+        };
+        snapshot.cards.suggestions(&self.filter.borrow())
     }
 
     fn visible<'a>(&self, data: &'a Snapshot) -> Vec<&'a str> {
@@ -366,6 +382,9 @@ impl Live {
         } else {
             view.child(note)
         };
+        let view = view.when_some(snapshot.pair(&inbox.folder, name), |view, pair| {
+            view.child(review::controls(inbox, pair, snapshot.decision))
+        });
         view.when(matches!(inbox.mode, Mode::Send(_)), |view| {
             view.child(
                 Button::new("okf-propose")

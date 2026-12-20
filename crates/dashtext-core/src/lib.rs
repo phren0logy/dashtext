@@ -35,6 +35,8 @@ pub use store::Submission;
 pub use store::SyncDraft;
 pub use store::SyncState;
 pub use store::parse_tags;
+pub use store::review::Comparison;
+pub use store::review::ReviewChoice;
 pub use transfer::ImportDraft;
 pub use transfer::export_markdown;
 pub use transfer::export_markdown_with_frontmatter;

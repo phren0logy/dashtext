@@ -56,6 +56,11 @@ use serde_json::json;
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Request {
+    Review {
+        #[serde(flatten)]
+        pair: dashtext_core::Comparison,
+        choice: Option<dashtext_core::ReviewChoice>,
+    },
     Filter {
         query: String,
         cards: std::collections::BTreeMap<String, dashtext_core::collection::Card>,
@@ -149,7 +154,10 @@ fn execute(path: &Path, request: Request) -> Result<Value, Box<dyn std::error::E
         for (name, card) in cards {
             catalog.insert(name, card);
         }
-        return Ok(json!(catalog.search(&query)));
+        return Ok(json!({
+            "names": catalog.search(&query),
+            "suggestions": catalog.suggestions(&query),
+        }));
     }
     if let Request::Discover { name, prefix } = request {
         return Ok(serde_json::to_value(
@@ -233,6 +241,13 @@ fn execute(path: &Path, request: Request) -> Result<Value, Box<dyn std::error::E
         Request::Stash { text } => {
             store.stash_capture(&text, "", false)?;
             json!({})
+        }
+        Request::Review { pair, choice } => {
+            let copy = choice
+                .map(|c| store.decide(&pair, c))
+                .transpose()?
+                .flatten();
+            json!({"eligible":pair.eligible(), "choice":store.reviewed(&pair)?, "copy":copy.as_ref().map(document)})
         }
         Request::Save {
             text,
@@ -324,7 +339,25 @@ fn discovery_never_opens_the_store() {
     let query = json!({"op":"filter","query":"pilot #WORK","cards":{"file.md":result,"other.md":{"title":"Pilot","tags":[]}}});
     assert_eq!(
         execute(&path, serde_json::from_value(query).unwrap()).unwrap(),
-        json!(["file.md"])
+        json!({"names":["file.md"], "suggestions":[{"tag":"work", "count":1, "query":"pilot #work "}]})
     );
     assert!(!path.exists());
+}
+
+#[test]
+fn reviewing_an_exact_pair_records_one_local_decision() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("private.db");
+    let mut input = json!({"op":"review","folder":"local","name":"proposal.md","source":"source.md","original":"a","text":"---\nstatus: draft\nsources:\n  - resource: ./source.md\n---\nb"});
+    let request = |value: &Value| execute(&path, serde_json::from_value(value.clone()).unwrap());
+    assert!(request(&input).unwrap()["choice"].is_null());
+    input["choice"] = json!("revise");
+    let result = request(&input).unwrap();
+    assert_eq!(result["choice"], "revise");
+    assert_eq!(result["copy"]["text"], input["text"]);
+    assert!(request(&input).is_err());
+    input["choice"] = json!("reopen");
+    assert!(request(&input).unwrap()["choice"].is_null());
+    input["choice"] = json!("reject");
+    assert!(request(&input).unwrap()["copy"].is_null());
 }

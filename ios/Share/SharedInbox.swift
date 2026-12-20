@@ -15,8 +15,14 @@ struct SharedInbox {
     func enqueue(_ text: String) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let filename = "\(Date().timeIntervalSince1970)-\(UUID()).txt"
+        // macOS runs the standalone handoff tests without iOS Data Protection.
+        #if os(macOS)
+        let options: Data.WritingOptions = .atomic
+        #else
+        let options: Data.WritingOptions = [.atomic, .completeFileProtection]
+        #endif
         try Data(text.utf8).write(to: directory.appendingPathComponent(filename),
-                                  options: [.atomic, .completeFileProtection])
+                                  options: options)
     }
 
     func pending() throws -> [URL] {

@@ -91,11 +91,17 @@ struct OKFInboxTests {
         try Data("---\ntype: Note\ntitle: Straße\ntags: [Work/Plan, Team, 1.10, 1.1]\n---\nsecret".utf8).write(to: concept)
         let indexed = try OKFInbox.read(folder, selected: nil, discover: true)
         precondition(indexed.cards["concept.md"]?.tags == ["Work/Plan", "Team", "1.10", "1.1"])
-        let hits = try Library.Filter(query: "STRASSE #work #team #1.10", cards: indexed.cards).matches()
+        let hits = try Library.Filter(query: "STRASSE #work #team #1.10", cards: indexed.cards).results().names
         precondition(hits == ["concept.md"])
-        let plain = try Library.Filter(query: "trial.md", cards: indexed.cards).matches()
+        let options = try Library.Filter(query: "STRASSE #team #wo", cards: indexed.cards).results()
+        precondition(options.suggestions.first?.tag == "Work/Plan")
+        precondition(options.suggestions.first?.count == 1)
+        let pinned = try Library.Filter(query: options.suggestions[0].query, cards: indexed.cards).results()
+        precondition(pinned.names == ["concept.md"])
+        precondition(!pinned.suggestions.contains { $0.tag == "Team" })
+        let plain = try Library.Filter(query: "trial.md", cards: indexed.cards).results().names
         precondition(plain == ["trial.md"])
-        let body = try Library.Filter(query: "secret", cards: indexed.cards).matches()
+        let body = try Library.Filter(query: "secret", cards: indexed.cards).results().names
         precondition(body.isEmpty && review.cards.isEmpty)
         print("Inbox recovery, foreground changes, pause/resume, isolation and proposal passed")
     }

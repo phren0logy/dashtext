@@ -58,7 +58,13 @@ struct OKFQueue {
         guard text.contains(where: { !$0.isWhitespace }) else { throw Failure.empty }
         let item = Item(id: UUID(), folder: folder.path, text: text, source: source)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(item).write(to: path(item.id), options: [.atomic, .completeFileProtection])
+        // macOS runs the standalone handoff tests without iOS Data Protection.
+        #if os(macOS)
+        let options: Data.WritingOptions = .atomic
+        #else
+        let options: Data.WritingOptions = [.atomic, .completeFileProtection]
+        #endif
+        try JSONEncoder().encode(item).write(to: path(item.id), options: options)
         return item
     }
 

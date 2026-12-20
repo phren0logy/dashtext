@@ -59,7 +59,8 @@ enum Library {
             DispatchQueue.main.async {
                 completion(result)
                 if case .success = result,
-                   ["save", "append", "capture", "edit", "organize", "retag"].contains(fields["op"] ?? "") {
+                   ["save", "append", "capture", "edit", "organize", "retag"].contains(fields["op"] ?? "")
+                   || (fields["op"] == "review" && ["accept", "revise"].contains(fields["choice"] ?? "")) {
                     NotificationCenter.default.post(name: Notification.Name("Dashtext.savedDraft"), object: nil)
                 }
             }
@@ -149,8 +150,19 @@ enum Library {
         let query: String
         let cards: [String: Card]
 
-        func matches() throws -> [String] {
-            try Library.bridge("", self, as: [String].self)
+        struct Suggestion: Decodable, Sendable {
+            let tag: String
+            let count: Int
+            let query: String
+        }
+
+        struct Results: Decodable, Sendable {
+            let names: [String]
+            let suggestions: [Suggestion]
+        }
+
+        func results() throws -> Results {
+            try Library.bridge("", self, as: Results.self)
         }
     }
 

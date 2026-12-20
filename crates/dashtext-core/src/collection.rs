@@ -35,6 +35,7 @@ impl Card {
 pub struct Catalog {
     cards: std::collections::BTreeMap<String, Card>,
     index: okf_index::Index,
+    tags: std::sync::OnceLock<Vec<(String, usize)>>,
 }
 
 impl PartialEq for Catalog {
@@ -46,6 +47,7 @@ impl Eq for Catalog {}
 
 impl Catalog {
     pub fn insert(&mut self, name: String, card: Card) {
+        self.tags.take();
         self.index.insert(&name, &card.title, &card.tags);
         self.cards.insert(name, card);
     }
@@ -59,20 +61,153 @@ impl Catalog {
     pub fn search(&self, query: &str) -> Vec<&str> {
         let mut tags = Vec::new();
         let mut text = Vec::new();
-        for word in query.split_whitespace() {
+        let mut remaining = query.trim_start();
+        while !remaining.is_empty() {
+            let (word, rest) = token(remaining);
             if let Some(tag) = word.strip_prefix('#').filter(|tag| !tag.is_empty()) {
-                tags.push(tag.to_owned());
-            } else {
+                tags.push(decode(tag));
+            } else if word != "#" {
                 text.push(word);
             }
+            remaining = rest.trim_start();
         }
         self.index.search(&text.join(" "), &tags, false)
     }
+
+    /// Count direct assignments on notes matching the completed filters. A slash parent
+    /// still finds descendants, even when the parent itself has no count.
+    #[must_use]
+    pub fn suggestions(&self, query: &str) -> Vec<Suggestion> {
+        let tags = self.tags.get_or_init(|| {
+            let mut labels: Vec<_> = self
+                .index
+                .tags()
+                .into_iter()
+                .map(|(tag, count)| (tag.to_owned(), count))
+                .collect();
+            labels.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+            labels
+        });
+        let mut pinned = Vec::new();
+        let mut tail = query.trim_start();
+        while !tail.is_empty() {
+            let (word, rest) = token(tail);
+            if rest.is_empty() {
+                break;
+            }
+            if let Some(tag) = word.strip_prefix('#') {
+                pinned.push(okf_index::fold(&decode(tag)));
+            }
+            tail = rest.trim_start();
+        }
+        let prefix = okf_index::fold(&decode(tail.strip_prefix('#').unwrap_or(tail)));
+        let base = query.strip_suffix(tail).unwrap_or(query).trim_end();
+        let space = if base.is_empty() { "" } else { " " };
+        let filtered = (!base.is_empty()).then(|| {
+            let mut counts = std::collections::BTreeMap::new();
+            for name in self.search(base) {
+                if let Some(card) = self.get(name) {
+                    // Card::read already deduplicates assignments within each note.
+                    for tag in &card.tags {
+                        *counts.entry(okf_index::fold(tag)).or_insert(0usize) += 1;
+                    }
+                }
+            }
+            counts
+        });
+        tags.iter()
+            .filter_map(|(tag, count)| {
+                let key = okf_index::fold(tag);
+                if !key.starts_with(&prefix)
+                    || pinned.contains(&key)
+                    || tag.chars().any(char::is_control)
+                {
+                    return None;
+                }
+                let count = match &filtered {
+                    Some(counts) => counts.get(&key)?,
+                    None => count,
+                };
+                let encoded = if tag.contains(char::is_whitespace) || tag.starts_with('"') {
+                    serde_json::to_string(tag).ok()?
+                } else {
+                    tag.clone()
+                };
+                Some(Suggestion {
+                    tag: tag.clone(),
+                    count: *count,
+                    query: format!("{base}{space}#{encoded} "),
+                })
+            })
+            .take(5)
+            .collect()
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Suggestion {
+    pub tag: String,
+    pub count: usize,
+    pub query: String,
+}
+
+fn decode(tag: &str) -> String {
+    if let Some(part) = tag.strip_prefix('"') {
+        return serde_json::from_str(tag).unwrap_or_else(|_| part.to_owned());
+    }
+    tag.to_owned()
+}
+
+// A quoted hashtag can contain spaces and escaped quotes. Other words
+// retain the existing plain-text syntax.
+fn token(input: &str) -> (&str, &str) {
+    if let Some(quoted) = input.strip_prefix("#\"") {
+        let mut escaped = false;
+        for (offset, ch) in quoted.char_indices() {
+            if !escaped && ch == '"' {
+                return input.split_at(3 + offset);
+            }
+            escaped = !escaped && ch == '\\';
+        }
+        return (input, "");
+    }
+    input.split_at(input.find(char::is_whitespace).unwrap_or(input.len()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pinning_a_suggestion_preserves_text_and_other_filters() {
+        let mut catalog = Catalog::default();
+        for (file, labels) in [
+            ("a.md", "[Work/Plan, team, TEAM, 'One Two']"),
+            ("b.md", "[Team]"),
+        ] {
+            catalog.insert(
+                file.into(),
+                Card::read(
+                    file,
+                    &format!("---\ntype: Note\ntitle: Pilot\ntags: {labels}\n---\n"),
+                ),
+            );
+        }
+        let first = &catalog.suggestions("")[0];
+        assert_eq!((first.tag.as_str(), first.count), ("team", 2));
+        assert_eq!(catalog.suggestions("#work #te")[0].count, 1);
+        assert!(catalog.suggestions("#missing ").is_empty());
+        let next = &catalog.suggestions("pilot #team #wo")[0];
+        assert_eq!(next.query, "pilot #team #Work/Plan ");
+        assert_eq!(catalog.search(&next.query), ["a.md"]);
+        let more = &catalog.suggestions(&next.query)[0];
+        assert_eq!(more.query, "pilot #team #Work/Plan #\"One Two\" ");
+        assert_eq!(catalog.search(&more.query), ["a.md"]);
+        assert!(catalog.suggestions(&more.query).is_empty());
+        assert_eq!(catalog.suggestions("TE")[0].query, "#team ");
+        catalog.insert("b.md".into(), Card::default());
+        assert_eq!(catalog.suggestions("#te")[0].count, 1);
+    }
+
     #[test]
     fn numeric_tags_keep_their_spelling_and_reserved_names_are_exact() {
         let header = "---\ntype: Note\ntags: [1.10, 1.1]\n---\n";

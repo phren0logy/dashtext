@@ -224,3 +224,17 @@ fn group_migration_and_direct_shares_preserve_local_edits() {
         "# Same\nfirst"
     );
 }
+
+#[test]
+fn separate_return_keeps_the_exact_reply_and_unfinished_capture() {
+    let phone = Phone::new();
+    let pending = "Unrelated capture  \n";
+    let reply = "Cedar test 417 🌱  \r\nMeet in the garden.\n";
+    phone.call(json!({"op":"stash","text":pending}));
+    let saved = phone.call(json!({"op":"save","text":reply}));
+    let reopened = phone.call(json!({"op":"open","id":saved["id"]}));
+    assert_eq!(reopened["text"], reply);
+    let inbox = phone.call(json!({"op":"inbox"}));
+    assert_eq!(inbox["pending"], pending);
+    assert_eq!(inbox["items"].as_array().unwrap().len(), 1);
+}

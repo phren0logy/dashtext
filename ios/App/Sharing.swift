@@ -3,6 +3,7 @@ import SwiftUI
 struct SharedCaptureControls: View {
     let pending: String
     @Binding var loading: Bool
+    let openDraft: (String) -> Void
     let review: (String) -> Void
     @Environment(\.scenePhase) private var phase
     @State private var shares: [URL] = []
@@ -40,11 +41,14 @@ struct SharedCaptureControls: View {
                 problem = "Couldn’t check for shared text."
             }
         }
-        .confirmationDialog("Append to your unfinished capture?", isPresented: Binding(
+        .confirmationDialog("Save separately or append to your unfinished capture?", isPresented: Binding(
             get: { incoming != nil }, set: { if !$0 { incoming = nil } }
         ), presenting: incoming) { item in
+            Button("Save as Separate Draft") { saveSeparately(item) }
             Button("Append and Review") { importText(item) }
             Button("Cancel", role: .cancel) {}
+        } message: { item in
+            Text(verbatim: String(item.text.prefix(180)))
         }
         .alert("Quick Capture", isPresented: Binding(
             get: { problem != nil }, set: { if !$0 { problem = nil } }
@@ -79,17 +83,35 @@ struct SharedCaptureControls: View {
             case .failure(let error):
                 problem = error.localizedDescription
             case .success:
-                // Keep the handoff until the recoverable capture is durable.
-                if let file = item.file {
-                    do {
-                        try FileManager.default.removeItem(at: file)
-                        shares.removeAll { $0 == file }
-                    } catch {
-                        problem = "The text is in Quick Capture, but the shared copy could not be cleared."
-                    }
-                }
+                clearDelivered(item)
                 review(combined)
             }
+        }
+    }
+
+    private func saveSeparately(_ item: Incoming) {
+        guard !loading else { return }
+        loading = true
+        Library.request(["op": "save", "text": item.text], as: Entry.self) { result in
+            loading = false
+            switch result {
+            case .failure(let error):
+                problem = error.localizedDescription
+            case .success(let entry):
+                clearDelivered(item)
+                openDraft(entry.id)
+            }
+        }
+    }
+
+    // Clear only this handoff, and only after the library acknowledges the write.
+    private func clearDelivered(_ item: Incoming) {
+        guard let file = item.file else { return }
+        do {
+            try FileManager.default.removeItem(at: file)
+            shares.removeAll { $0 == file }
+        } catch {
+            problem = "The text was saved, but the shared copy could not be cleared."
         }
     }
 }

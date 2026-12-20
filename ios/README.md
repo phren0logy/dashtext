@@ -101,8 +101,7 @@ profiles. A host-only Smoke build can share out but cannot receive shares.
   by title, text or tag. The ID suffix distinguishes identical titles. If
   the draft changes during the write, review and retry.
 - Choose **Review later** to queue text. Open Dashtext and tap the incoming
-  tray button to review it in Quick Capture. Confirm before combining it
-  with unfinished writing.
+  tray button. If you have unfinished writing, **Save as Separate Draft** opens a new Inbox draft and preserves the unfinished capture. **Append and Review** combines the two texts. Cancel keeps the incoming share queued.
 
 In the editor, use **Share** for current text, just the selection, or a
 **Markdown File**. A long press on a draft row shares the saved version.
@@ -131,9 +130,8 @@ in the model provider’s history. Save the original before leaving Dashtext.
    a seed exchange on March 6 at 10 AM in the Cedar Room. Send explicitly.
 3. Use **Share response** on the individual reply. Check for private commentary
    or extra text before sharing. Choose Dashtext, then **Review later**.
-4. Open the incoming tray. Review and save as a separate Inbox draft.
-   Keep any unfinished capture separate. Compare with the original before
-   accepting changes.
+4. In **Inbox**, tap the incoming tray. If Quick Capture is occupied, choose **Save as Separate Draft**. Otherwise review the new capture and save it. Confirm the original and any unfinished writing remain intact.
+5. To compare a reply against a Markdown original, use **Share → Save OKF Note… → Choose Saved Destination**. Select the folder containing the original, tap its filename, check the preview and choose **Save Current Draft as Separate Proposal**. Open **Review** in the same collection and check the source.
 
 This is a manual handoff through the [T3 composer](https://github.com/pingdotgg/t3code/blob/f8bb70f05e99ebe10e4c8548f7be11e2237e4fb5/apps/mobile/src/features/sharing/IncomingShareProvider.tsx).
 The [reply share action](https://github.com/pingdotgg/t3code/blob/f8bb70f05e99ebe10e4c8548f7be11e2237e4fb5/apps/mobile/src/features/threads/ThreadFeed.tsx#L664-L683)
@@ -184,11 +182,15 @@ The folder must support hard links and exact readback. Some Files providers may 
 
 **Inbox** holds your drafts and incoming shares. Open **Collections** to browse a folder directly from Files. **Review** filters that same folder to drafts, overdue or unrecognized freshness dates and possible conflict copies. Tap a proposal and expand **Source** to compare it with the current linked Markdown file in the same folder when available. Browsing leaves the files and your private library unchanged.
 
+For a nonempty proposal with a readable source in the same folder, choose **Accept into Inbox** to open a new draft or **Revise flagged copy** to flag it for further editing. Both keep the proposal’s full Markdown. **Reject locally** records a decision without creating a draft. Neither file is rewritten. Decisions apply on this device to the exact versions compared. Select the proposal again to see the decision or **Reopen review**. Earlier copies remain in the library and follow your usual draft sync settings.
+
 In **Collections**, filter by filename, title or tag. For example, `pilot #work #team` requires the text “pilot” and both tags. A parent tag includes descendants such as `work/design`. The search uses local metadata, never body text. Plain files and files without readable metadata remain listed by filename.
+
+Tap a suggested tag to add it, then add another to narrow results. Counts reflect direct tag assignments on notes matching the completed filters. **Switch Collection** recalls a bookmark. **Local label** helps distinguish Personal, Project and Shared folders without changing permissions. **Forget Collection** removes only the browsing entry. **Forget Destination** in the save sheet clears its separate selection. Neither operation changes queued saves.
 
 ### Using SyncUp
 
-For [Portable Context Pilot 01](../README.md#portable-context-pilot-01-and-syncthing), pair your devices in SyncUp and Syncthing and share a dedicated local folder with file watching enabled. Keep a separate folder per tester. Open **Collections → Choose Folder to Browse…** and pick **On My iPhone → SyncUp → your folder → Inbox**. An ordinary local folder also works. This choice only grants access for browsing and explicit saves. **Forget Folder** removes the bookmark. Rechoose the folder if access expires.
+For [Portable Context Pilot 01](../README.md#portable-context-pilot-01-and-syncthing), pair your devices in SyncUp and Syncthing and share a dedicated local folder with file watching enabled. Keep a separate folder per tester. Open **Collections → Add Folder…** and pick **On My iPhone → SyncUp → your folder → Inbox**. An ordinary local folder also works. This choice only grants access for browsing and explicit saves. **Forget Collection** removes the browsing bookmark. Rechoose the folder if access expires.
 
 From a draft, open **Share → Save OKF Note…** and check the bookmarked path. **Save New Note Here** writes the entire draft. To share only an excerpt with another app, select it in the editor and choose **Share Selection**. Check the destination and text before sending. Keep any response in a separate draft. Tap an original filename in Live Inbox, review its preview and use **Save Current Draft as Separate Proposal** to write the response alongside it with a relative source link. A warning triangle marks possible conflict copies. Compare them before acting.
 
@@ -256,6 +258,10 @@ swiftc -import-objc-header ffi/dashtext.h App/Library.swift App/OKFInbox.swift T
 "$out/inbox"
 swiftc -import-objc-header ffi/dashtext.h App/Library.swift App/OKFInbox.swift App/OKFQueue.swift Tests/OKFQueueTests.swift ffi/target/debug/libdashtext_mobile.a -o "$out/okf"
 "$out/okf"
+swiftc App/OKFFolders.swift Tests/OKFFoldersTests.swift -o "$out/folders"
+"$out/folders"
+swiftc -target arm64-apple-macosx14.0 -import-objc-header ffi/dashtext.h App/Library.swift App/OKFInbox.swift App/OKFQueue.swift Share/SharedInbox.swift Share/ShareImport.swift Tests/HandoffTests.swift ffi/target/debug/libdashtext_mobile.a -o "$out/handoff"
+"$out/handoff"
 swiftc App/SyncBatch.swift Tests/SyncBatchTests.swift -o "$out/check"
 "$out/check"
 swiftc App/DraftExport.swift Tests/DraftExportTests.swift -o "$out/export"

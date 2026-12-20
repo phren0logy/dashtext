@@ -26,12 +26,25 @@ struct OKFSheet: View {
     @State private var notice: String?
     @State private var saved = false
     @Environment(\.scenePhase) private var phase
-    @AppStorage("okf.browse.bookmark") private var bookmark = Data()
+    @AppStorage("okf.browse.bookmark") private var legacyBookmark = Data()
+    @AppStorage("okf.folders.v1") private var folderData = Data()
+
+    private var folders: OKFFolders? {
+        if folderData.isEmpty { return OKFFolders(legacy: legacyBookmark) }
+        return try? JSONDecoder().decode(OKFFolders.self, from: folderData)
+    }
+
+    private var bookmark: Data {
+        guard let folders else { return Data() }
+        return mode == .save ? folders.outgoing : folders.current
+    }
     @State private var browsing = false
     @State private var search = ""
     @State private var matches: [String] = []
+    @State private var suggestions: [Library.Filter.Suggestion] = []
     @State private var failed = false
     @State private var filtering = false
+    @State private var reviewEditor: Document?
     @State private var selected: String?
     @State private var snapshot: OKFInbox?
     @State private var destination: URL?
@@ -44,7 +57,7 @@ struct OKFSheet: View {
     }
 
     private var filter: Library.Filter {
-        Library.Filter(query: search.trimmingCharacters(in: .whitespacesAndNewlines),
+        Library.Filter(query: search,
                        cards: snapshot?.cards ?? [:])
     }
 
@@ -60,6 +73,20 @@ struct OKFSheet: View {
             TextField("Filter by filename, title or #tag", text: $search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
+            if !suggestions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(suggestions, id: \.tag) { choice in
+                            Button {
+                                search = choice.query
+                            } label: {
+                                Text(verbatim: "#\(choice.tag) · \(choice.count)")
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
         }
         let names = filtered(snapshot)
         if filtering {
@@ -95,6 +122,11 @@ struct OKFSheet: View {
                     }
                 }
                 Text(verbatim: preview).textSelection(.enabled)
+                if mode == .review, let original = snapshot.original {
+                    ReviewControls(folder: destination, name: name, text: preview,
+                                   original: original, editor: $reviewEditor)
+                        .id([destination.path, name, preview, original.name, original.text].map { Data($0.utf8) })
+                }
                 if mode == .save {
                     Button("Save Current Draft as Separate Proposal") {
                         send(destination, fromBrowser: true, source: name)
@@ -120,12 +152,8 @@ struct OKFSheet: View {
                     if mode == .review {
                         Text("Proposals, overdue notes and conflict copies in this collection.")
                     }
-                    Button("Choose Folder to Browse…") {
-                        browsing = true
-                        choosing = true
-                    }
+                    folderControls
                     if !bookmark.isEmpty {
-                        Button("Forget Folder") { resetFolder() }
                         if let folderError { Text(folderError) }
                         if let destination, let snapshot {
                             Text(destination.path).font(.caption)
@@ -138,7 +166,7 @@ struct OKFSheet: View {
                 } header: {
                     Text(mode == .save ? "Live Inbox" : "Collection folder")
                 } footer: {
-                    Text("Choose a local folder such as SyncUp’s Inbox. Dashtext remembers it and checks for changes while this sheet is active. A warning marks a possible conflict. Only UTF-8 notes up to 64 KiB can be previewed.")
+                    Text("Dashtext checks this folder while visible. Labels are local and do not change sharing. Saved destinations and pending notes stay separate. A warning marks a possible conflict. Only UTF-8 notes up to 64 KiB can be previewed.")
                 }
                 if mode == .save && !pending.isEmpty {
                     Section("Pending notes") {
@@ -162,6 +190,7 @@ struct OKFSheet: View {
                 if mode == .save { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             }
 
+            .sheet(item: $reviewEditor) { Editor(document: $0) }
             .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
                 switch result {
                 case .success(let folder):
@@ -172,16 +201,20 @@ struct OKFSheet: View {
             .task(id: filter) {
                 let request = filter
                 matches = []
+                suggestions = []
                 failed = false
                 filtering = !request.query.isEmpty
-                guard filtering else { return }
+                guard mode == .collections, !request.cards.isEmpty else { filtering = false; return }
                 defer { if !Task.isCancelled { filtering = false } }
                 do {
-                    try await Task.sleep(for: .milliseconds(140))
-                    let names = try await Task.detached(priority: .userInitiated) {
-                        try request.matches()
+                    if filtering { try await Task.sleep(for: .milliseconds(140)) }
+                    let results = try await Task.detached(priority: .userInitiated) {
+                        try request.results()
                     }.value
-                    if !Task.isCancelled { matches = names }
+                    if !Task.isCancelled {
+                        matches = results.names
+                        suggestions = results.suggestions
+                    }
                 } catch {
                     if !Task.isCancelled { failed = true }
                 }
@@ -189,6 +222,7 @@ struct OKFSheet: View {
             .onChange(of: bookmark) {
                 search = ""
                 matches = []
+                suggestions = []
                 selected = nil
                 snapshot = nil
                 destination = nil
@@ -215,12 +249,63 @@ struct OKFSheet: View {
         if let old = snapshot { snapshot = OKFInbox(names: old.names, preview: nil, cards: old.cards) }
     }
 
-    private func resetFolder() {
-        bookmark = Data()
-        destination = nil
-        selected = nil
-        snapshot = nil
-        folderError = nil
+    @ViewBuilder
+    private var folderControls: some View {
+        if let folders {
+            if !folders.entries.isEmpty {
+                Menu {
+                    ForEach(folders.entries) { entry in
+                        Button {
+                            updateFolders {
+                                if mode == .save { $0.outgoing = entry.bookmark }
+                                else { $0.select(entry) }
+                            }
+                        } label: {
+                            let title = entry.label.rawValue + " · " + entry.path
+                            if entry.bookmark == bookmark { Label(title, systemImage: "checkmark") }
+                            else { Text(verbatim: title) }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Text(mode == .save ? "Choose Saved Destination" : "Switch Collection")
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down").accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+            }
+            Button(mode == .save ? "Choose Folder to Browse…" : "Add Folder…") {
+                browsing = true
+                choosing = true
+            }
+            if mode != .save, let current = folders.entries.first {
+                Picker("Local label", selection: Binding(
+                    get: { current.label },
+                    set: { value in updateFolders { $0.label(value) } }
+                )) {
+                    ForEach(OKFFolders.Label.allCases, id: \.self) { label in
+                        Text(label.rawValue).tag(label)
+                    }
+                }
+                if destination == nil { Text(verbatim: current.path).font(.caption) }
+                Button("Forget Collection") { updateFolders { $0.forgetCurrent() } }
+            } else if mode == .save && !bookmark.isEmpty {
+                Button("Forget Destination") { updateFolders { $0.outgoing = Data() } }
+            }
+        } else {
+            Text("Couldn’t read saved folders.")
+        }
+    }
+
+    private func updateFolders(_ edit: (inout OKFFolders) -> Void) {
+        guard var updated = folders else { return }
+        edit(&updated)
+        do {
+            folderData = try JSONEncoder().encode(updated)
+            legacyBookmark = Data()
+        } catch { notice = error.localizedDescription }
     }
 
     private func remember(_ folder: URL) {
@@ -232,8 +317,10 @@ struct OKFSheet: View {
         do {
             let data = try folder.bookmarkData(options: .minimalBookmark,
                 includingResourceValuesForKeys: nil, relativeTo: nil)
-            resetFolder()
-            bookmark = data
+            updateFolders {
+                if mode == .save { $0.outgoing = data }
+                else { $0.remember(data, path: folder.standardizedFileURL.path) }
+            }
         } catch { notice = error.localizedDescription }
     }
 

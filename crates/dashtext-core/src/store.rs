@@ -4,6 +4,7 @@ mod deletion;
 mod import;
 mod ingestion;
 mod organize;
+pub mod review;
 mod scratchpad;
 mod sync;
 use std::path::Path;
