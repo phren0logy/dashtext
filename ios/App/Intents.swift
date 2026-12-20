@@ -5,14 +5,6 @@ extension Notification.Name {
     static let shortcutFinished = Notification.Name("Dashtext.shortcutFinished")
 }
 
-extension SharedInbox {
-    static func shortcutQueue() throws -> SharedInbox {
-        let root = try FileManager.default.url(for: .applicationSupportDirectory,
-            in: .userDomainMask, appropriateFor: nil, create: true)
-        return SharedInbox(directory: root.appendingPathComponent("ShortcutReviews", isDirectory: true))
-    }
-}
-
 private func performRequest<T: Decodable>(_ fields: [String: String], as: T.Type) async throws -> T {
     try await withCheckedThrowingContinuation { continuation in
         Library.request(fields, as: T.self) { continuation.resume(with: $0) }

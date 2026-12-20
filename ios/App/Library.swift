@@ -83,7 +83,7 @@ enum Library {
             in: .userDomainMask, appropriateFor: nil, create: true)
     }
 
-    private static func databaseURL(in folder: URL) throws -> URL {
+    private static func databaseURL(in folder: URL, recovering: Bool = false) throws -> URL {
         let local = folder.appendingPathComponent("library.db")
         #if SHARED_LIBRARY || SHARE_EXTENSION
         guard let root = FileManager.default.containerURL(
@@ -98,7 +98,7 @@ enum Library {
         // Only the host may initialize the group database. Preserve the original
         // for rollback. Never silently import a stale snapshot over a live library.
         let marker = folder.appendingPathComponent("shared-library-initialized")
-        if !FileManager.default.fileExists(atPath: database.path) {
+        if !recovering && !FileManager.default.fileExists(atPath: database.path) {
             guard !FileManager.default.fileExists(atPath: marker.path) else {
                 throw LibraryError(error: "The shared library is missing. Restore it before continuing.")
             }
@@ -116,7 +116,14 @@ enum Library {
     private static func perform<T: Decodable>(_ fields: [String: String], as: T.Type) throws -> T {
         let folder = try supportFolder()
         let database = try databaseURL(in: folder)
+        #if SHARE_EXTENSION
+        // Do not let a share write land between the safety snapshot and replacement.
+        let result = try withRecoveryLock(database, exclusive: false) {
+            try call(database.path, fields, as: T.self)
+        }
+        #else
         let result = try call(database.path, fields, as: T.self)
+        #endif
         #if SHARED_LIBRARY
         let marker = folder.appendingPathComponent("shared-library-initialized")
         if !FileManager.default.fileExists(atPath: marker.path) {
@@ -126,7 +133,52 @@ enum Library {
         return result
     }
 
-    private static func call<T: Decodable>(_ path: String, _ fields: [String: String], as: T.Type) throws -> T {
+    #if os(iOS)
+    private static func withRecoveryLock<T>(_ database: URL, exclusive: Bool,
+                                            _ body: () throws -> T) throws -> T {
+        let path = database.deletingLastPathComponent().appendingPathComponent("restore.lock").path
+        let fd = Darwin.open(path, O_CREAT | O_RDWR, 0o600)
+        guard fd >= 0 else { throw LibraryError(error: "Cannot lock shared storage.") }
+        defer { Darwin.close(fd) }
+        guard flock(fd, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0 else {
+            throw LibraryError(error: "Shared library is busy. Try again shortly.")
+        }
+        return try body()
+    }
+    #endif
+
+    static func recoveryDirectory() throws -> URL {
+        try databaseURL(in: supportFolder(), recovering: true).deletingLastPathComponent()
+    }
+
+    static func snapshotSource() throws -> URL {
+        try queue.sync { try databaseURL(in: supportFolder()) }
+    }
+
+    // Only explicit recovery blocks the writer. Wait for outstanding network
+    // work without letting a new sync or an editor save overtake the restore.
+    static func recover(from source: URL, safety: (URL) throws -> Void) throws {
+        try queue.sync {
+            try syncQueue.sync {
+                let folder = try supportFolder()
+                let database = try databaseURL(in: folder, recovering: true)
+                func replace() throws {
+                    if FileManager.default.fileExists(atPath: database.path) {
+                        try safety(database)
+                    }
+                    _ = try call(database.path, ["op": "restoreBackup", "source": source.path],
+                                 as: Acknowledged.self)
+                }
+                #if os(iOS)
+                try withRecoveryLock(database, exclusive: true, replace)
+                #else
+                try replace()
+                #endif
+            }
+        }
+    }
+
+    static func call<T: Decodable>(_ path: String, _ fields: [String: String], as: T.Type) throws -> T {
         if fields["op"] == "backup", let target = fields["target"] {
             return try call(target, ["op": "migrate", "source": path], as: T.self)
         }

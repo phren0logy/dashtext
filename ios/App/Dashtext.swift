@@ -9,6 +9,7 @@ struct DashtextApp: App {
                 OKFSheet(mode: .collections).tabItem { Label("Collections", systemImage: "folder") }
                 OKFSheet(mode: .review).tabItem { Label("Review", systemImage: "eye") }
             }
+            .modifier(DailySnapshots())
         }
     }
 }
@@ -134,7 +135,7 @@ struct InboxView: View {
             .sheet(item: $export, onDismiss: reload) { DraftShareSheet(snapshot: $0) }
             .sheet(item: $tagging, onDismiss: reload) { TagSheet(item: $0) }
         }
-        .automaticDraftSync(editing: editor != nil || tagging != nil, onChange: reload)
+        .automaticDraftSync(editing: editor != nil || tagging != nil || settings, onChange: reload)
     }
 
     @ViewBuilder

@@ -278,30 +278,39 @@ impl Store {
 
     /// Opens the library at `path`, creating and migrating it as needed.
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_file(path, false)
+    }
+
+    /// Save the old schema beside the live library before a mobile upgrade.
+    pub fn open_with_migration_backup(path: &Path) -> Result<Self> {
+        Self::open_file(path, true)
+    }
+
+    fn open_file(path: &Path, protect: bool) -> Result<Self> {
         let conn = Connection::open(path)?;
         // Before anything that takes a lock: another process (the app, or
         // `dashtext new`) may be creating or migrating the same library.
         conn.busy_timeout(BUSY_TIMEOUT)?;
         enable_wal(&conn)?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
-        Self::init(conn)
+        Self::init(conn, protect.then_some(path))
     }
 
     /// Opens a private, empty library that lives only in memory.
     #[cfg(test)]
     fn open_in_memory() -> Result<Self> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, None)
     }
 
-    fn init(conn: Connection) -> Result<Self> {
+    fn init(conn: Connection, live: Option<&Path>) -> Result<Self> {
         conn.busy_timeout(BUSY_TIMEOUT)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let mut store = Self { conn };
-        store.migrate()?;
+        store.migrate(live)?;
         Ok(store)
     }
 
-    fn migrate(&mut self) -> Result<()> {
+    fn migrate(&mut self, live: Option<&Path>) -> Result<()> {
         let supported = i64::try_from(MIGRATIONS.len()).unwrap_or(i64::MAX);
         // An up-to-date reader (e.g. the bar) need not wait for an active writer.
         let version: i64 = self
@@ -317,6 +326,12 @@ impl Store {
         let found: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if found > supported {
             return Err(StoreError::NewerSchema { found, supported });
+        }
+
+        if let Some(path) = live.filter(|_| found > 0 && found < supported) {
+            // Keep the writer lock until migration commits. A second, read-only
+            // connection can see the committed WAL without missing a later write.
+            backup::before_migration(path, found)?;
         }
 
         for (version, sql) in (1_i64..).zip(MIGRATIONS).skip_while(|(v, _)| *v <= found) {
@@ -817,7 +832,7 @@ mod tests {
             .expect("version");
         let id = DraftId::new();
         conn.execute("INSERT INTO drafts(id,content,created_at,modified_at,accessed_at) VALUES(?1,'legacy',1,2,3)",[id.to_string()]).expect("seed");
-        let store = Store::init(conn).expect("migrate");
+        let store = Store::init(conn, None).expect("migrate");
         let draft = store.existing_draft(id).expect("read");
         assert_eq!(draft.content(), "legacy");
         assert!(draft.tags().is_empty());

@@ -44,6 +44,13 @@ struct OKFFolders: Codable, Equatable {
         entries[0].label = value
     }
 
+    // Restoring a label does not grant access or override a newer choice.
+    mutating func fillLabels(_ labels: [String: Label]) {
+        for index in entries.indices where entries[index].label == .none {
+            entries[index].label = labels[entries[index].path] ?? .none
+        }
+    }
+
     mutating func forgetCurrent() {
         if !entries.isEmpty { entries.removeFirst() }
     }

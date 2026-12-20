@@ -50,6 +50,7 @@ struct PhoneSettings: View {
                     }
                 }
                 Section {
+                    NavigationLink("Backups & Recovery") { RecoveryView() }
                     if preparing {
                         ProgressView("Preparing backup…")
                     } else {

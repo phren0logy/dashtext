@@ -35,7 +35,7 @@ impl std::fmt::Display for LibraryReport {
     }
 }
 
-fn copy(source: &Path, destination: &Path) -> Result<Store> {
+fn snapshot(source: &Path, destination: &Path) -> Result<Connection> {
     let input = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     input.busy_timeout(BUSY_TIMEOUT)?;
     let version: i64 = input.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -48,7 +48,51 @@ fn copy(source: &Path, destination: &Path) -> Result<Store> {
     output.pragma_update(None, "trusted_schema", "OFF")?;
     Backup::new(&input, &mut output)?.run_to_completion(256, Duration::from_millis(1), None)?;
     output.pragma_update(None, "journal_mode", "DELETE")?;
-    Store::init(output)
+    Ok(output)
+}
+
+fn copy(source: &Path, destination: &Path) -> Result<Store> {
+    Store::init(snapshot(source, destination)?, None)
+}
+
+pub(super) fn before_migration(path: &Path, version: i64) -> Result<()> {
+    let destination = path.with_file_name(format!(
+        "library-before-v{version}-{}.db",
+        uuid::Uuid::now_v7()
+    ));
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let temp = NamedTempFile::new_in(parent)?;
+    let original = snapshot(path, temp.path())?;
+    check_integrity(&original)?;
+    drop(original);
+    // Exercise migrations on a throwaway copy while preserving the original schema.
+    Store::verify_library(temp.path())?;
+    publish(temp, &destination, parent)
+}
+
+fn publish(temp: NamedTempFile, destination: &Path, parent: &Path) -> Result<()> {
+    temp.as_file().sync_all()?;
+    temp.persist_noclobber(destination)
+        .map_err(io::Error::from)?;
+    #[cfg(unix)]
+    fs::File::open(parent)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = parent;
+    Ok(())
+}
+
+fn check_integrity(conn: &Connection) -> Result<()> {
+    let status: String = conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+    if status != "ok" {
+        return Err(StoreError::Corrupt(status));
+    }
+    if conn.prepare("PRAGMA foreign_key_check")?.exists([])? {
+        return Err(StoreError::Corrupt("broken library references".into()));
+    }
+    Ok(())
 }
 
 impl Store {
@@ -107,24 +151,36 @@ impl Store {
             ));
         }
         drop(store);
-        temp.as_file().sync_all()?;
-        temp.persist_noclobber(destination)
-            .map_err(io::Error::from)?;
-        #[cfg(unix)]
-        fs::File::open(parent)?.sync_all()?;
+        publish(temp, destination, parent)?;
+        Ok(report)
+    }
+
+    /// Restore after the caller has quiesced sync and saved a safety snapshot.
+    /// Keep existing file handles valid, including those of the share extension.
+    pub fn restore_library(source: &Path, destination: &Path) -> Result<LibraryReport> {
+        if !destination.try_exists()? {
+            return Self::backup_library(source, destination);
+        }
+        // Verify, migrate and strip client access on a private copy before
+        // acquiring a write lock on the live library.
+        let stage = tempfile::tempdir()?;
+        let prepared = stage.path().join("verified.db");
+        let report = Self::backup_library(source, &prepared)?;
+        let input = Connection::open_with_flags(prepared, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let mut live = Connection::open_with_flags(destination, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        live.busy_timeout(BUSY_TIMEOUT)?;
+        // One SQLite transaction. Dropping an unfinished backup rolls back the
+        // write on contention instead of retrying forever on the library queue.
+        if Backup::new(&input, &mut live)?.step(-1)? != rusqlite::backup::StepResult::Done {
+            return Err(StoreError::InvalidOperation(
+                "Library busy. Retry the restore.",
+            ));
+        }
         Ok(report)
     }
 
     fn validate(&self) -> Result<LibraryReport> {
-        let status: String = self
-            .conn
-            .query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
-        if status != "ok" {
-            return Err(StoreError::Corrupt(status));
-        }
-        if self.conn.prepare("PRAGMA foreign_key_check")?.exists([])? {
-            return Err(StoreError::Corrupt("broken library references".into()));
-        }
+        check_integrity(&self.conn)?;
         if self.conn.table_exists(None, "draft_tombstones")? {
             self.validate_tombstones()?;
         }
@@ -386,5 +442,70 @@ mod tests {
                 .expect("migrated")
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn mobile_upgrade_preserves_the_old_schema_and_committed_wal_once() {
+        let dir = tempfile::tempdir().expect("directory");
+        let path = dir.path().join("library.db");
+        let db = Connection::open(&path).expect("open");
+        db.pragma_update(None, "journal_mode", "WAL").expect("WAL");
+        db.execute_batch(MIGRATIONS.first().expect("first"))
+            .expect("schema");
+        db.pragma_update(None, "user_version", 1).expect("version");
+        db.execute(
+            "INSERT INTO settings VALUES ('capture.buffer', 'unfinished')",
+            [],
+        )
+        .expect("stash");
+
+        for _ in 0..2 {
+            Store::open_with_migration_backup(&path).expect("upgrade");
+        }
+        let copies: Vec<_> = fs::read_dir(dir.path())
+            .expect("directory")
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("library-before-v1-")
+            })
+            .collect();
+        assert_eq!(copies.len(), 1);
+        let old = Connection::open(copies.first().expect("copy").path()).expect("open snapshot");
+        assert_eq!(
+            old.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+                .expect("old schema"),
+            1
+        );
+        assert_eq!(
+            old.query_row("SELECT value FROM settings", [], |row| row
+                .get::<_, String>(0))
+                .expect("old stash"),
+            "unfinished"
+        );
+    }
+
+    #[test]
+    fn failed_mobile_snapshot_blocks_migration() {
+        let dir = tempfile::tempdir().expect("directory");
+        let path = dir.path().join("library.db");
+        let db = Connection::open(&path).expect("open");
+        db.execute_batch(MIGRATIONS.first().expect("first"))
+            .expect("schema");
+        db.pragma_update(None, "user_version", 1).expect("version");
+        db.execute(
+            "INSERT INTO settings VALUES ('capture.buffer', CAST(x'ff' AS TEXT))",
+            [],
+        )
+        .expect("damage stash");
+        assert!(Store::open_with_migration_backup(&path).is_err());
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+                .expect("old schema"),
+            1
+        );
+        assert!(!db.table_exists(None, "revisions").expect("original schema"));
     }
 }

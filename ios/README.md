@@ -198,6 +198,44 @@ As on desktop, `index.md` and `log.md` are excluded. The preview retains optiona
 
 The sheet checks direct Markdown files every three seconds while active and immediately on resume. It never imports files into your library. SyncUp controls replication. iOS may suspend it, so foreground SyncUp to let it catch up, then return to Dashtext. No continuous mode is required. Check the receiving folder before assuming delivery or retrying. Local verification gives no guarantee of background delivery. The optional Rust sync below is independent.
 
+## Backups and recovery
+
+Open **Settings → Backups & Recovery** to see verified copies on this iPhone.
+**Back Up Now** makes a local snapshot. While active, Dashtext checks on
+foreground entry and hourly for a new day. It keeps the newest copy for
+each of seven days and four weeks with activity. A copy can represent both.
+Deleting the app removes local copies. Before a schema upgrade, the phone
+also verifies and preserves a separate original-schema database. If that
+fails the migration stops.
+
+**Set Up Encrypted Backups** creates a recovery key. Save it in a password
+manager, confirm it and choose a synced or network folder in Files. Setup,
+daily snapshots and **Back Up to Files Now** each write a new encrypted
+file. Dashtext verifies the bytes in Files. Check delivery on another device
+before relying on the provider, especially before deleting the app. Manage
+old encrypted copies in Files. Turning off backups forgets the device key.
+Keep the saved key for older copies.
+
+To recover, select a local copy or enter the key and choose **Preview
+Encrypted Backup…**. Check the date and counts. **Replace Library** replaces
+drafts, history, tags and unfinished capture. It first verifies a safety copy
+of any current library and keeps the three latest such copies. Automatic
+sync stays off. Check the result before reconnecting to peers.
+
+Full snapshots also merge pending shares, Shortcut reviews and queued
+Markdown exports by ID. They fill unset punctuation preferences and missing
+labels for matching collections. Folder access, Tailscale credentials and
+encryption keys stay local. Choose folders again on a new device. Retry
+pending exports explicitly. If the library restores but writing pending
+files fails, keep the backup and retry after fixing storage access.
+
+Use **Settings → Save Backup to Files…** to export an unencrypted library
+snapshot. Choose a private location. It includes drafts, tags, history and
+unfinished capture text. Tailscale credentials stay on your phone.
+
+Use **Preview Library from Files…** for your own trusted database exports.
+These older files omit pending queues and phone preferences.
+
 ## Optional foreground sync
 
 Build for an actual iPhone with the Xcode build setting
@@ -206,10 +244,6 @@ Build for an actual iPhone with the Xcode build setting
 The embedded node also requires Go 1.27.5. Set `GO` to the Go executable
 if Xcode cannot find it. An older Go installation with automatic toolchain
 selection can fetch the module’s required version.
-
-Use **Settings → Save Backup to Files…** to export an unencrypted library
-snapshot. Choose a private location. It includes drafts, tags, history and
-unfinished capture text. Tailscale credentials stay on your phone.
 
 Settings also lets you adjust Apple dictation punctuation, check microphone
 and speech permissions, and follow the Wispr Flow setup guide for Shortcuts.
@@ -262,6 +296,12 @@ swiftc App/OKFFolders.swift Tests/OKFFoldersTests.swift -o "$out/folders"
 "$out/folders"
 swiftc -target arm64-apple-macosx14.0 -import-objc-header ffi/dashtext.h App/Library.swift App/OKFInbox.swift App/OKFQueue.swift Share/SharedInbox.swift Share/ShareImport.swift Tests/HandoffTests.swift ffi/target/debug/libdashtext_mobile.a -o "$out/handoff"
 "$out/handoff"
+swiftc App/EncryptedBackup.swift Tests/EncryptedBackupTests.swift -o "$out/encrypted"
+"$out/encrypted"
+for test in BackupExtrasTests SnapshotTests; do
+  swiftc -target arm64-apple-macosx14.0 -import-objc-header ffi/dashtext.h App/Library.swift App/OKFInbox.swift App/OKFQueue.swift App/OKFFolders.swift Share/SharedInbox.swift App/BackupExtras.swift App/Snapshots.swift Tests/"$test".swift ffi/target/debug/libdashtext_mobile.a -o "$out/$test"
+  "$out/$test"
+done
 swiftc App/SyncBatch.swift Tests/SyncBatchTests.swift -o "$out/check"
 "$out/check"
 swiftc App/DraftExport.swift Tests/DraftExportTests.swift -o "$out/export"
@@ -276,6 +316,16 @@ synthetic notes and relaunch the app. Set `UDID` to that simulator’s ID.
 ```sh
 xcodebuild test -project Dashtext.xcodeproj -scheme Dashtext \
   -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO
+```
+
+Run recovery separately on a new, empty simulator named `DashPhase-*`.
+The test replaces its library and checks the safety copy after relaunch.
+Use the new simulator’s ID for `UDID`.
+
+```sh
+xcodebuild test -project Dashtext.xcodeproj -scheme Dashtext \
+  -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO \
+  -only-testing:DashtextUITests/RecoveryTests DASHTEXT_PHONE_SYNC=NO
 ```
 
 The bridge has its own Cargo workspace so desktop builds do not link mobile

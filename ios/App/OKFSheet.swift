@@ -179,6 +179,12 @@ struct OKFSheet: View {
                                     Text(item.filename).font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
+                            // A restored outbox may refer to a provider path on
+                            // another phone. Keep the full note accessible offline.
+                            DisclosureGroup("View Pending Markdown") {
+                                Text(verbatim: String(decoding: item.bytes, as: UTF8.self))
+                                    .textSelection(.enabled)
+                            }
                         }
                     }
                 }

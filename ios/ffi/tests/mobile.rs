@@ -238,3 +238,36 @@ fn separate_return_keeps_the_exact_reply_and_unfinished_capture() {
     assert_eq!(inbox["pending"], pending);
     assert_eq!(inbox["items"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn backup_preview_and_restore_support_missing_and_open_libraries() {
+    let original = Phone::new();
+    let target = Phone::new();
+    let source = original.0.path().join("library.db");
+    let live = target.0.path().join("library.db");
+    original.call(json!({"op":"capture","text":"Recovered"}));
+    original.call(json!({"op":"stash","text":"unfinished"}));
+    let expected = original.call(json!({"op":"inbox"}));
+    let sender = dashtext_core::Store::open(&source).unwrap();
+    sender.add_client("old client", &[17; 32]).unwrap();
+    let report = target.call(json!({"op":"verifyBackup","source":source}));
+    assert!(report["report"].as_str().unwrap().starts_with("1 drafts"));
+    assert!(!live.exists());
+
+    let restore = || target.call(json!({"op":"restoreBackup","source":source}));
+    assert_eq!(restore(), report);
+    assert_eq!(target.call(json!({"op":"inbox"})), expected);
+    let opened = dashtext_core::Store::open(&live).unwrap();
+    target.call(json!({"op":"stash","text":"different"}));
+    let bad = target.0.path().join("bad.db");
+    std::fs::write(&bad, b"broken").unwrap();
+    for op in ["verifyBackup", "restoreBackup"] {
+        assert!(target.call(json!({"op":op,"source":bad}))["error"].is_string());
+        assert_eq!(opened.capture_state().unwrap().0, "different");
+    }
+    assert_eq!(restore(), report);
+    assert_eq!(opened.capture_state().unwrap().0, "unfinished");
+    assert!(sender.recognizes_client(&[17; 32]).unwrap());
+    assert!(!opened.recognizes_client(&[17; 32]).unwrap());
+    assert_eq!(target.call(json!({"op":"inbox"})), expected);
+}

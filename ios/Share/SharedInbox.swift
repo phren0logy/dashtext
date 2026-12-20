@@ -40,3 +40,11 @@ struct SharedInbox {
         existing.isEmpty ? text : existing + (existing.hasSuffix("\n") ? "" : "\n") + text
     }
 }
+
+extension SharedInbox {
+    static func shortcutQueue() throws -> SharedInbox {
+        let root = try FileManager.default.url(for: .applicationSupportDirectory,
+            in: .userDomainMask, appropriateFor: nil, create: true)
+        return SharedInbox(directory: root.appendingPathComponent("ShortcutReviews", isDirectory: true))
+    }
+}

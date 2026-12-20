@@ -74,6 +74,14 @@ enum Request {
         peer: Option<String>,
         private: Option<std::path::PathBuf>,
     },
+    #[serde(rename = "verifyBackup")]
+    VerifyBackup {
+        source: std::path::PathBuf,
+    },
+    #[serde(rename = "restoreBackup")]
+    RestoreBackup {
+        source: std::path::PathBuf,
+    },
     Migrate {
         source: std::path::PathBuf,
     },
@@ -169,7 +177,13 @@ fn execute(path: &Path, request: Request) -> Result<Value, Box<dyn std::error::E
         Store::backup_library(&source, path)?;
         return Ok(json!({}));
     }
-    let store = Store::open(path)?;
+    if let Request::VerifyBackup { source } = request {
+        return Ok(json!({"report": Store::verify_library(&source)?.to_string()}));
+    }
+    if let Request::RestoreBackup { source } = request {
+        return Ok(json!({"report": Store::restore_library(&source, path)?.to_string()}));
+    }
+    let store = Store::open_with_migration_backup(path)?;
     Ok(match request {
         #[cfg(feature = "phone-sync")]
         Request::Sync { peer, private } => {
@@ -183,7 +197,11 @@ fn execute(path: &Path, request: Request) -> Result<Value, Box<dyn std::error::E
                 peer.as_deref(),
             )?
         }
-        Request::Filter { .. } | Request::Migrate { .. } | Request::Discover { .. } => {
+        Request::Filter { .. }
+        | Request::VerifyBackup { .. }
+        | Request::RestoreBackup { .. }
+        | Request::Migrate { .. }
+        | Request::Discover { .. } => {
             return Err("Invalid request.".into());
         }
         Request::Targets { query } => {
