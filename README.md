@@ -647,9 +647,11 @@ Dashtext draws with the GPU through Vulkan. Without a Vulkan driver (in many VMs
 
 ### Dashtext ignores both typing and clicks on Wayland
 
-A compositor can advertise multiple groups of input devices, called seats. If the keyboard and pointer work in other apps, check whether the compositor added a virtual seat. The Omarchy package prefers the session’s `XDG_SEAT`, then `seat0`, then the first compatible seat. Adding a virtual seat later leaves the keyboard on the selected seat. If that seat disappears, restart Dashtext.
+A compositor can advertise multiple groups of input devices, called seats. If the keyboard and pointer work in other apps, check whether the compositor added a virtual seat. The Omarchy package uses one seat at a time. It prefers the session’s `XDG_SEAT`, then `seat0`, then the first seat the compositor listed. It skips a seat with no keyboard or pointer while another has one.
 
-For the same behavior in a local Linux build, run `tools/build-primary-seat --profile release-fast`, then `just test-seats`. This builds `target/primary-seat/release-fast/dashtext` using a temporary copy of GPUI. A plain Cargo build still uses upstream seat selection.
+Adding a virtual seat leaves input on the current seat. If the current seat disappears or loses its devices, Dashtext moves to another. It moves back when the preferred seat returns. You don’t need to restart it.
+
+For the same behavior in a local Linux build, run `tools/build-primary-seat --profile release-fast`, then `just test-seats`. This builds `target/primary-seat/release-fast/dashtext` using a temporary copy of GPUI. A plain Cargo build still uses upstream seat selection. There, an added virtual seat can take over input until you restart Dashtext without it.
 
 ### Building runs out of memory
 

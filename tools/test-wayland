@@ -192,6 +192,12 @@ sys.exit(sum(bool(s["capabilities"] & 2) for s in json.load(sys.stdin)) != int(s
     exit 0
 fi
 
+# Remove the seat in use, or add a preferred one, while the app is running.
+if [[ ${2:-} == --seat-removed || ${2:-} == --seat-returns ]]; then
+    python3 tools/test-seats.py "$bin" "$2"
+    exit
+fi
+
 # Opt in with tools/test-wayland BINARY --local-ai PORT MODEL [WAIT_SECONDS].
 # Use a trusted offline server. Even a loopback endpoint could forward requests.
 if [[ ${2:-} == --local-ai ]]; then

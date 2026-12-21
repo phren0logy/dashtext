@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Linux build that selects the session's Wayland seat before binding input devices.
+"""Linux build that takes input from the session's Wayland seat and follows it.
 
-Run tools/build-primary-seat --profile release-fast, then tools/test-wayland
-target/primary-seat/release-fast/dashtext --seat-before and again with
---seat-after and --seat-named. Prefer XDG_SEAT, then seat0, then the first usable seat.
-It cannot switch seats or recover if the compositor removes that seat.
+Run tools/build-primary-seat --profile release-fast, then just test-seats.
+Prefer XDG_SEAT, then seat0, then the first seat, skipping seats without a
+keyboard or pointer. If that seat goes away, use another until it returns.
+tools/primary-seat.patch is a commit for gpui-fast at REV, limited to gpui_linux.
 """
 
 import json
