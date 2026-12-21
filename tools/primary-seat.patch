@@ -1,552 +1,78 @@
-diff --git a/crates/gpui_linux/src/fast/mod.rs b/crates/gpui_linux/src/fast/mod.rs
-index c8483dd..d53be16 100644
---- a/crates/gpui_linux/src/fast/mod.rs
-+++ b/crates/gpui_linux/src/fast/mod.rs
-@@ -8,3 +8,6 @@
- 
- #[cfg(any(feature = "wayland", feature = "x11"))]
- pub(crate) mod composition;
-+
-+#[cfg(feature = "wayland")]
-+pub(crate) use crate::linux::fast_wayland_seat as wayland_seat;
-diff --git a/crates/gpui_linux/src/fast/wayland_seat.rs b/crates/gpui_linux/src/fast/wayland_seat.rs
-new file mode 100644
-index 0000000..2fea8f7
---- /dev/null
-+++ b/crates/gpui_linux/src/fast/wayland_seat.rs
-@@ -0,0 +1,457 @@
-+//! Takes input from one of the compositor's seats, and moves to another when it goes away.
-+//!
-+//! A compositor may advertise several `wl_seat`s: Sway one per configured seat or
-+//! `ext_transient_seat_v1`, Hyprland one per plugin that drives a window by itself. Upstream has a
-+//! single seat and binds each one it hears of in place of the last, so an extra seat takes the
-+//! keyboard and pointer from the one the user is typing on.
-+//!
-+//! Here every seat stays bound, which is how its name and capabilities are learned, and the best
-+//! one ([`Seats::best`]) is the client's. When that changes, because a seat came, went, got its
-+//! name, or gained or lost its devices, the windows are told that the old seat's keyboard and
-+//! pointer left, its objects are released, and the new seat's take their place. A client still has
-+//! one seat at a time.
-+//!
-+//! This file is a child of `linux::wayland::client`, whose private state it replaces, and is
-+//! reached as `crate::fast::wayland_seat`.
-+
-+use gpui::{Modifiers, ModifiersChangedEvent, MouseUpEvent, PlatformInput, point, px};
-+use wayland_client::{
-+    Connection, Dispatch, Proxy, QueueHandle, WEnum,
-+    globals::{Global, GlobalList},
-+    protocol::{
-+        wl_data_device, wl_keyboard, wl_pointer,
-+        wl_registry::WlRegistry,
-+        wl_seat::{self, WlSeat},
-+    },
-+};
-+use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3;
-+
-+use super::{SerialTracker, WaylandClientStatePtr, wl_seat_version};
-+
-+/// The name logind and most compositors give the seat a session starts on.
-+const DEFAULT_SEAT: &str = "seat0";
-+
-+/// The seats the compositor advertises, oldest first, and the one input is taken from.
-+pub(crate) struct Seats<S = WlSeat> {
-+    advertised: Vec<Seat<S>>,
-+    /// Registry name of the seat whose devices the client holds.
-+    selected: Option<u32>,
-+    /// `XDG_SEAT`, the seat of the login session.
-+    session_seat: Option<String>,
-+    /// Name of the first seat, remembered so that it is still preferred if it comes back last.
-+    first_seat: Option<String>,
-+}
-+
-+struct Seat<S> {
-+    global: u32,
-+    proxy: S,
-+    name: Option<String>,
-+    capabilities: wl_seat::Capability,
-+}
-+
-+impl Default for Seats {
-+    fn default() -> Self {
-+        Self::new(std::env::var("XDG_SEAT").ok())
-+    }
-+}
-+
-+impl<S: Clone + PartialEq> Seats<S> {
-+    fn new(session_seat: Option<String>) -> Self {
-+        Self {
-+            advertised: Vec::new(),
-+            selected: None,
-+            session_seat,
-+            first_seat: None,
-+        }
-+    }
-+
-+    fn add(&mut self, global: u32, proxy: S) {
-+        self.advertised.push(Seat {
-+            global,
-+            proxy,
-+            name: None,
-+            capabilities: wl_seat::Capability::empty(),
-+        });
-+    }
-+
-+    fn remove(&mut self, global: u32) -> Option<S> {
-+        let index = self
-+            .advertised
-+            .iter()
-+            .position(|seat| seat.global == global)?;
-+        Some(self.advertised.remove(index).proxy)
-+    }
-+
-+    fn update(&mut self, proxy: &S, event: &wl_seat::Event) {
-+        let Some(seat) = self.advertised.iter_mut().find(|seat| seat.proxy == *proxy) else {
-+            return;
-+        };
-+        match event {
-+            wl_seat::Event::Name { name } => {
-+                seat.name = Some(name.clone());
-+                self.first_seat.get_or_insert_with(|| name.clone());
-+            }
-+            wl_seat::Event::Capabilities {
-+                capabilities: WEnum::Value(capabilities),
-+            } => seat.capabilities = *capabilities,
-+            _ => {}
-+        }
-+    }
-+
-+    /// The seat to take input from: one with a keyboard or a pointer before one without, then the
-+    /// login session's, `seat0`, the first the compositor advertised, and the oldest that is left.
-+    fn best(&self) -> Option<&Seat<S>> {
-+        let preferred = [
-+            self.session_seat.as_deref(),
-+            Some(DEFAULT_SEAT),
-+            self.first_seat.as_deref(),
-+        ];
-+        self.advertised.iter().min_by_key(|seat| {
-+            let usable = seat
-+                .capabilities
-+                .intersects(wl_seat::Capability::Keyboard | wl_seat::Capability::Pointer);
-+            let rank = preferred
-+                .iter()
-+                .position(|name| name.is_some() && *name == seat.name.as_deref())
-+                .unwrap_or(preferred.len());
-+            (!usable, rank)
-+        })
-+    }
-+}
-+
-+/// Binds a seat advertised at startup.
-+pub(crate) fn bind(
-+    seats: &mut Seats,
-+    globals: &GlobalList,
-+    global: &Global,
-+    qh: &QueueHandle<WaylandClientStatePtr>,
-+) {
-+    bind_global(seats, globals.registry(), global.name, global.version, qh);
-+}
-+
-+fn bind_global(
-+    seats: &mut Seats,
-+    registry: &WlRegistry,
-+    global: u32,
-+    version: u32,
-+    qh: &QueueHandle<WaylandClientStatePtr>,
-+) {
-+    match wl_seat_version(version) {
-+        Ok(version) => seats.add(global, registry.bind(global, version, qh, ())),
-+        Err(error) => log::error!("ignoring {error}"),
-+    }
-+}
-+
-+/// The seat to start on, before any of them has sent its name.
-+pub(crate) fn initial(seats: &mut Seats) -> Option<WlSeat> {
-+    let seat = seats.best()?;
-+    let (global, proxy) = (seat.global, seat.proxy.clone());
-+    seats.selected = Some(global);
-+    Some(proxy)
-+}
-+
-+/// Binds a seat advertised after startup.
-+pub(crate) fn added(
-+    this: &mut WaylandClientStatePtr,
-+    registry: &WlRegistry,
-+    global: u32,
-+    version: u32,
-+    conn: &Connection,
-+    qh: &QueueHandle<WaylandClientStatePtr>,
-+) {
-+    let client = this.get_client();
-+    let mut state = client.borrow_mut();
-+    bind_global(&mut state.fast_seats, registry, global, version, qh);
-+    drop(state);
-+    select_best(this, conn, qh);
-+}
-+
-+/// Forgets a global that went away, if it is a seat.
-+pub(crate) fn removed(
-+    this: &mut WaylandClientStatePtr,
-+    global: u32,
-+    conn: &Connection,
-+    qh: &QueueHandle<WaylandClientStatePtr>,
-+) {
-+    let client = this.get_client();
-+    let mut state = client.borrow_mut();
-+    let Some(seat) = state.fast_seats.remove(global) else {
-+        return;
-+    };
-+    // Requests can still name the client's seat, so that one lives until another replaces it.
-+    if state.wl_seat != seat {
-+        seat.release();
-+    }
-+    drop(state);
-+    select_best(this, conn, qh);
-+}
-+
-+/// Notes a seat's name or capabilities. Returns whether upstream should handle the event, which it
-+/// does for the capabilities of the seat input is taken from.
-+pub(crate) fn event(
-+    this: &mut WaylandClientStatePtr,
-+    seat: &WlSeat,
-+    event: &wl_seat::Event,
-+    conn: &Connection,
-+    qh: &QueueHandle<WaylandClientStatePtr>,
-+) -> bool {
-+    let client = this.get_client();
-+    client.borrow_mut().fast_seats.update(seat, event);
-+    // A seat that is selected here is handed its capabilities, this event's among them.
-+    !select_best(this, conn, qh) && client.borrow().wl_seat == *seat
-+}
-+
-+/// Moves the client to the best seat. Returns whether that is another seat than before.
-+fn select_best(
-+    this: &mut WaylandClientStatePtr,
-+    conn: &Connection,
-+    qh: &QueueHandle<WaylandClientStatePtr>,
-+) -> bool {
-+    let client = this.get_client();
-+    let best = {
-+        let state = client.borrow();
-+        let best = state.fast_seats.best();
-+        if best.map(|seat| seat.global) == state.fast_seats.selected {
-+            return false;
-+        }
-+        best.map(|seat| (seat.global, seat.proxy.clone(), seat.capabilities))
-+    };
-+    release_devices(this, conn, qh);
-+
-+    let mut state = client.borrow_mut();
-+    let Some((global, seat, capabilities)) = best else {
-+        log::warn!("the compositor removed its last seat; waiting for another");
-+        state.fast_seats.selected = None;
-+        return true;
-+    };
-+    state.fast_seats.selected = Some(global);
-+    let previous = std::mem::replace(&mut state.wl_seat, seat.clone());
-+    if !state
-+        .fast_seats
-+        .advertised
-+        .iter()
-+        .any(|seat| seat.proxy == previous)
-+    {
-+        previous.release();
-+    }
-+    state.globals.seat = seat.clone();
-+    for window in state.windows.values() {
-+        window.state.borrow_mut().globals.seat = seat.clone();
-+    }
-+    state.data_device = state
-+        .globals
-+        .data_device_manager
-+        .as_ref()
-+        .map(|manager| manager.get_data_device(&seat, qh, ()));
-+    state.primary_selection = state
-+        .globals
-+        .primary_selection_manager
-+        .as_ref()
-+        .map(|manager| manager.get_device(&seat, qh, ()));
-+    drop(state);
-+
-+    // Upstream's handler creates the seat's keyboard, text input and pointer.
-+    let capabilities = WEnum::Value(capabilities);
-+    let event = wl_seat::Event::Capabilities { capabilities };
-+    dispatch(this, &seat, event, conn, qh);
-+    true
-+}
-+
-+/// Hands `event` to upstream's handler as if the compositor had sent it.
-+fn dispatch<I: Proxy>(
-+    this: &mut WaylandClientStatePtr,
-+    proxy: &I,
-+    event: I::Event,
-+    conn: &Connection,
-+    qh: &QueueHandle<WaylandClientStatePtr>,
-+) where
-+    WaylandClientStatePtr: Dispatch<I, ()>,
-+{
-+    <WaylandClientStatePtr as Dispatch<I, ()>>::event(this, proxy, event, &(), conn, qh);
-+}
-+
-+/// Releases everything that belongs to the client's seat. The compositor sends no more events for
-+/// a seat it removed, so upstream's handlers are given the leave events first: they clear the
-+/// focus, stop the key repeat and end a composition or a file drag.
-+fn release_devices(
-+    this: &mut WaylandClientStatePtr,
-+    conn: &Connection,
-+    qh: &QueueHandle<WaylandClientStatePtr>,
-+) {
-+    let client = this.get_client();
-+    let mut state = client.borrow_mut();
-+    state.modifiers = Modifiers::default();
-+    state.repeat.current_keycode = None;
-+    let capslock = state.capslock;
-+    let pressed_button = state.button_pressed.take();
-+    let mouse_window = state.mouse_focused_window.clone();
-+    let keyboard_window = state.keyboard_focused_window.clone();
-+    let pointer = state.wl_pointer.clone();
-+    let keyboard = state.wl_keyboard.clone();
-+    let text_input = state.text_input.clone();
-+    let data_device = state.data_device.clone();
-+    drop(state);
-+
-+    let serial = 0;
-+    if let Some((window, pointer)) = mouse_window.zip(pointer) {
-+        if let Some(button) = pressed_button {
-+            // Ends a drag or a selection. Outside the window, so that nothing is clicked.
-+            window.handle_input(PlatformInput::MouseUp(MouseUpEvent {
-+                button,
-+                position: point(px(-1.0), px(-1.0)),
-+                modifiers: Modifiers::default(),
-+                click_count: 1,
-+            }));
-+        }
-+        let surface = window.surface();
-+        let event = wl_pointer::Event::Leave { serial, surface };
-+        dispatch(this, &pointer, event, conn, qh);
-+    }
-+    if let Some((window, keyboard)) = keyboard_window.zip(keyboard) {
-+        window.handle_input(PlatformInput::ModifiersChanged(ModifiersChangedEvent {
-+            modifiers: Modifiers::default(),
-+            capslock,
-+        }));
-+        let surface = window.surface();
-+        if let Some(text_input) = text_input {
-+            let surface = surface.clone();
-+            let event = zwp_text_input_v3::Event::Leave { surface };
-+            dispatch(this, &text_input, event, conn, qh);
-+        }
-+        let event = wl_keyboard::Event::Leave { serial, surface };
-+        dispatch(this, &keyboard, event, conn, qh);
-+    }
-+    if let Some(data_device) = data_device {
-+        let event = wl_data_device::Event::Leave;
-+        dispatch(this, &data_device, event, conn, qh);
-+    }
-+
-+    let mut state = client.borrow_mut();
-+    if let Some(pinch_gesture) = state.pinch_gesture.take() {
-+        pinch_gesture.destroy();
-+    }
-+    if let Some(cursor_shape_device) = state.cursor_shape_device.take() {
-+        cursor_shape_device.destroy();
-+    }
-+    if let Some(pointer) = state.wl_pointer.take() {
-+        pointer.release();
-+    }
-+    if let Some(text_input) = state.text_input.take() {
-+        text_input.destroy();
-+    }
-+    if let Some(keyboard) = state.wl_keyboard.take() {
-+        keyboard.release();
-+    }
-+    state.clipboard.set_offer(None);
-+    for offer in state.data_offers.drain(..) {
-+        offer.inner.destroy();
-+    }
-+    if let Some(data_device) = state.data_device.take() {
-+        data_device.release();
-+    }
-+    state.clipboard.set_primary_offer(None);
-+    if let Some(offer) = state.primary_data_offer.take() {
-+        offer.inner.destroy();
-+    }
-+    if let Some(primary_selection) = state.primary_selection.take() {
-+        primary_selection.destroy();
-+    }
-+    state.ime_pre_edit = None;
-+    state.continuous_scroll_delta = None;
-+    state.discrete_scroll_delta = None;
-+    state.scroll_event_received = false;
-+    // The compositor checks a serial against the seat it was sent for.
-+    state.serial_tracker = SerialTracker::new();
-+}
-+
-+#[cfg(test)]
-+mod tests {
-+    use super::{Seats, WEnum, wl_seat};
-+
-+    /// Seats that stand for their proxies by number, as the client's handlers drive them.
-+    fn seats(session_seat: Option<&str>) -> Seats<u32> {
-+        Seats::new(session_seat.map(str::to_owned))
-+    }
-+
-+    fn add(seats: &mut Seats<u32>, global: u32, name: &str) {
-+        seats.add(global, global);
-+        let name = name.to_owned();
-+        seats.update(&global, &wl_seat::Event::Name { name });
-+        plug(seats, global, wl_seat::Capability::Keyboard);
-+    }
-+
-+    fn plug(seats: &mut Seats<u32>, global: u32, capabilities: wl_seat::Capability) {
-+        let capabilities = WEnum::Value(capabilities);
-+        seats.update(&global, &wl_seat::Event::Capabilities { capabilities });
-+    }
-+
-+    fn best(seats: &Seats<u32>) -> Option<u32> {
-+        seats.best().map(|seat| seat.global)
-+    }
-+
-+    #[test]
-+    fn seats_are_preferred_by_name_in_any_order() {
-+        for names in [["seat0", "agent", "desk"], ["desk", "agent", "seat0"]] {
-+            let mut default = seats(None);
-+            let mut session = seats(Some("desk"));
-+            for (global, name) in names.into_iter().enumerate() {
-+                add(&mut default, global as u32, name);
-+                add(&mut session, global as u32, name);
-+            }
-+            let position = |name| names.iter().position(|other| *other == name);
-+            assert_eq!(best(&default).map(|it| it as usize), position("seat0"));
-+            assert_eq!(best(&session).map(|it| it as usize), position("desk"));
-+        }
-+    }
-+
-+    #[test]
-+    fn an_added_seat_leaves_the_first_one_selected() {
-+        // Hyprland names its own seat after itself, whatever XDG_SEAT says.
-+        let mut seats = seats(Some("seat0"));
-+        add(&mut seats, 1, "Hyprland");
-+        seats.add(71, 71);
-+        assert_eq!(best(&seats), Some(1), "before the seat has a name");
-+        add(&mut seats, 72, "Cua-Agent");
-+        assert_eq!(best(&seats), Some(1));
-+    }
-+
-+    #[test]
-+    fn a_removed_seat_falls_back_and_is_preferred_again_when_it_returns() {
-+        for name in ["seat0", "Hyprland"] {
-+            let mut seats = seats(None);
-+            add(&mut seats, 1, name);
-+            add(&mut seats, 2, "first-agent");
-+            add(&mut seats, 3, "second-agent");
-+            assert_eq!(seats.remove(1), Some(1));
-+            assert_eq!(best(&seats), Some(2));
-+            assert_eq!(seats.remove(1), None);
-+            // The compositor gives a seat that returns a new global.
-+            add(&mut seats, 4, name);
-+            assert_eq!(best(&seats), Some(4));
-+        }
-+    }
-+
-+    #[test]
-+    fn the_last_seat_can_be_removed_and_replaced() {
-+        let mut seats = seats(None);
-+        add(&mut seats, 1, "seat0");
-+        seats.remove(1);
-+        assert_eq!(best(&seats), None);
-+        add(&mut seats, 2, "agent");
-+        assert_eq!(best(&seats), Some(2));
-+    }
-+
-+    #[test]
-+    fn a_seat_without_devices_gives_way_until_it_has_some() {
-+        let mut seats = seats(None);
-+        add(&mut seats, 1, "seat0");
-+        add(&mut seats, 2, "agent");
-+        plug(&mut seats, 1, wl_seat::Capability::Touch);
-+        assert_eq!(best(&seats), Some(2));
-+        plug(&mut seats, 1, wl_seat::Capability::Pointer);
-+        assert_eq!(best(&seats), Some(1));
-+        plug(&mut seats, 1, wl_seat::Capability::empty());
-+        plug(&mut seats, 2, wl_seat::Capability::empty());
-+        assert_eq!(best(&seats), Some(1), "with no devices anywhere");
-+    }
-+}
-diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
-index 326dc28..ad0733b 100644
 --- a/crates/gpui_linux/src/linux/wayland/client.rs
 +++ b/crates/gpui_linux/src/linux/wayland/client.rs
-@@ -350,12 +350,16 @@ pub struct Output {
-     pub subpixel: Option<wl_output::Subpixel>,
+@@ -898,6 +898,50 @@
+     Ok(socket_path)
  }
- 
-+#[path = "../../fast/wayland_seat.rs"]
-+pub(crate) mod fast_wayland_seat;
+
++// Query names only when there are multiple usable seats. Do this before
++// creating the keyboard, data devices and cursor so they share a single seat.
++struct SeatNames(Vec<(u32, String)>);
 +
- pub(crate) struct WaylandClientState {
-     serial_tracker: SerialTracker,
-     globals: Globals,
-     pub gpu_context: GpuContext,
-     pub compositor_gpu: Option<CompositorGpuHint>,
-     wl_seat: wl_seat::WlSeat, // TODO: Multi seat support
-+    fast_seats: crate::fast::wayland_seat::Seats,
-     wl_pointer: Option<wl_pointer::WlPointer>,
-     pinch_gesture: Option<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1>,
-     pinch_scale: f32,
-@@ -960,7 +964,7 @@ impl WaylandConnection {
++impl Dispatch<wl_seat::WlSeat, u32> for SeatNames {
++    fn event(
++        state: &mut Self,
++        _: &wl_seat::WlSeat,
++        event: wl_seat::Event,
++        id: &u32,
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++        if let wl_seat::Event::Name { name } = event {
++            state.0.push((*id, name));
++        }
++    }
++}
++
++fn choose_seat(conn: &Connection, globals: &GlobalList) -> anyhow::Result<u32> {
++    let candidates = globals.contents().with_list(|list| {
++        list.iter()
++            .filter(|g| g.interface == "wl_seat")
++            .filter_map(|g| Some((g.name, wl_seat_version(g.version).ok()?)))
++            .collect::<Vec<_>>()
++    });
++    let &(first, _) = candidates.first().context("no compatible Wayland seat")?;
++    if candidates.len() == 1 {
++        return Ok(first);
++    }
++    let mut queue = conn.new_event_queue::<SeatNames>();
++    let probes: Vec<_> = candidates.iter().map(|&(id, version)| {
++        globals.registry().bind::<wl_seat::WlSeat, _, _>(id, version, &queue.handle(), id)
++    }).collect();
++    let mut names = SeatNames(Vec::new());
++    queue.roundtrip(&mut names)?;
++    for probe in probes {
++        probe.release();
++    }
++    let preferred = std::env::var("XDG_SEAT").unwrap_or_default();
++    let find = |wanted: &str| names.0.iter().find(|(_, name)| name == wanted).map(|x| x.0);
++    Ok(find(&preferred).or_else(|| find("seat0")).unwrap_or(first))
++}
++
+ fn wl_seat_version(version: u32) -> anyhow::Result<u32> {
+     // We rely on the wl_pointer.frame event
+     const WL_SEAT_MIN_VERSION: u32 = 5;
+@@ -960,6 +1004,7 @@
              .context("failed to initialize Wayland registry")?;
          let qh = event_queue.handle();
- 
--        let mut seat: Option<wl_seat::WlSeat> = None;
-+        let mut fast_seats = crate::fast::wayland_seat::Seats::default();
+
++        let chosen = choose_seat(&conn, &globals)?;
+         let mut seat: Option<wl_seat::WlSeat> = None;
          #[allow(clippy::mutable_key_type)]
          let mut in_progress_outputs = HashMap::default();
-         #[allow(clippy::mutable_key_type)]
-@@ -969,12 +973,7 @@ impl WaylandConnection {
+@@ -968,7 +1013,7 @@
+         globals.contents().with_list(|list| -> anyhow::Result<()> {
              for global in list {
                  match &global.interface[..] {
-                     "wl_seat" => {
--                        seat = Some(globals.registry().bind::<wl_seat::WlSeat, _, _>(
--                            global.name,
--                            wl_seat_version(global.version)?,
--                            &qh,
--                            (),
--                        ));
-+                        crate::fast::wayland_seat::bind(&mut fast_seats, &globals, global, &qh);
-                     }
-                     "wl_output" => {
-                         let output = globals.registry().bind::<wl_output::WlOutput, _, _>(
-@@ -997,7 +996,8 @@ impl WaylandConnection {
- 
-         let (frame_ping, frame_ping_source) =
-             calloop::ping::make_ping().context("failed to create Wayland frame ping")?;
--        let seat = seat.context("Wayland compositor does not provide wl_seat")?;
-+        let seat = crate::fast::wayland_seat::initial(&mut fast_seats)
-+            .context("Wayland compositor does not provide wl_seat")?;
-         let foreground_executor = common.borrow().foreground_executor.clone();
-         let background_executor = common.borrow().background_executor.clone();
-         let globals = Globals::new(
-@@ -1027,6 +1027,7 @@ impl WaylandConnection {
-             gpu_context,
-             compositor_gpu,
-             wl_seat: seat,
-+            fast_seats,
-             wl_pointer: None,
-             wl_keyboard: None,
-             pinch_gesture: None,
-@@ -1549,7 +1550,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
-         registry: &wl_registry::WlRegistry,
-         event: wl_registry::Event,
-         _: &GlobalListContents,
--        _: &Connection,
-+        fast_conn: &Connection,
-         qh: &QueueHandle<Self>,
-     ) {
-         let client = this.get_client();
-@@ -1562,18 +1563,8 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
+-                    "wl_seat" => {
++                    "wl_seat" if global.name == chosen => {
+                         seat = Some(globals.registry().bind::<wl_seat::WlSeat, _, _>(
+                             global.name,
+                             wl_seat_version(global.version)?,
+@@ -1561,20 +1606,7 @@
+                 interface,
                  version,
              } => match &interface[..] {
-                 "wl_seat" => {
+-                "wl_seat" => {
 -                    let Ok(version) = wl_seat_version(version) else {
 -                        log::error!("ignoring wl_seat below the required version");
 -                        return;
@@ -559,46 +85,8 @@ index 326dc28..ad0733b 100644
 -                    }
 -                    state.wl_seat.release();
 -                    state.wl_seat = registry.bind::<wl_seat::WlSeat, _, _>(name, version, qh, ());
-+                    drop(state);
-+                    crate::fast::wayland_seat::added(this, registry, name, version, fast_conn, qh);
-                 }
+-                }
++                // Keep the selected seat when an auxiliary input seat appears.
                  "wl_output" => {
                      let Ok(version) = wl_output_version(version) else {
-@@ -1589,7 +1580,9 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
-                 }
-                 _ => {}
-             },
--            wl_registry::Event::GlobalRemove { name: _ } => {
-+            wl_registry::Event::GlobalRemove { name } => {
-+                drop(state);
-+                crate::fast::wayland_seat::removed(this, name, fast_conn, qh);
-                 // TODO: handle global removal
-             }
-             _ => {}
-@@ -1900,9 +1893,12 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
-         seat: &wl_seat::WlSeat,
-         event: wl_seat::Event,
-         _: &(),
--        _: &Connection,
-+        fast_conn: &Connection,
-         qh: &QueueHandle<Self>,
-     ) {
-+        if !crate::fast::wayland_seat::event(state, seat, &event, fast_conn, qh) {
-+            return;
-+        }
-         if let wl_seat::Event::Capabilities {
-             capabilities: WEnum::Value(capabilities),
-         } = event
-diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
-index 293decb..f4d2c3a 100644
---- a/crates/gpui_linux/src/linux/wayland/window.rs
-+++ b/crates/gpui_linux/src/linux/wayland/window.rs
-@@ -544,7 +544,7 @@ impl WaylandSurfaceState {
- 
- #[derive(Clone)]
- pub struct WaylandWindowStatePtr {
--    state: Rc<RefCell<WaylandWindowState>>,
-+    pub(super) state: Rc<RefCell<WaylandWindowState>>,
-     callbacks: Rc<RefCell<Callbacks>>,
-     frame_loop: Rc<Cell<FrameLoop>>,
-     frame_ping: Ping,
+                         log::error!("ignoring wl_output below the required version");
