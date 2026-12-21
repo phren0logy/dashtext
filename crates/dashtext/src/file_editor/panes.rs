@@ -297,12 +297,15 @@ mod tests {
         fs::write(&p, "Outside").expect("peer");
         cx.update_window(handle.into(), |_, w, c| {
             view.update(c, |editor, c| {
-                let Some(Pane::Preview(state)) = &editor.pane else {
-                    panic!("expected preview")
+                let source = match &editor.pane {
+                    Some(Pane::Preview(state)) => {
+                        Some(state.read(c).rendered_text().source().to_owned())
+                    }
+                    _ => None,
                 };
                 assert_eq!(
-                    state.read(c).rendered_text().source(),
-                    editor.input.read(c).value().as_ref()
+                    source.as_deref(),
+                    Some(editor.input.read(c).value().as_ref())
                 );
                 editor.refresh_disk(c);
                 editor.compare(None, w, c);

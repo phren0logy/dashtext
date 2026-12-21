@@ -2,3 +2,10 @@
 package = "dashtext"
 bin = "dashtext"
 reason = "shipped desktop application"
+
+[[override]]
+lint = "hawk::unnecessary_public"
+crate = "dashtext_core"
+item = "store::Store::open_with_migration_backup"
+level = "expect"
+reason = "called by the iOS app in ios/ffi, which is outside this workspace"

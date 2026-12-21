@@ -235,10 +235,10 @@ impl MarkdownFile {
 /// A top-level Markdown heading, including its subsections. Offsets exclude BOM.
 #[derive(Debug, serde::Serialize)]
 pub struct Section {
-    pub title: String,
-    pub depth: u8,
-    pub line: usize,
-    pub range: Range<usize>,
+    title: String,
+    depth: u8,
+    line: usize,
+    range: Range<usize>,
 }
 
 #[must_use]
