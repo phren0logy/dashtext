@@ -24,7 +24,9 @@ class Recipes(unittest.TestCase):
         current = aur["recipe"]("0.15.0", 1, False, "a" * 64)
         self.assertIn("CARGO_NET_OFFLINE=true tools/build-primary-seat", current)
         self.assertEqual(current.count("target/primary-seat/release-fast/dashtext"), 2)
+        self.assertIn("vendor/okf-index/LICENSE", current)
         legacy = aur["recipe"]("0.14.0", 1, False, "a" * 64)
+        self.assertNotIn("okf-index", legacy)
         self.assertNotIn("primary-seat", legacy)
         self.assertEqual(legacy.count("target/release-fast/dashtext"), 2)
 

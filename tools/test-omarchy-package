@@ -46,7 +46,12 @@ awk '
     END { exit bad }
 ' "$tmp/files"
 require files usr/share/applications/app.dashtext.Dashtext.desktop
-require files usr/share/licenses/$name/LICENSE
+for license in LICENSE tailnet-sync.LICENSE okf-index.LICENSE; do
+    require files "usr/share/licenses/$name/$license"
+done
+for entry in Edit Review Share; do
+    require files "usr/share/applications/app.dashtext.Dashtext.$entry.desktop"
+done
 for asset in integration.py dashtext.lua dashtext.json.tpl phren0logy.dashtext/{manifest.json,BarWidget.qml,Panel.js,reader.py,i18n/en.json}; do
     require files "usr/share/dashtext/omarchy/$asset"
 done
