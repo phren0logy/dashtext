@@ -2061,25 +2061,43 @@ mod tests {
         }
     }
 
+    // Call right after a save. A middle edit replaces the preview, so the first
+    // value covers a full parse and a frame that measures every block. GPUI
+    // releases those layout nodes at the end of the following frame. Draw that
+    // frame here, or the first Page Up is charged for the cleanup.
+    fn measure_refresh(
+        cx: &mut TestAppContext,
+        window: WindowHandle<Root>,
+    ) -> (Duration, Duration) {
+        use std::time::Instant;
+        let start = Instant::now();
+        cx.run_until_parked();
+        let refresh = start.elapsed();
+        let start = Instant::now();
+        cx.update_window(window.into(), |_, w, c| w.render_frame(c))
+            .expect("frame after refresh");
+        (refresh, start.elapsed())
+    }
+
     fn measure_paging(
         cx: &mut TestAppContext,
         window: WindowHandle<Root>,
     ) -> (Duration, Duration, Duration) {
         use std::time::Instant;
+        let key = gpui_kit::Keystroke::parse("pageup").expect("key");
+        // Unlike press, this draws no frame before the key.
         let mut page = || {
             let start = Instant::now();
             cx.update_window(window.into(), |_, w, c| {
-                w.press("pageup", c);
-                w.render_frame(c);
+                w.dispatch_keystroke(key.clone(), c);
             })
             .expect("scroll");
             cx.run_until_parked();
             start.elapsed()
         };
         let page_up = page();
-        // The first frame can include a preview refresh after save.
-        // Measure continued paging separately, then drain the delayed
-        // preview follow once, as when the reader releases the key.
+        // Drain the delayed preview follow once, as when the reader
+        // releases the key.
         let mut pages: [Duration; 5] = std::array::from_fn(|_| page());
         pages.sort_unstable();
         let paging = pages[2];
@@ -2100,7 +2118,7 @@ mod tests {
 
         let _dir = test_support::init(cx, &[]);
         let (window, editor) = open(cx);
-        for repeats in [4, 1024] {
+        for repeats in [16, 1024, 4096] {
             let text = "# Notes\n\n- [ ] Follow up with café staff about next week’s menu.\n\n"
                 .repeat(repeats);
             // Start each size with an empty preview cache, like a fresh draft.
@@ -2182,10 +2200,10 @@ mod tests {
                         start.elapsed()
                     })
                 });
-                cx.run_until_parked();
+                let (refresh, next_frame) = measure_refresh(cx, window);
                 let (page_up, paging, follow) = measure_paging(cx, window);
                 eprintln!(
-                    "{} bytes preview={preview} append={append} type={:?} settled={settled:?} save={save:?} pageup={page_up:?} paging={paging:?} follow={follow:?}",
+                    "{} bytes preview={preview} append={append} type={:?} settled={settled:?} save={save:?} refresh={refresh:?} next_frame={next_frame:?} pageup={page_up:?} paging={paging:?} follow={follow:?}",
                     text.len(),
                     typing[5]
                 );
