@@ -27,8 +27,13 @@ Dashtext is an open-source desktop app for quick capture and keyboard-driven tex
 
 ## Coming in 0.15.0
 
-- Send text to an [OKF Markdown inbox](#capture-to-an-okf-folder) with **Send To → 0**. If delivery fails after queuing, choose **Retry pending** in the same folder to avoid a second copy.
-- Pin frequently used drafts in the append picker. Large libraries use less memory when choosing a destination.
+- [Edit a Markdown file in place](#edit-a-markdown-file-in-place) with **File → Open Markdown…**. Dashtext keeps the previous version each time you save and warns if the file changed on disk.
+- Browse a folder of notes in **Collections** (**Ctrl+6**) and check proposed changes in **Review** (**Ctrl+7**). Use Command on Mac.
+- Save text as a new note in an [OKF Markdown inbox](#capture-to-an-okf-folder) with **Send To → 0**. If the folder is unavailable, choose **Retry pending** later to avoid a second copy.
+- [Write](#writing) with Typewriter Mode, Paragraph Focus and adjustable text size. Preview keeps your place and opens faster.
+- [Work with one section](#work-with-a-section): jump between headings, copy a section to a new draft or send it to T3 Code and review the reply.
+
+See the [changelog](CHANGELOG.md) for fixes and known limits.
 
 ## What’s new in 0.14.0
 
@@ -515,6 +520,9 @@ The [AI editing guide](resources/actions.md#edit-with-ai) lists which shortcuts 
 | Move to trash / restore | `Ctrl+Shift+Backspace` |
 | Delete permanently (in the trash) | `Ctrl+Shift+Delete` |
 | Inbox, Flagged, Archive, All, Trash | `Ctrl+1` … `Ctrl+5` |
+| Collections / Review | `Ctrl+6` / `Ctrl+7` |
+| Previous / next heading | `Ctrl+Page Up` / `Ctrl+Page Down` |
+| Larger / smaller / default draft text | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
 | Save capture / send Scratchpad to Inbox | `Ctrl+Enter` |
 | Close window / quit | `Ctrl+W` / `Ctrl+Q` |
 

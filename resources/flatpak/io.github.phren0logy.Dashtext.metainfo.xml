@@ -29,7 +29,7 @@
   <supports><control>keyboard</control><control>pointing</control></supports>
   <releases>
     <release version="0.15.0" date="2026-12-17">
-      <description><p>Save Markdown notes to a chosen OKF inbox and retry queued copies when the folder returns. Pin frequent draft destinations in Send To.</p></description>
+      <description><p>Browse and review folders of Markdown notes, save text to a note inbox, and write with Typewriter Mode and Paragraph Focus. Markdown preview keeps your place and opens faster.</p></description>
     </release>
     <release version="0.14.0" date="2026-12-16">
       <description><p>Send selected text, a capture or a reviewed result to the clipboard, a file or another draft. Mark favorite destinations for faster access.</p></description>

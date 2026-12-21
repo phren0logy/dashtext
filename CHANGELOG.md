@@ -20,10 +20,41 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## 0.15.0 — release candidate
 
-- Send a selection, capture or reviewed result to a chosen OKF v0.3 inbox. Desktop and CLI share a local queue. Retry writes the original snapshot under its original name and checks the final contents before clearing it.
-- Show note titles from the Markdown body while preserving front matter when editing and exporting.
-- Pin frequent append destinations. The picker loads titles without keeping full draft bodies in memory.
-- The experimental iPhone source adds an independent OKF queue, opt-in foreground sync, dictation settings and library backup. Files providers must support safe publication and readback.
+Edit Markdown files in place, browse shared note folders and write with fewer interruptions. [Back up your library](README.md#back-up-and-recover-a-library) before upgrading.
+
+### Added
+
+- **Edit Markdown files in place.** Choose **File → Open Markdown…** for a local `.md` or `.markdown` file. It opens in its own window and stays out of your library and draft sync. Saving is explicit. Dashtext keeps the previous version, warns if the file changed on disk and lets you compare or restore earlier versions in **File History**.
+- **Collections and Review.** Press **Ctrl+6** to browse a folder of Markdown notes, or **Ctrl+7** to review proposed changes and possible sync conflicts (Command on Mac). Filter by title, filename or `#tag`, compare a proposal with its source, then accept it into Inbox or reject it. Your decision never rewrites either file.
+- **Save to a note folder.** In **Send To…**, press **0** to save text as a new note in an Open Knowledge Format (OKF) v0.3 inbox. If the folder is unavailable, the note waits in a local queue until you choose **Retry pending**. `dashtext okf` uses the same queue. Dashtext never replaces an existing note.
+- **Writing modes.** Use **Format → Typewriter Mode** to keep the active line near the middle, or **Paragraph Focus** to dim the surrounding text. Change the draft text size with **Ctrl+=** and **Ctrl+-**, and reset it with **Ctrl+0** (Command on Mac).
+- **Work with one section.** Jump between headings with **Ctrl+Page Up** and **Ctrl+Page Down** (Command on Mac). Select a whole section, copy it to a new draft or send it to T3 Code. The T3 link contains only a fixed instruction. Your text goes to the clipboard for you to paste. Copy the reply and review it in Dashtext before anything changes.
+- **Pin append destinations.** In **Send To…**, press **F2**, then **D** to mark drafts you append to often.
+- **Command-line tools.** `dashtext markdown` reads or replaces one section of a file. `dashtext --self-test` checks storage and editing offline in a temporary library.
+
+### Changed
+
+- Preview keeps your place when you show or hide it, follows the source when you stop scrolling and opens faster.
+- Bold and italic work across several paragraphs, headings and list items. List markers and checkboxes stay outside the formatting, and one Undo reverses it.
+- Lists pasted into a nested list or quote keep the surrounding indentation and quote markers. Tab aligns nested items with the parent’s text.
+- **Review** shows how many drafts need a sync decision. You can copy the text or choose **Review later** without resolving the conflict.
+- Dashtext follows the current Omarchy theme colors without running setup.
+- Notes that start with YAML front matter now take their title from the Markdown body. Editing and exporting preserve the front matter.
+- The append picker uses less memory with large libraries.
+- `tools/upgrade-omarchy` verifies a library backup before it replaces the app.
+
+### Fixed
+
+- Keep keyboard input working in the Omarchy package when another app adds a virtual keyboard and pointer.
+- Prevent two copies from starting when Dashtext is launched twice at the same moment on Linux.
+- Allow quitting when a blank draft still needs a sync decision.
+
+### Known limits
+
+- The Omarchy package keeps the keyboard and pointer it chose at launch. If that input group disappears, restart Dashtext.
+- The Flatpak does not include the virtual keyboard fix. It can open a Markdown file but cannot save it in place. Use **Save As…** to write a new file, or use the native package.
+- Windows changes in this release have not been tested on a Windows PC.
+- The experimental iPhone app adds note folders, optional sync while open, dictation settings and encrypted library backups. It is available as source only.
 
 ## 0.14.0 — 2026-12-16
 

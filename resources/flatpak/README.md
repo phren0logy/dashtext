@@ -12,6 +12,8 @@ Dashtext is distributed on GitHub. Flatpak can fetch the Freedesktop 26.08 runti
 
 The sandbox keeps a separate library at `~/.var/app/io.github.phren0logy.Dashtext/data/dashtext/library.db`. Use Markdown export and import to copy drafts between builds. Back up the library before upgrading.
 
+In 0.15.0, the Flatpak can open a Markdown file but cannot save it in place. Use **Save As…** to write a new file, or use the native package.
+
 The app has no network or general home folder access. Use the native package for Tailscale sync, browser capture, Omarchy integration or actions that rely on host commands.
 
 ## Build from source
