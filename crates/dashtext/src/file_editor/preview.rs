@@ -60,17 +60,22 @@ impl MarkdownPreview {
                 return preview.state.clone();
             }
         }
-        let state = cx.new(|cx| TextViewState::markdown(&source, cx));
-        let mut preview = Self {
-            source,
-            state: state.clone(),
-            visible: true,
-            scroll: Pixels::default(),
-            reveal: None,
-        };
+        let mut preview = Self::prepare(source, cx);
+        preview.visible = true;
         preview.follow(input, true, cx);
+        let state = preview.state.clone();
         *cache = Some(preview);
         state
+    }
+
+    pub(crate) fn prepare(source: SharedString, cx: &mut App) -> Self {
+        Self {
+            state: cx.new(|cx| TextViewState::markdown(&source, cx)),
+            source,
+            visible: false,
+            scroll: Pixels::default(),
+            reveal: None,
+        }
     }
 
     pub(crate) fn hide(&mut self) {
@@ -239,4 +244,36 @@ pub(crate) fn preserve_position<T: 'static, K: Eq + 'static>(
             }
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+    use crate::test_support;
+
+    #[gpui_kit::test]
+    #[ignore = "manual Markdown parser timing without pane layout"]
+    fn preview_parse_benchmark(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        for repeats in [4, 1024] {
+            let text = "# Notes\n\n- [ ] Follow up with café staff about next week’s menu.\n\n"
+                .repeat(repeats);
+            let mut times = [Duration::ZERO; 7];
+            for t in &mut times {
+                let start = Instant::now();
+                let state = cx.update(|c| c.new(|c| TextViewState::markdown(&text, c)));
+                cx.run_until_parked();
+                *t = start.elapsed();
+                cx.update(|c| {
+                    assert_eq!(state.read(c).rendered_text().source(), text);
+                });
+            }
+            times.sort_unstable();
+            eprintln!("{} bytes parse_only={:?}", text.len(), times[3]);
+        }
+    }
 }

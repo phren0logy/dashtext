@@ -104,6 +104,17 @@ with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else Non
                                              data=revision))
     note = b"---\ntype: Note\nstatus: draft\n" + citation + revision
     assert proposal.read_bytes() == note
+    # Retrying from another process must preserve the explicit draft flag,
+    # provenance and exact bytes even when the destination was already online.
+    queued = writer(*propose, "capture", "--offline", "--draft", "--source", link,
+                    data=revision)
+    pending = writer(*propose, "pending")
+    assert queued == b"pending " + pending
+    retried = proposals / note_name(pending)
+    assert not retried.exists() and not author(*propose, "pending")
+    assert writer(*propose, "retry") == pending
+    assert retried.read_bytes() == note
+    assert not writer(*propose, "pending") and not writer(*propose, "retry")
     assert json.loads(writer("list", "--json")) == []
 
     # Review is a separate local copy. No implicit apply or metadata translation.
@@ -115,7 +126,7 @@ with tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else Non
     assert author("get", original) == body and author("get", review) == note
     assert {p: p.read_bytes() for p in bundle.rglob("*") if p.is_file()} == {
         bundle / "index.md": index, inbox / "other.md": existing,
-        source: expected, ordinary: cited, proposal: note,
+        source: expected, ordinary: cited, proposal: note, retried: note,
     }
 
 print("OKF offline capture, collision, retry, separate proposal and review passed")

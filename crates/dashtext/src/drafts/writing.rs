@@ -359,7 +359,84 @@ struct Edit {
     selection: Range<usize>,
 }
 
+// Keep structural Markdown outside emphasis. Only parse on an explicit
+// multiline command. Each paragraph or heading contributes its inline
+// content, so list markers, checkboxes and fenced examples stay intact.
+fn block_emphasis(source: &str, range: Range<usize>, marker: &str) -> Edit {
+    use markdown::mdast::Node;
+
+    let mut spans = Vec::new();
+    if let Ok(root) = markdown::to_mdast(source, &markdown::ParseOptions::gfm()) {
+        let mut stack = vec![&root];
+        while let Some(node) = stack.pop() {
+            let Some(children) = node.children() else {
+                continue;
+            };
+            if !matches!(node, Node::Paragraph(_) | Node::Heading(_)) {
+                stack.extend(children.iter().rev());
+                continue;
+            }
+            if let Some(first) = children.first().and_then(Node::position)
+                && let Some(last) = children.last().and_then(Node::position)
+            {
+                let start = first.start.offset.max(range.start);
+                let end = last.end.offset.min(range.end);
+                if start < end {
+                    let selected = &source[start..end];
+                    let body = selected.trim();
+                    if !body.is_empty() {
+                        let offset = start + selected.len() - selected.trim_start().len();
+                        spans.push(offset..offset + body.len());
+                    }
+                }
+            }
+        }
+    }
+    let remove = spans
+        .iter()
+        .all(|span| unwrap_span(&source[span.clone()], marker).is_some());
+    let mut replacement = String::new();
+    let mut cursor = range.start;
+    for span in spans {
+        replacement.push_str(&source[cursor..span.start]);
+        let body = &source[span.clone()];
+        match unwrap_span(body, marker) {
+            Some(inner) if remove => replacement.push_str(inner),
+            Some(_) => replacement.push_str(body),
+            None => {
+                replacement.push_str(marker);
+                replacement.push_str(body);
+                replacement.push_str(marker);
+            }
+        }
+        cursor = span.end;
+    }
+    replacement.push_str(&source[cursor..range.end]);
+    Edit {
+        selection: range.start..range.start + replacement.len(),
+        range,
+        replacement,
+    }
+}
+
 fn inline(source: &str, mut range: Range<usize>, marker: &str) -> Edit {
+    if marker != "`" && !range.is_empty() {
+        let selected = &source[range.clone()];
+        if selected.contains('\n') {
+            return block_emphasis(source, range, marker);
+        }
+        // Delimiters next to whitespace do not open or close emphasis.
+        let trimmed = selected.trim();
+        if trimmed.is_empty() {
+            return Edit {
+                selection: range.clone(),
+                range,
+                replacement: selected.to_owned(),
+            };
+        }
+        range.start += selected.len() - selected.trim_start().len();
+        range.end = range.start + trimmed.len();
+    }
     let selected = &source[range.clone()];
     let ticks;
     let (open, close) = if marker == "`" && !selected.is_empty() {
@@ -861,6 +938,54 @@ mod tests {
         assert_eq!(
             render_edit(source, inline(source, 4..4, "_")),
             ("🧐__ café".into(), 5..5)
+        );
+    }
+
+    #[test]
+    fn emphasis_leaves_selected_whitespace_outside_the_marks() {
+        let source = "  café\t";
+        for marker in ["**", "_"] {
+            let (result, selected) = render_edit(source, inline(source, 0..source.len(), marker));
+            assert_eq!(result, format!("  {marker}café{marker}\t"));
+            assert_eq!(&result[selected.clone()], "café");
+            assert_eq!(
+                render_edit(&result, inline(&result, selected, marker)).0,
+                source
+            );
+            assert_eq!(render_edit("  ", inline("  ", 0..2, marker)).0, "  ");
+        }
+    }
+
+    #[test]
+    fn partial_block_emphasis_respects_selection_edges_and_fences() {
+        let source = "Before café  \n\n~~~\nexample\n~~~\n\nNext after";
+        let range = "Before ".len()..source.len() - " after".len();
+        let (text, selected) = render_edit(source, inline(source, range.clone(), "_"));
+        assert_eq!(text, "Before _café_  \n\n~~~\nexample\n~~~\n\n_Next_ after");
+        assert_eq!(
+            render_edit(&text, inline(&text, selected, "_")),
+            (source.to_owned(), range)
+        );
+    }
+
+    #[gpui_kit::test]
+    fn emphasis_across_blocks_preserves_structure_and_undo(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, _) = open(cx);
+        let text = "# Café\n\n> - [ ] Tea\n> - **Milk**\n\n~~~\nexample\n~~~";
+        let bold = "# **Café**\n\n> - [ ] **Tea**\n> - **Milk**\n\n~~~\nexample\n~~~";
+        keys(
+            cx,
+            window,
+            &[&format!("text:{text}"), "secondary-a", "secondary-b"],
+        );
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [bold]);
+        keys(cx, window, &["secondary-z"]);
+        assert_eq!(test_support::contents(cx, Scope::Inbox), [text]);
+        keys(cx, window, &["secondary-a", "secondary-b", "secondary-b"]);
+        assert_eq!(
+            test_support::contents(cx, Scope::Inbox),
+            [text.replace("**Milk**", "Milk")]
         );
     }
 
@@ -1803,6 +1928,44 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn idle_preview_only_reuses_the_current_long_draft(cx: &mut TestAppContext) {
+        let _dir = test_support::init(cx, &[]);
+        let (window, editor) = open(cx);
+        keys(cx, window, &["text:Short"]);
+        assert!(cx.update(|c| editor.read(c).preview.is_none()));
+        let source = "# Notes\n\nA paragraph about café menus.\n\n".repeat(1024);
+        cx.update_window(window.into(), |_, w, c| {
+            editor.read(c).input.clone().update(c, |input, c| {
+                input.set_selected_range(0..input.text().len(), c);
+                input.replace(source.clone(), w, c);
+            });
+        })
+        .expect("seed long draft");
+        cx.run_until_parked();
+        keys(cx, window, &[]);
+        keys(cx, window, &[]);
+        let prepared = cx.update(|c| {
+            let preview = editor.read(c).preview.as_ref().expect("idle parse");
+            assert!(!preview.visible);
+            assert_eq!(preview.state.read(c).rendered_text().source(), source);
+            preview.state.entity_id()
+        });
+        keys(cx, window, &["secondary-shift-m"]);
+        cx.update(|c| {
+            let preview = editor.read(c).preview.as_ref().expect("open preview");
+            assert!(preview.visible);
+            assert_eq!(preview.state.entity_id(), prepared);
+        });
+        keys(cx, window, &["secondary-shift-m"]);
+        cx.update_window(window.into(), |_, w, c| {
+            editor.update(c, |editor, c| editor.new_draft(w, c));
+        })
+        .expect("switch");
+        keys(cx, window, &[]);
+        assert!(cx.update(|c| editor.read(c).preview.is_none()));
+    }
+
+    #[gpui_kit::test]
     fn reopening_long_preview_extends_only_safe_appends(cx: &mut TestAppContext) {
         let _dir = test_support::init(cx, &[]);
         let (window, editor) = open(cx);
@@ -1940,6 +2103,8 @@ mod tests {
         for repeats in [4, 1024] {
             let text = "# Notes\n\n- [ ] Follow up with café staff about next week’s menu.\n\n"
                 .repeat(repeats);
+            // Start each size with an empty preview cache, like a fresh draft.
+            cx.update(|c| editor.update(c, |e, _| e.preview = None));
             cx.update_window(window.into(), |_, w, c| {
                 editor.read(c).input.clone().update(c, |input, c| {
                     input.set_selected_range(0..input.text().len(), c);
@@ -1964,6 +2129,8 @@ mod tests {
                 });
                 expected.insert_str(at, "xxxxxxxxxxx");
                 if preview {
+                    // Let the idle timer run after autosave before timing the toggle.
+                    keys(cx, window, &[]);
                     let start = Instant::now();
                     keys(cx, window, &["secondary-shift-m"]);
                     cx.update_window(window.into(), |_, w, c| w.render_frame(c))

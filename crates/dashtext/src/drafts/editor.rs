@@ -72,6 +72,7 @@ pub struct DraftEditor {
     focused_writing: bool,
     modes: modes::WritingModes,
     preview: Option<MarkdownPreview>,
+    prepare_preview: Option<Task<()>>,
     proof: proof::Proof,
     save_task: Task<()>,
     // Continuous typing should never postpone autosave indefinitely.
@@ -137,6 +138,7 @@ impl DraftEditor {
             focused_writing: false,
             modes: modes::WritingModes::default(),
             preview: None,
+            prepare_preview: None,
             proof: proof::Proof::default(),
             save_task: Task::ready(()),
             checkpoint: None,
@@ -443,12 +445,32 @@ impl DraftEditor {
         } else {
             self.stats = TextStats::of(text);
         }
+        self.prepare_preview = None;
         if self.split_preview() {
             self.open_preview(text.clone(), cx);
+        } else if self.role == EditorRole::Main
+            && self.preview.is_none()
+            && text.len() > LIVE_UPDATE_LIMIT
+            && text.len() <= 128 * 1024
+        {
+            // Parse once during idle time. Bound speculative work and keep
+            // the existing on-demand path for very large or changing drafts.
+            let source = text.clone();
+            self.prepare_preview = Some(cx.spawn(async move |view, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(750))
+                    .await;
+                _ = view.update(cx, |this, c| {
+                    if this.preview.is_none() && this.input.read(c).text() == source.as_ref() {
+                        this.preview = Some(MarkdownPreview::prepare(source, c));
+                    }
+                });
+            }));
         }
     }
 
     fn open_preview(&mut self, source: SharedString, cx: &mut Context<Self>) {
+        self.prepare_preview = None;
         MarkdownPreview::open(&mut self.preview, &self.input, source, cx);
     }
 
@@ -461,6 +483,7 @@ impl DraftEditor {
     ) {
         match event {
             InputEvent::Change if !self.loading => {
+                self.prepare_preview = None;
                 let input = self.input.read(cx);
                 if input.text().len() > LIVE_UPDATE_LIMIT {
                     self.summary_pending = true;

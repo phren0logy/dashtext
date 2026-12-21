@@ -160,6 +160,8 @@ Press `Ctrl+Alt+N` to save the current search as a workspace. Dashtext combines 
 
 ### Writing
 
+In a draft, select several paragraphs or headings and press `Ctrl+B` or `Ctrl+I` (Command on Mac) to toggle bold or italic. Dashtext keeps list markers and checkboxes outside the emphasis and skips fenced code blocks in multiline selections. Undo reverses the whole change.
+
 Jump to the previous or next Markdown heading with `Ctrl+Page Up` or `Ctrl+Page Down` in a draft or standalone file. Use Command on Mac. The outline parser skips headings inside fenced code.
 
 Press `Enter` at the end of a Markdown list item to continue it. Numbers advance and new tasks start unchecked. With the caret in a list item, press `Tab` to indent that line or `Shift+Tab` to outdent it. Tab aligns a child with the parent’s text, including after wider markers like `10.`. Press `Enter` on an empty nested item to return to the parent list and continue its numbering. At the top level, an empty item ends the list. Use `Shift+Enter` for a plain line break.
@@ -206,7 +208,7 @@ From the drafts window, choose **File → Open Markdown…** and pick a local UT
 
 Use the toolbar for Markdown preview, outline and find and replace. **File → Recent Markdown…** lists up to ten local paths and lets you clear the list. You can also [open a file from the desktop](resources/share/README.md#edit-a-file-in-place) or run `dashtext markdown open -- notes.md`.
 
-Press **Ctrl+S** (**Command+S** on Mac) to save explicitly. Closing with unsaved edits gives you a chance to save, cancel or discard. If the file changed on disk, Dashtext keeps your edits in the window. Choose **Compare** to inspect the disk copy, then reload it or use **Save As…** to keep your edits in a new file. A local revision check cannot see edits on an offline peer.
+Press **Ctrl+S** (**Command+S** on Mac) to save explicitly. Closing with unsaved edits gives you a chance to save, cancel or discard. If the file changed on disk, Dashtext keeps your edits in the window. Choose **Compare** to inspect the disk copy, then reload it or use **Save As…** to keep your edits in a new file. Save and Save As read back the local file before confirming the write. If the bytes differ, compare the copies before retrying. A local revision check cannot see edits on an offline peer.
 
 Each changed save first writes the previous file to `markdown-recovery` beside [your library](#where-your-drafts-live). Use **File History** to compare a snapshot and restore it to the editor. Save explicitly to write the restored text. These files contain the original contents and stay on this device until you remove them. Saves preserve UTF-8 BOM and consistent LF or CRLF line endings. Use ordinary files with a single line-ending convention. Mixed endings and symlink files are unsupported. Saving replaces the file and may change filesystem metadata such as extended attributes.
 

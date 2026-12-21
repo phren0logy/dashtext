@@ -43,6 +43,18 @@ fn validate(text: &str) -> Result<()> {
     Ok(())
 }
 
+// Check the destination by name, not the handle returned by persist. Another
+// writer can replace the path while that handle still points to our bytes.
+fn verify_saved(path: &Path, expected: &str) -> Result<()> {
+    let actual = read(path)
+        .context("Could not verify the saved file. Check the destination before retrying.")?;
+    ensure!(
+        actual == expected,
+        "File changed immediately after saving. Compare your edits with a freshly opened copy."
+    );
+    Ok(())
+}
+
 impl MarkdownFile {
     fn check_extension(path: &Path) -> Result<()> {
         ensure!(
@@ -72,6 +84,7 @@ impl MarkdownFile {
         staged
             .persist_noclobber(&path)
             .context("Choose a new file name in a writable folder")?;
+        verify_saved(&path, &original)?;
         Ok(Self { path, original })
     }
 
@@ -147,6 +160,15 @@ impl MarkdownFile {
         text: &str,
         recovery_dir: &Path,
     ) -> Result<Option<PathBuf>> {
+        self.save_checked(text, recovery_dir, verify_saved)
+    }
+
+    fn save_checked(
+        &mut self,
+        text: &str,
+        recovery_dir: &Path,
+        verify: impl FnOnce(&Path, &str) -> Result<()>,
+    ) -> Result<Option<PathBuf>> {
         let next = if self.original.starts_with(BOM) {
             format!("{BOM}{text}")
         } else {
@@ -202,6 +224,9 @@ impl MarkdownFile {
         #[cfg(windows)]
         drop(lock);
         staged.persist(path)?;
+        // On failure keep the recovery snapshot and the last confirmed
+        // revision. Rolling back the path could overwrite a newer edit.
+        verify(path, &next)?;
         self.original = next;
         Ok(Some(snapshot))
     }
@@ -312,6 +337,7 @@ mod tests {
         assert!(file.save_as(&dest, "changed").is_err());
         assert!(file.save_as(&dest.with_extension("txt"), "bad").is_err());
         assert_eq!(fs::read_to_string(dest)?, "\u{feff}second\r\n");
+        assert_eq!(copy.revision(), MarkdownFile::open(copy.path())?.revision());
         assert_eq!(fs::read_to_string(source)?, "\u{feff}first\r\n");
         Ok(())
     }
@@ -340,6 +366,8 @@ mod tests {
         assert!(file.with_section(&revision, 10, "no newline").is_err());
         let next = file.with_section(&revision, 10, "## Same\nnew\n")?;
         file.save(&next, &recovery)?;
+        assert_eq!(file.revision(), MarkdownFile::open(&path)?.revision());
+        assert_eq!(file.save_with_snapshot(&next, &recovery)?, None);
         assert_eq!(
             fs::read_to_string(&path)?,
             format!("{prefix}## Same\r\nnew\r\n{suffix}")
@@ -347,6 +375,38 @@ mod tests {
         assert!(file.section(&revision, 10).is_err());
         let snapshot = recovery.read_dir()?.next().context("no backup")??.path();
         assert_eq!(fs::read_to_string(snapshot)?, original);
+        Ok(())
+    }
+
+    #[test]
+    fn post_save_replacement_or_removal_preserves_recovery_and_revision() -> Result<()> {
+        for replacement in [Some("peer\r\n"), None] {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("file.md");
+            let recovery = dir.path().join("backup");
+            let original = "\u{feff}base\r\n";
+            fs::write(&path, original)?;
+            let mut file = MarkdownFile::open(&path)?;
+            let revision = file.revision();
+            let result = file.save_checked("mine\r\n", &recovery, |dest, expected| {
+                assert_eq!(fs::read_to_string(dest)?, "\u{feff}mine\r\n");
+                fs::remove_file(dest)?;
+                if let Some(peer) = replacement {
+                    fs::write(dest, peer)?;
+                }
+                verify_saved(dest, expected)
+            });
+            assert!(result.is_err());
+            assert_eq!(file.revision(), revision);
+            assert!(file.save("retry", &recovery).is_err());
+            if let Some(peer) = replacement {
+                assert_eq!(fs::read_to_string(&path)?, peer);
+            } else {
+                assert!(!path.try_exists()?);
+            }
+            let snapshot = recovery.read_dir()?.next().context("no backup")??.path();
+            assert_eq!(fs::read_to_string(snapshot)?, original);
+        }
         Ok(())
     }
 
