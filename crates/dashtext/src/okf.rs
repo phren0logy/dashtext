@@ -187,9 +187,20 @@ fn enqueue(queue: &Path, bytes: &[u8]) -> Result<DraftId> {
     Ok(id)
 }
 
+// Closing the file is not enough: a program launched at that moment briefly
+// holds a copy of it, and the next delivery would find the lock still taken.
+struct Publishing(fs::File);
+
+impl Drop for Publishing {
+    fn drop(&mut self) {
+        // Closing the file is the fallback when unlocking fails.
+        let _result = self.0.unlock();
+    }
+}
+
 // A disconnected provider can hang during metadata lookup. Bound outstanding
 // remote I/O across GUI windows and CLI processes without blocking enqueue.
-fn publication_lock(queue: &Path) -> Result<fs::File> {
+fn publication_lock(queue: &Path) -> Result<Publishing> {
     let lock = fs::File::options()
         .create(true)
         .truncate(false)
@@ -202,7 +213,7 @@ fn publication_lock(queue: &Path) -> Result<fs::File> {
         )?;
     lock.try_lock()
         .context("another folder delivery is in progress")?;
-    Ok(lock)
+    Ok(Publishing(lock))
 }
 
 fn check_spelling(folder: &Path, filename: &str) -> Result<()> {
@@ -345,6 +356,17 @@ mod workflow {
         assert_eq!(folder.read_dir().expect("list").count(), 0);
         drop(lock);
         assert_eq!(retry(&paths, &folder).expect("retry"), 1);
+    }
+
+    #[test]
+    fn a_program_launched_during_delivery_does_not_keep_the_lock() {
+        let home = tempfile::tempdir().expect("home");
+        let queue = home.path().join("queue");
+        let lock = publication_lock(&queue).expect("lock");
+        let inherited = lock.0.try_clone().expect("copy held by a new process");
+        drop(lock);
+        publication_lock(&queue).expect("released");
+        drop(inherited);
     }
 
     #[test]

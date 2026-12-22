@@ -53,7 +53,7 @@ Edit Markdown files in place, browse shared note folders and write with fewer in
 
 - The Omarchy package keeps the keyboard and pointer it chose at launch. If that input group disappears, restart Dashtext.
 - The Flatpak does not include the virtual keyboard fix.
-- Windows changes in this release have not been tested on a Windows PC.
+- On Windows, the share window opens and cancels correctly, but sending text to another app through it has not been tested. The tray icon and global shortcut were not retested for this release.
 - The experimental iPhone app adds note folders, optional sync while open, dictation settings and encrypted library backups. It is available as source only.
 
 ## 0.14.0 — 2026-12-16
