@@ -54,6 +54,7 @@ struct OKFSheet: View {
     // Originals as first shown or last confirmed. A background refresh must
     // never count as a review.
     @State private var reviewed: [URL: String] = [:]
+    @State private var compared: [URL: [Data]] = [:]
     @State private var destination: URL?
     @State private var folderError: String?
 
@@ -168,9 +169,16 @@ struct OKFSheet: View {
                     }.buttonStyle(.borderless)
                 }
                 if mode == .review, let original = snapshot.original {
-                    ReviewControls(folder: destination, name: name, text: preview,
-                                   original: original, editor: $reviewEditor)
-                        .id([destination.path, name, preview, original.name, original.text].map { Data($0.utf8) })
+                    let file = destination.appendingPathComponent(name)
+                    let pair = [preview, original.name, original.text].map { Data($0.utf8) }
+                    if (compared[file] ?? pair) == pair {
+                        ReviewControls(folder: destination, name: name, text: preview,
+                                       original: original, editor: $reviewEditor)
+                            .id([destination.path, name].map { Data($0.utf8) } + pair)
+                    } else {
+                        Text("Comparison changed. Review again.").bold()
+                        Button("Use the New Version") { compared[file] = pair }
+                    }
                 }
                 if mode == .save && !snapshot.ambiguous(name) {
                     let original = destination.appendingPathComponent(name)
@@ -426,6 +434,12 @@ struct OKFSheet: View {
                 if mode == .save, let name, let text = next.preview {
                     let original = url.appendingPathComponent(name)
                     if reviewed[original] == nil { reviewed[original] = text }
+                }
+                if mode == .review, let name, let text = next.preview, let source = next.original {
+                    let file = url.appendingPathComponent(name)
+                    if compared[file] == nil {
+                        compared[file] = [text, source.name, source.text].map { Data($0.utf8) }
+                    }
                 }
                 if snapshot != next { snapshot = next }
                 if folderError != nil { folderError = nil }

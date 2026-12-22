@@ -27,6 +27,37 @@ pub(super) fn controls(
     pair: Comparison,
     status: Option<ReviewChoice>,
 ) -> impl IntoElement {
+    // A background refresh may have swapped either text. Bind the choices to
+    // what the user reviewed, and ask again here. Dialogs cover notifications.
+    if inbox
+        .live
+        .pairs
+        .borrow()
+        .get(&pair.name)
+        .is_some_and(|shown| *shown != pair)
+    {
+        let owner = Rc::clone(inbox);
+        return v_flex()
+            .gap_1()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr("Comparison changed. Review again.")),
+            )
+            .child(
+                Button::new("review-changed")
+                    .small()
+                    .label(tr("Use the new version"))
+                    .on_click(move |_, w, _| {
+                        owner
+                            .live
+                            .pairs
+                            .borrow_mut()
+                            .insert(pair.name.clone(), pair.clone());
+                        owner.live.wake(w);
+                    }),
+            );
+    }
     let message = match status {
         Some(ReviewChoice::Accept) => tr("Accepted into Inbox on this device"),
         Some(ReviewChoice::Reject) => tr("Rejected on this device"),
@@ -46,6 +77,7 @@ pub(super) fn controls(
     v_flex()
         .gap_1()
         .child(message)
+        .children(inbox.live.problem.borrow().clone())
         .child(
             h_flex()
                 .gap_1()
@@ -77,6 +109,7 @@ fn apply(inbox: &Rc<Inbox>, pair: Comparison, choice: ReviewChoice, w: &mut Wind
     if inbox.live.checking.replace(true) {
         return;
     }
+    inbox.live.problem.replace(None);
     w.refresh();
     let weak = Rc::downgrade(inbox);
     w.spawn(c, async move |cx| {
@@ -114,7 +147,11 @@ fn apply(inbox: &Rc<Inbox>, pair: Comparison, choice: ReviewChoice, w: &mut Wind
                     }
                 }
                 Ok(None) => {}
-                Err(error) => report(w, c, tr("Couldn’t save review."), &error),
+                Err(error) => {
+                    live.problem
+                        .replace(Some(format!("{} {error:#}", tr("Couldn’t save review."))));
+                    report(w, c, tr("Couldn’t save review."), &error);
+                }
             }
         });
     })
@@ -124,6 +161,64 @@ fn apply(inbox: &Rc<Inbox>, pair: Comparison, choice: ReviewChoice, w: &mut Wind
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui_kit::test]
+    fn a_refresh_cannot_swap_the_comparison_under_a_choice(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+
+        use crate::test_support;
+        let dir = test_support::init(cx, &[]);
+        let folder = dir.path().join("Collection");
+        fs::create_dir(&folder).expect("folder");
+        let source = folder.join("source.md");
+        fs::write(&source, "Saturday").expect("source");
+        fs::write(
+            folder.join("reply.md"),
+            "---\nstatus: draft\nsources:\n  - resource: ./source.md\n---\nafter",
+        )
+        .expect("reply");
+        let (window, _) = test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        cx.update(|c| c.set_reduce_motion(true));
+        cx.update_window(window.into(), |_, w, c| {
+            Inbox::show_selected(
+                Paths::in_dir(dir.path()),
+                Mode::Review,
+                folder.clone(),
+                Some("reply.md".into()),
+                w,
+                c,
+            );
+        })
+        .expect("review");
+        cx.run_until_parked();
+        let has = |cx: &mut gpui_kit::TestAppContext, id: &'static str| {
+            cx.update_window(window.into(), |_, w, c| {
+                w.render_frame(c);
+                w.try_find(id).is_some()
+            })
+            .expect("find")
+        };
+        let click = |cx: &mut gpui_kit::TestAppContext, id: &'static str| {
+            cx.update_window(window.into(), |_, w, c| w.click(id, c))
+                .expect("click");
+            cx.run_until_parked();
+        };
+        assert!(has(cx, "accept") && !has(cx, "review-changed"));
+        // Changed since the last refresh: refused, with the reason in view.
+        fs::write(&source, "Sunday").expect("peer edit");
+        click(cx, "accept");
+        assert!(!has(cx, "accept") && has(cx, "review-changed"));
+        // A later refresh must not quietly restore the choices.
+        cx.executor().advance_clock(Duration::from_secs(4));
+        cx.run_until_parked();
+        assert!(!has(cx, "accept") && has(cx, "review-changed"));
+        assert!(test_support::contents(cx, Scope::Inbox).is_empty());
+        click(cx, "review-changed");
+        click(cx, "accept");
+        assert_eq!(test_support::contents(cx, Scope::Inbox).len(), 1);
+        assert_eq!(fs::read_to_string(&source).expect("source"), "Sunday");
+    }
+
     #[test]
     fn changing_either_file_invalidates_the_action() {
         let dir = tempfile::tempdir().expect("tempdir");

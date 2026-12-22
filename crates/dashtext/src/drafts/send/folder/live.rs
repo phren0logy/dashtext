@@ -337,6 +337,9 @@ pub(super) struct Live {
     /// Originals as first shown, or as the user last confirmed them. A
     /// background refresh must never count as a review.
     seen: Seen,
+    /// The same rule for a proposal and its source in Review, by filename.
+    pairs: RefCell<std::collections::HashMap<String, dashtext_core::Comparison>>,
+    problem: RefCell<Option<String>>,
     pub(super) filter: RefCell<String>,
     checking: Cell<bool>,
     wake: std::cell::OnceCell<async_channel::Sender<()>>,
@@ -436,6 +439,15 @@ impl Live {
                             && let Some(pair) = data.pair(&inbox.folder, name)
                         {
                             data.decision = Library::global(c).read(c).reviewed(&pair);
+                            if selected == *live.selected.borrow()
+                                && citation.is_none()
+                                && citation == *live.citation.borrow()
+                            {
+                                live.pairs
+                                    .borrow_mut()
+                                    .entry(name.to_owned())
+                                    .or_insert(pair);
+                            }
                         }
                         if citing
                             && selected == *live.selected.borrow()
@@ -514,6 +526,7 @@ impl Live {
 
     pub(super) fn select(&self, name: String, w: &mut Window) {
         self.selected.replace(Some(name));
+        self.problem.replace(None);
         self.citation.replace(None);
         if let Some(wake) = self.wake.get() {
             _ = wake.try_send(());

@@ -52,5 +52,6 @@ with tempfile.TemporaryDirectory(dir=output.parent) as directory:
     shutil.copy2("resources/share/Install-SendTo.ps1", stage)
     shutil.copy2("LICENSE", stage / "LICENSE.txt")
     shutil.copy2("tools/tailnet-sync/LICENSE", stage / "tailnet-sync-LICENSE.txt")
+    shutil.copy2("crates/dashtext-core/vendor/okf-index/LICENSE", stage / "okf-index-LICENSE.txt")
     stage.rename(output)
 print(output)
