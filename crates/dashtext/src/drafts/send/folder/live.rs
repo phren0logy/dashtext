@@ -661,6 +661,10 @@ impl Live {
                 "The original changed. Check the new version before saving.",
             )))
             .child(snapshot.changes.summary())
+            // Keep this above the note, which can fill the dialog.
+            .when(!snapshot.ambiguous(name), |v| {
+                v.child(Self::review_again(inbox, name, text))
+            })
         });
         let view = view.child(comparison(snapshot, note, cx));
         let view = if snapshot.ambiguous(name) {
@@ -679,9 +683,6 @@ impl Live {
                 .filter(|_| inbox.live.citation.borrow().is_none()),
             |view, pair| view.child(review::controls(inbox, pair, snapshot.decision)),
         );
-        let view = view.when(changed && !snapshot.ambiguous(name), |view| {
-            view.child(Self::review_again(inbox, name, text))
-        });
         view.when(citing && !changed && !snapshot.ambiguous(name), |view| {
             view.child(
                 Button::new("okf-propose")
