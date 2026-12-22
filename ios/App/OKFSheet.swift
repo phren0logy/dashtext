@@ -55,8 +55,35 @@ struct OKFSheet: View {
     // never count as a review.
     @State private var reviewed: [URL: String] = [:]
     @State private var compared: [URL: [Data]] = [:]
+    @State private var proposal: Proposal?
     @State private var destination: URL?
     @State private var folderError: String?
+
+    private struct Proposal {
+        let name: String
+        /// The outcome, or nil while saving.
+        var result: String?
+    }
+
+    // Report a proposal beside its button. Adding a row at the top as well
+    // would push that button and its result off the screen.
+    private var proposalInView: Bool {
+        guard let name = proposal?.name, name == selected, let snapshot else { return false }
+        return snapshot.names.contains(name)
+    }
+
+    // The notice beside "Use the New Version" replaces this message.
+    private func clearRefusal() {
+        if proposal?.result == OKFQueue.Failure.changed.localizedDescription { proposal = nil }
+    }
+
+    @ViewBuilder
+    private var proposalStatus: some View {
+        if let proposal {
+            if let result = proposal.result { Text(result) }
+            else { ProgressView("Checking folder… You can close this sheet.") }
+        }
+    }
 
     private struct Query: Equatable {
         let bookmark: Data
@@ -187,14 +214,16 @@ struct OKFSheet: View {
                         Button("Save Current Draft as Separate Proposal") {
                             send(destination, fromBrowser: true, source: name, reviewed: shown)
                         }.disabled(saved)
-                        // The copy at the top of the sheet may be scrolled away.
-                        if let notice { Text(notice) }
                     } else {
                         Text("The original changed. Check the new version before saving.").bold()
-                        Button("Use the New Version") { reviewed[original] = preview }
+                        Button("Use the New Version") {
+                            reviewed[original] = preview
+                            clearRefusal()
+                        }
                     }
                 }
             }
+            if proposalInView && selected == name { proposalStatus }
         }
     }
 
@@ -239,7 +268,11 @@ struct OKFSheet: View {
         NavigationStack {
             List {
                 if let notice { Text(notice) }
-                if mode == .save && delivery.working { ProgressView("Checking folder… You can close this sheet.") }
+                if proposal != nil {
+                    if !proposalInView { proposalStatus }
+                } else if mode == .save && delivery.working {
+                    ProgressView("Checking folder… You can close this sheet.")
+                }
                 if mode == .save {
                     queueStatus
                     Section {
@@ -435,7 +468,9 @@ struct OKFSheet: View {
                 if destination != url { destination = url }
                 if mode == .save, let name, let text = next.preview {
                     let original = url.appendingPathComponent(name)
-                    if reviewed[original] == nil { reviewed[original] = text }
+                    if let shown = reviewed[original] {
+                        if !shown.utf8.elementsEqual(text.utf8) { clearRefusal() }
+                    } else { reviewed[original] = text }
                 }
                 if mode == .review, let name, let text = next.preview, let source = next.original {
                     let file = url.appendingPathComponent(name)
@@ -457,6 +492,11 @@ struct OKFSheet: View {
         guard mode == .save, !delivery.working else { return }
         delivery.working = true
         notice = nil
+        proposal = source.map { Proposal(name: $0) }
+        let report = { (message: String) in
+            if let source { proposal = Proposal(name: source, result: message) }
+            else { notice = message }
+        }
         Task { @MainActor in
             defer {
                 delivery.working = false
@@ -486,9 +526,9 @@ struct OKFSheet: View {
                         continuation.resume(with: Result { try OKFQueue.local().retry(itemID, in: folder) })
                     }
                 }
-                notice = "Saved and verified in the folder."
+                report("Saved and verified in the folder.")
             } catch {
-                notice = (saved || (!fromBrowser && retry != nil) ? "Still pending. " : "") + error.localizedDescription
+                report((saved || (!fromBrowser && retry != nil) ? "Still pending. " : "") + error.localizedDescription)
             }
         }
     }
