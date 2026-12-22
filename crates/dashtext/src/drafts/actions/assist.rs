@@ -145,7 +145,7 @@ fn start(
 
     let focus = form.prompt.focus_handle(c);
     let dialog_form = Rc::clone(&form);
-    w.open_dialog(c, move |dialog, w, c| {
+    w.show_dialog(c, move |dialog, w, c| {
         let form = Rc::clone(&dialog_form);
         let waiting = form.pending.borrow().is_some();
         let mut title = tr("Edit with AI…").to_owned();

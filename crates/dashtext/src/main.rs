@@ -15,6 +15,7 @@ mod automation;
 mod capture;
 mod cli;
 mod commands;
+mod dialogs;
 mod drafts;
 mod file_editor;
 mod guide;

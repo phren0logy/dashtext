@@ -27,6 +27,7 @@ use gpui_kit::component::list::ListState;
 use gpui_kit::div;
 
 use crate::commands;
+use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
 
 pub fn binding(action: &dyn Action, context: &str, w: &Window) -> Option<String> {
@@ -355,7 +356,7 @@ pub fn open(_: &commands::KeyboardShortcuts, window: &mut Window, cx: &mut App) 
     let visible = (0..rows.len()).collect();
     let list = cx.new(|cx| ListState::new(Guide { rows, visible }, window, cx).searchable(true));
     let focus = list.focus_handle(cx);
-    window.open_dialog(cx, move |dialog, w, cx| {
+    window.show_dialog(cx, move |dialog, w, cx| {
         let rem = w.rem_size();
         let height = (w.viewport_size().height - rem * 9.).clamp(rem * 6., rem * 16.);
         dialog

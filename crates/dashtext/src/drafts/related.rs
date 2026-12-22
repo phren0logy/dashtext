@@ -291,7 +291,7 @@ fn compatibility_browser(owner: WeakEntity<DraftsWindow>, window: &mut Window, c
         }
     });
     suggest(&results, String::new(), window, cx);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let _keep_alive = &subscription;
         let state = results.borrow();
         let options = state.choices.iter().enumerate().map(|(i, name)| {

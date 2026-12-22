@@ -70,7 +70,7 @@ pub(super) fn preview(
     }
     let title = format!("{} · {}", tr("Preview"), script.name);
     let snapshot = Rc::new(snapshot);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let owner = owner.clone();
         let script = script.clone();
         let snapshot = Rc::clone(&snapshot);
@@ -217,7 +217,7 @@ pub(in crate::drafts) fn log(
     let owner = cx.weak_entity();
     let library = this.library.clone();
     let snapshot = Rc::new(snapshot);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let snapshot = Rc::clone(&snapshot);
         let owner = owner.clone();
         let library = library.clone();

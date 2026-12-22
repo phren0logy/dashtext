@@ -58,6 +58,7 @@ pub(crate) fn choose(_: &commands::OpenMarkdown, window: &mut Window, cx: &mut A
                     .background_spawn(async move { MarkdownFile::open(&path) })
                     .await?;
                 cx.update(|_, cx| crate::app::open_markdown(file, cx))?
+                    .await
             }
             .await;
             if let Err(error) = result {

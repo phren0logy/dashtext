@@ -106,7 +106,7 @@ pub(super) fn reviews(
 
 impl Panel {
     fn open_reviews(self, w: &mut Window, c: &mut App) {
-        w.open_dialog(c, move |dialog, _, cx| {
+        w.show_dialog(c, move |dialog, _, cx| {
             let status = self.status.read(cx);
             dialog
                 .title(tr("Review"))
@@ -157,7 +157,7 @@ impl Panel {
     }
 
     fn open(self, window: &mut Window, cx: &mut App) {
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.show_dialog(cx, move |dialog, _, cx| {
             let status = self.status.read(cx);
             let enabled = status.enabled;
             let toggle = self.clone();
@@ -262,7 +262,7 @@ impl Panel {
         let preview = Rc::new(draft);
         let version = version.to_vec();
         let panel = self.clone();
-        w.open_dialog(c, move |dialog, _, _| {
+        w.show_dialog(c, move |dialog, _, _| {
             let choices = [
                 (Folder::Inbox, tr("Keep in Inbox")),
                 (Folder::Trash, tr("Move to Trash")),

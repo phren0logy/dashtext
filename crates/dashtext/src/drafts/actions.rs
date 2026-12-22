@@ -53,6 +53,7 @@ use super::DraftsWindow;
 use crate::automation;
 use crate::automation::Outcome;
 use crate::automation::Snapshot;
+use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
 use crate::paths::Paths;
 
@@ -327,7 +328,7 @@ fn open_picker(
         list
     });
     let focus = list.focus_handle(cx);
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.show_dialog(cx, move |dialog, _, cx| {
         let keys = list.clone();
         dialog
             .title(tr("Run Action"))

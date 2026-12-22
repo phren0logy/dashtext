@@ -27,6 +27,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
 
+use crate::dialogs::Dialogs as _;
 use crate::drafts::DraftEditor;
 use crate::drafts::send::Attempt;
 use crate::i18n::tr;
@@ -208,7 +209,7 @@ impl Snapshot {
         let focus = c.focus_handle();
         let keys = focus.clone();
         let excerpt = SharedString::from(self.text().to_owned());
-        w.open_dialog(c, move |dialog, w, _| {
+        w.show_dialog(c, move |dialog, w, _| {
             let mut intents = h_flex().flex_wrap().gap_1();
             for intent in [Intent::Share, Intent::Develop, Intent::Rewrite] {
                 let target = Rc::clone(&self);
@@ -272,7 +273,7 @@ impl Snapshot {
         let excerpt = SharedString::from(self.text().to_owned());
         let snapshot = Rc::clone(self);
         let attempt = Rc::<Attempt>::default();
-        w.open_dialog(c, move |dialog, w, _| {
+        w.show_dialog(c, move |dialog, w, _| {
             let mut actions = h_flex().gap_1().flex_wrap();
             for (id,label,dest) in [
                 ("section-copy", tr("Save to Inbox"), Destination::Inbox),

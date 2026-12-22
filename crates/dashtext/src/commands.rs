@@ -3,8 +3,10 @@
 //! Buttons, menus and key bindings dispatch these actions so each command is
 //! implemented once, by the view that owns it.
 
+use gpui_kit::Action;
 use gpui_kit::App;
 use gpui_kit::KeyBinding;
+use gpui_kit::KeyBindingContextPredicate;
 
 /// Key context of the drafts window.
 pub const DRAFTS_CONTEXT: &str = "DraftsWindow";
@@ -122,20 +124,31 @@ gpui_kit::actions!(
 #[cfg(unix)]
 gpui_kit::actions!(dashtext, [ManageActions]);
 
+/// Bind a key, reading `secondary` as Command on Mac and Ctrl elsewhere.
+fn key(cx: &App, keys: &'static str, action: impl Action, context: Option<&str>) -> KeyBinding {
+    let context = context.map(|name| {
+        #[expect(clippy::expect_used, reason = "a constant checked at every launch")]
+        let context = KeyBindingContextPredicate::parse(name).expect("valid key context");
+        std::rc::Rc::new(context)
+    });
+    #[expect(clippy::expect_used, reason = "a constant checked at every launch")]
+    KeyBinding::load(keys, Box::new(action), context, false, None, cx).expect("valid shortcut")
+}
+
 fn bind_markdown_keys(cx: &mut App) {
     let file = Some("MarkdownFile");
     for context in [Some(EDITOR_CONTEXT), file] {
         cx.bind_keys([
-            KeyBinding::new("secondary-shift-o", DraftOutline, context),
-            KeyBinding::new("secondary-pageup", PreviousHeading, context),
-            KeyBinding::new("secondary-pagedown", NextHeading, context),
-            KeyBinding::new("secondary-shift-r", FindReplace, context),
+            key(cx, "secondary-shift-o", DraftOutline, context),
+            key(cx, "secondary-pageup", PreviousHeading, context),
+            key(cx, "secondary-pagedown", NextHeading, context),
+            key(cx, "secondary-shift-r", FindReplace, context),
         ]);
     }
     cx.bind_keys([
-        KeyBinding::new("secondary-p", ToggleSplitPreview, file),
-        KeyBinding::new("secondary-shift-m", ToggleSplitPreview, file),
-        KeyBinding::new("secondary-s", SaveMarkdown, file),
+        key(cx, "secondary-p", ToggleSplitPreview, file),
+        key(cx, "secondary-shift-m", ToggleSplitPreview, file),
+        key(cx, "secondary-s", SaveMarkdown, file),
     ]);
 }
 
@@ -148,7 +161,8 @@ pub fn bind_keys(cx: &mut App) {
     // GPUI Component's debug inspector shadows Process Inbox on Mac and
     // Import Folder elsewhere. Remove only its binding, leaving both commands intact.
     #[cfg(debug_assertions)]
-    cx.bind_keys([KeyBinding::new(
+    cx.bind_keys([key(
+        cx,
         if cfg!(target_os = "macos") {
             "cmd-alt-i"
         } else {
@@ -161,83 +175,83 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         // Dialog Confirm runs before raw key events. Let the result picker
         // discard repeated Enter events before dispatching Confirm itself.
-        KeyBinding::new("enter", gpui_kit::NoAction, Some("ReviewResult")),
-        KeyBinding::new("secondary-b", MarkdownBold, editor),
-        KeyBinding::new("secondary-i", MarkdownItalic, editor),
-        KeyBinding::new("secondary-e", MarkdownCode, editor),
-        KeyBinding::new("secondary-alt-h", MarkdownHeading, editor),
-        KeyBinding::new("secondary-shift-x", ToggleChecklist, editor),
-        KeyBinding::new("f7", CheckWriting, editor),
-        KeyBinding::new("f8", NextWritingSuggestion, editor),
-        KeyBinding::new("shift-f8", PreviousWritingSuggestion, editor),
-        KeyBinding::new("secondary-shift-m", ToggleSplitPreview, editor),
-        KeyBinding::new("secondary-shift-f", ToggleFocusMode, editor),
-        KeyBinding::new("secondary-=", ZoomTextIn, editor),
-        KeyBinding::new("secondary-+", ZoomTextIn, editor),
-        KeyBinding::new("secondary--", ZoomTextOut, editor),
-        KeyBinding::new("secondary-0", ResetTextZoom, editor),
-        KeyBinding::new("secondary-o", QuickOpen, drafts),
-        KeyBinding::new("secondary-alt-p", TogglePin, drafts),
-        KeyBinding::new("secondary-alt-c", CopyLink, drafts),
-        KeyBinding::new("secondary-alt-k", LinkedDrafts, drafts),
-        KeyBinding::new("secondary-shift-u", BulkEdit, drafts),
-        KeyBinding::new("secondary-alt-d", DailyNote, drafts),
-        KeyBinding::new("secondary-alt-i", ProcessInbox, drafts),
-        KeyBinding::new("secondary-alt-z", UndoMove, drafts),
-        KeyBinding::new("secondary-alt-d", CaptureToday, capture),
-        KeyBinding::new("secondary-alt-t", CaptureWithTags, capture),
-        KeyBinding::new("secondary-alt-y", BrowseSystemTags, drafts),
-        KeyBinding::new("secondary-alt-t", FromTemplate, drafts),
-        KeyBinding::new("f1", KeyboardShortcuts, None),
-        KeyBinding::new("secondary-q", Quit, None),
-        KeyBinding::new("secondary-w", CloseWindow, None),
-        KeyBinding::new("secondary-shift-n", QuickCapture, None),
-        KeyBinding::new("secondary-n", NewDraft, drafts),
-        KeyBinding::new("secondary-s", SaveDraft, drafts),
-        KeyBinding::new("secondary-shift-p", RunAction, drafts),
-        KeyBinding::new("secondary-alt-shift-p", TextActions, drafts),
-        KeyBinding::new("secondary-j", AssistText, drafts),
-        KeyBinding::new("secondary-j", AssistText, capture),
-        KeyBinding::new("secondary-alt-l", ActionLog, drafts),
-        KeyBinding::new("secondary-alt-n", NewWorkspace, drafts),
-        KeyBinding::new("secondary-shift-i", ImportFolder, drafts),
-        KeyBinding::new("secondary-shift-d", SendTo, drafts),
-        KeyBinding::new("secondary-shift-d", SendTo, capture),
-        KeyBinding::new("secondary-shift-d", SendTo, Some("ReviewResult")),
-        KeyBinding::new("secondary-shift-e", ExportView, drafts),
-        KeyBinding::new("secondary-shift-t", EditTags, drafts),
-        KeyBinding::new("secondary-alt-shift-t", EditSystemTags, drafts),
-        KeyBinding::new("secondary-shift-t", EditTags, capture),
-        KeyBinding::new("secondary-p", ToggleSplitPreview, drafts),
-        KeyBinding::new("secondary-shift-h", History, drafts),
-        KeyBinding::new("secondary-,", Settings, drafts),
-        KeyBinding::new("secondary-f", FocusSearch, drafts),
-        KeyBinding::new("secondary-shift-b", ToggleLibrary, drafts),
-        KeyBinding::new("secondary-shift-l", ToggleFlag, drafts),
-        KeyBinding::new("secondary-shift-a", ToggleArchive, drafts),
-        KeyBinding::new("secondary-shift-backspace", ToggleTrash, drafts),
-        KeyBinding::new("secondary-shift-delete", DeleteDraft, drafts),
-        KeyBinding::new("secondary-1", ShowInbox, drafts),
-        KeyBinding::new("secondary-2", ShowFlagged, drafts),
-        KeyBinding::new("secondary-3", ShowArchive, drafts),
-        KeyBinding::new("secondary-4", ShowAll, drafts),
-        KeyBinding::new("secondary-5", ShowTrash, drafts),
-        KeyBinding::new("secondary-6", ShowCollections, drafts),
-        KeyBinding::new("secondary-7", ShowReview, drafts),
-        KeyBinding::new("escape", FocusList, editor),
-        KeyBinding::new("escape", CloseWindow, Some("Scratchpad")),
-        KeyBinding::new("secondary-s", SaveDraft, Some("Scratchpad")),
-        KeyBinding::new("secondary-enter", SaveCapture, Some("Scratchpad")),
-        KeyBinding::new("secondary-shift-l", ToggleFlag, capture),
-        KeyBinding::new("escape", DismissCapture, capture),
-        KeyBinding::new("secondary-shift-a", AppendCapture, capture),
-        KeyBinding::new("secondary-shift-p", PrependCapture, capture),
+        key(cx, "enter", gpui_kit::NoAction, Some("ReviewResult")),
+        key(cx, "secondary-b", MarkdownBold, editor),
+        key(cx, "secondary-i", MarkdownItalic, editor),
+        key(cx, "secondary-e", MarkdownCode, editor),
+        key(cx, "secondary-alt-h", MarkdownHeading, editor),
+        key(cx, "secondary-shift-x", ToggleChecklist, editor),
+        key(cx, "f7", CheckWriting, editor),
+        key(cx, "f8", NextWritingSuggestion, editor),
+        key(cx, "shift-f8", PreviousWritingSuggestion, editor),
+        key(cx, "secondary-shift-m", ToggleSplitPreview, editor),
+        key(cx, "secondary-shift-f", ToggleFocusMode, editor),
+        key(cx, "secondary-=", ZoomTextIn, editor),
+        key(cx, "secondary-+", ZoomTextIn, editor),
+        key(cx, "secondary--", ZoomTextOut, editor),
+        key(cx, "secondary-0", ResetTextZoom, editor),
+        key(cx, "secondary-o", QuickOpen, drafts),
+        key(cx, "secondary-alt-p", TogglePin, drafts),
+        key(cx, "secondary-alt-c", CopyLink, drafts),
+        key(cx, "secondary-alt-k", LinkedDrafts, drafts),
+        key(cx, "secondary-shift-u", BulkEdit, drafts),
+        key(cx, "secondary-alt-d", DailyNote, drafts),
+        key(cx, "secondary-alt-i", ProcessInbox, drafts),
+        key(cx, "secondary-alt-z", UndoMove, drafts),
+        key(cx, "secondary-alt-d", CaptureToday, capture),
+        key(cx, "secondary-alt-t", CaptureWithTags, capture),
+        key(cx, "secondary-alt-y", BrowseSystemTags, drafts),
+        key(cx, "secondary-alt-t", FromTemplate, drafts),
+        key(cx, "f1", KeyboardShortcuts, None),
+        key(cx, "secondary-q", Quit, None),
+        key(cx, "secondary-w", CloseWindow, None),
+        key(cx, "secondary-shift-n", QuickCapture, None),
+        key(cx, "secondary-n", NewDraft, drafts),
+        key(cx, "secondary-s", SaveDraft, drafts),
+        key(cx, "secondary-shift-p", RunAction, drafts),
+        key(cx, "secondary-alt-shift-p", TextActions, drafts),
+        key(cx, "secondary-j", AssistText, drafts),
+        key(cx, "secondary-j", AssistText, capture),
+        key(cx, "secondary-alt-l", ActionLog, drafts),
+        key(cx, "secondary-alt-n", NewWorkspace, drafts),
+        key(cx, "secondary-shift-i", ImportFolder, drafts),
+        key(cx, "secondary-shift-d", SendTo, drafts),
+        key(cx, "secondary-shift-d", SendTo, capture),
+        key(cx, "secondary-shift-d", SendTo, Some("ReviewResult")),
+        key(cx, "secondary-shift-e", ExportView, drafts),
+        key(cx, "secondary-shift-t", EditTags, drafts),
+        key(cx, "secondary-alt-shift-t", EditSystemTags, drafts),
+        key(cx, "secondary-shift-t", EditTags, capture),
+        key(cx, "secondary-p", ToggleSplitPreview, drafts),
+        key(cx, "secondary-shift-h", History, drafts),
+        key(cx, "secondary-,", Settings, drafts),
+        key(cx, "secondary-f", FocusSearch, drafts),
+        key(cx, "secondary-shift-b", ToggleLibrary, drafts),
+        key(cx, "secondary-shift-l", ToggleFlag, drafts),
+        key(cx, "secondary-shift-a", ToggleArchive, drafts),
+        key(cx, "secondary-shift-backspace", ToggleTrash, drafts),
+        key(cx, "secondary-shift-delete", DeleteDraft, drafts),
+        key(cx, "secondary-1", ShowInbox, drafts),
+        key(cx, "secondary-2", ShowFlagged, drafts),
+        key(cx, "secondary-3", ShowArchive, drafts),
+        key(cx, "secondary-4", ShowAll, drafts),
+        key(cx, "secondary-5", ShowTrash, drafts),
+        key(cx, "secondary-6", ShowCollections, drafts),
+        key(cx, "secondary-7", ShowReview, drafts),
+        key(cx, "escape", FocusList, editor),
+        key(cx, "escape", CloseWindow, Some("Scratchpad")),
+        key(cx, "secondary-s", SaveDraft, Some("Scratchpad")),
+        key(cx, "secondary-enter", SaveCapture, Some("Scratchpad")),
+        key(cx, "secondary-shift-l", ToggleFlag, capture),
+        key(cx, "escape", DismissCapture, capture),
+        key(cx, "secondary-shift-a", AppendCapture, capture),
+        key(cx, "secondary-shift-p", PrependCapture, capture),
         // The text field binds `secondary-enter` itself (to insert a line and
         // report it). Binding in the same context but later takes precedence;
         // where no view handles `SaveCapture`, dispatch falls through to the
         // field's own binding.
-        KeyBinding::new("secondary-enter", SaveCapture, Some("Input")),
-        KeyBinding::new("secondary-enter", SaveCapture, capture),
+        key(cx, "secondary-enter", SaveCapture, Some("Input")),
+        key(cx, "secondary-enter", SaveCapture, capture),
     ]);
 }
 
@@ -258,7 +272,7 @@ mod tests {
                 ("secondary-alt-i", super::ProcessInbox.name()),
                 ("secondary-shift-i", super::ImportFolder.name()),
             ] {
-                let key = Keystroke::parse(key).expect("shortcut");
+                let key = Keystroke::parse_with_os(key, cx.platform_info().os).expect("shortcut");
                 let (bindings, _) = cx
                     .key_bindings()
                     .borrow()

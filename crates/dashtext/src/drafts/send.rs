@@ -84,7 +84,7 @@ pub(crate) fn show(
     });
     let focus = cx.focus_handle();
     let keys = focus.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         dialog
             .title(format!("{} · {scope}", tr("Send To…")))
             .child(picker.buttons(&keys))

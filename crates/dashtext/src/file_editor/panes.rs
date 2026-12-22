@@ -343,17 +343,17 @@ mod tests {
     ) {
         use gpui_kit::InputEvent as _;
         use gpui_kit::ScrollDelta;
-        use gpui_kit::ScrollWheelEvent;
+        use gpui_kit::ScrollEvent;
         use gpui_kit::point;
         let input = view.read(c).input.read(c);
         let position = input.input_bounds().center();
         let dy = -input.line_height().expect("height") * 160.;
         w.simulate_mouse_move(position, c);
         w.dispatch_event(
-            ScrollWheelEvent {
+            ScrollEvent {
                 position,
                 delta: ScrollDelta::Pixels(point(gpui_kit::Pixels::default(), dy)),
-                ..ScrollWheelEvent::default()
+                ..ScrollEvent::default()
             }
             .to_platform_input(),
             c,

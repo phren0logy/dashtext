@@ -59,7 +59,7 @@ pub(in crate::drafts) fn open(this: &DraftsWindow, window: &mut Window, cx: &mut
         )
     });
     let focus = picker.focus_handle(cx);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let (picker, dir, sample, files) =
             (picker.clone(), dir.clone(), sample.clone(), files.clone());
         dialog
@@ -264,7 +264,7 @@ fn edit(action: Recipe, dir: PathBuf, sample: String, window: &mut Window, cx: &
         active: action.steps.len().saturating_sub(1),
         action,
     }));
-    window.open_dialog(cx, move |dialog, w, cx| {
+    window.show_dialog(cx, move |dialog, w, cx| {
         let (model, dir, name, group) =
             (Rc::clone(&model), dir.clone(), name.clone(), group.clone());
         let keys = Rc::clone(&model);

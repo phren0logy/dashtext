@@ -139,7 +139,7 @@ impl DraftsWindow {
         let (key, order, preview) = view_options(current, window, cx);
         let focus = name.focus_handle(cx);
         let this = cx.weak_entity();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.show_dialog(cx, move |dialog, _, _| {
             let inputs = (
                 name.clone(),
                 filter.clone(),
@@ -229,7 +229,7 @@ impl DraftsWindow {
             return;
         }
         let this = cx.weak_entity();
-        window.open_alert_dialog(cx, move |dialog, _, _| {
+        window.show_alert(cx, move |dialog, _, _| {
             let (this, view, default) = (this.clone(), view.clone(), default.clone());
             dialog
                 .title(format!("Delete {}?", view.name()))
@@ -276,7 +276,7 @@ impl DraftsWindow {
         ));
         let focus = tags.focus_handle(cx);
         let library = self.library.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.show_dialog(cx, move |dialog, _, cx| {
             let library = library.clone();
             let input = tags.clone();
             let picker = std::rc::Rc::clone(&picker);
@@ -358,7 +358,7 @@ impl DraftsWindow {
             )
         });
         let versions = std::rc::Rc::new(versions);
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.show_dialog(cx, move |dialog, _, cx| {
             let editor = editor.clone();
             let versions = std::rc::Rc::clone(&versions);
             let picker = picker.clone();
@@ -462,7 +462,7 @@ impl DraftsWindow {
         });
         let name = field("", tr("New action name"), window, cx);
         let focus = name.focus_handle(cx);
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.show_dialog(cx, move |dialog, _, cx| {
             let index = picker.read(cx).selected_index(cx).map_or(0, |ix| ix.row);
             let name = name.clone();
             let picker = picker.clone();

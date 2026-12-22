@@ -22,6 +22,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 
 use super::FileEditor;
 use crate::commands;
+use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
 use crate::paths::Paths;
 
@@ -63,7 +64,7 @@ pub(super) fn remember(new: &Path) {
 pub(crate) fn recent(_: &commands::RecentMarkdown, window: &mut Window, cx: &mut App) {
     let Ok(index) = recent_path() else { return };
     let paths = read_recent(&index);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let rows = paths.iter().map(|path| {
             let path = path.clone();
             Button::new(SharedString::from(path.display().to_string()))
@@ -76,13 +77,21 @@ pub(crate) fn recent(_: &commands::RecentMarkdown, window: &mut Window, cx: &mut
                         let result = cx
                             .background_spawn(async move { MarkdownFile::open(&path) })
                             .await;
-                        _ = cx.update(|w, c| {
-                            if let Err(error) =
-                                result.and_then(|file| crate::app::open_markdown(file, c))
-                            {
-                                w.push_notification(Notification::error(error.to_string()), c);
+                        let opened = match result {
+                            Ok(file) => {
+                                let Ok(task) = cx.update(|_, c| crate::app::open_markdown(file, c))
+                                else {
+                                    return;
+                                };
+                                task.await
                             }
-                        });
+                            Err(error) => Err(error),
+                        };
+                        if let Err(error) = opened {
+                            _ = cx.update(|w, c| {
+                                w.push_notification(Notification::error(error.to_string()), c);
+                            });
+                        }
                     })
                     .detach();
                 })
@@ -159,7 +168,7 @@ impl FileEditor {
                         return;
                     }
                 };
-                w.open_dialog(c, move |dialog, _, _| {
+                w.show_dialog(c, move |dialog, _, _| {
                     let rows = paths.iter().map(|(time, path)| {
                         let view = view.clone();
                         let path = path.clone();

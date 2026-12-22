@@ -20,7 +20,7 @@ pub(super) fn choose(window: &mut Window, cx: &mut App) {
         report(window, cx, tr("Couldn’t read automatic backups."), &e);
         Vec::new()
     });
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let rows = files.iter().rev().map(|path| {
             let path = path.clone();
             Button::new(SharedString::from(path.to_string_lossy().into_owned()))
@@ -119,7 +119,7 @@ fn review(
     let description = tr(
         "Recover active drafts without overwriting local edits. Trash, revision history and settings stay in the backup.",
     );
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let library = library.clone();
         let selected = policy.clone();
         let drafts = Rc::clone(&drafts);

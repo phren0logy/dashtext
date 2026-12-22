@@ -251,7 +251,7 @@ impl Form {
         });
         let focus = field.focus_handle(c);
         let form = Rc::clone(self);
-        w.open_dialog(c, move |dialog, w, _| {
+        w.show_dialog(c, move |dialog, w, _| {
             let form = Rc::clone(&form);
             let field = field.clone();
             let clear = field.clone();

@@ -52,7 +52,7 @@ fn desktop(window: &mut Window, cx: &mut App) {
     } else {
         "dashtext".to_owned()
     };
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         dialog.title(tr("Shortcuts…"))
             .child(status)
             .child(tr("To request Quick Capture and Inbox shortcuts from your desktop, keep this command running."))
@@ -115,7 +115,7 @@ fn edit(
         )
     });
     let instructions = "Enter a combination such as SUPER + D. Leave a field blank to disable it. For Scratchpad, SUPER + SHIFT + W replaces the stock Omawrite binding.";
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let rows = fields.iter().map(|(_, label, value)| {
             h_flex()
                 .gap_2()

@@ -1,13 +1,16 @@
 //! Application-level window management and request handling.
 
 use dashtext_core::Scope;
+use gpui_kit::AnyWindowHandle;
 use gpui_kit::App;
 use gpui_kit::AppContext as _;
 use gpui_kit::Bounds;
+use gpui_kit::Entity;
 use gpui_kit::Focusable as _;
 use gpui_kit::Global;
 use gpui_kit::Pixels;
 use gpui_kit::Size;
+use gpui_kit::Task;
 use gpui_kit::TitlebarOptions;
 use gpui_kit::WeakEntity;
 use gpui_kit::Window;
@@ -48,9 +51,68 @@ struct Windows {
     drafts: Option<(WindowHandle<Root>, WeakEntity<DraftsWindow>)>,
     scratchpad: Option<(WindowHandle<Root>, WeakEntity<Scratchpad>)>,
     capture: Option<(WindowHandle<Root>, WeakEntity<CaptureWindow>)>,
+    opening_files: usize,
+    opening_drafts: Option<Vec<Then<DraftsWindow>>>,
+    opening_scratchpad: Option<Vec<Then<Scratchpad>>>,
+    opening_capture: Option<Vec<Then<CaptureWindow>>>,
 }
 
+/// Work for a window that may still be opening.
+type Then<V> = Box<dyn FnOnce(Entity<V>, &mut Window, &mut App)>;
+type Opened<V> = Task<anyhow::Result<(AnyWindowHandle, Entity<V>)>>;
+
 impl Global for Windows {}
+
+impl Windows {
+    /// Closing the last visible window must not quit while another is on its way.
+    #[cfg(not(target_os = "macos"))]
+    fn opening(&self) -> bool {
+        self.opening_files > 0
+            || self.opening_drafts.is_some()
+            || self.opening_scratchpad.is_some()
+            || self.opening_capture.is_some()
+    }
+}
+
+/// Record a singleton window, then run the requests that arrived while it opened.
+fn finish_opening<V: 'static>(
+    task: Opened<V>,
+    record: impl FnOnce(
+        &mut Windows,
+        Option<(WindowHandle<Root>, WeakEntity<V>)>,
+    ) -> Option<Vec<Then<V>>>
+    + 'static,
+    failed: impl FnOnce(&anyhow::Error, &mut App) + 'static,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        let result = task.await;
+        cx.update(|cx| {
+            let opened = result.and_then(|(handle, view)| {
+                let handle = handle
+                    .downcast::<Root>()
+                    .ok_or_else(|| anyhow::anyhow!("missing window root"))?;
+                Ok((handle, view))
+            });
+            let slot = opened.as_ref().ok().map(|(h, v)| (*h, v.downgrade()));
+            let waiting = record(cx.global_mut::<Windows>(), slot).unwrap_or_default();
+            match opened {
+                Ok((handle, view)) => {
+                    for then in waiting {
+                        let view = view.clone();
+                        if let Err(error) =
+                            cx.update_window(handle.into(), |_, window, cx| then(view, window, cx))
+                        {
+                            log::debug!("window closed immediately: {error}");
+                        }
+                    }
+                }
+                Err(error) => failed(&error, cx),
+            }
+        });
+    })
+    .detach();
+}
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub fn flush_for_sync(id: dashtext_core::DraftId, cx: &mut App) -> bool {
@@ -112,14 +174,11 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &commands::QuickCapture, cx| cx.defer(open_capture));
     cx.on_action(|_: &commands::CaptureClipboard, cx| {
         cx.defer(|cx| {
-            open_capture(cx);
-            if let Some((handle, view)) = cx.global::<Windows>().capture.clone() {
-                _ = cx.update_window(handle.into(), |_, window, cx| {
-                    if !window.has_active_dialog(cx) {
-                        _ = view.update(cx, |capture, cx| capture.append_clipboard(window, cx));
-                    }
-                });
-            }
+            open_capture_panel(cx, false, |view, window, cx| {
+                if !window.has_active_dialog(cx) {
+                    view.update(cx, |capture, cx| capture.append_clipboard(window, cx));
+                }
+            });
         });
     });
     #[cfg(target_os = "macos")]
@@ -131,7 +190,7 @@ pub fn init(cx: &mut App) {
     {
         cx.set_quit_mode(gpui_kit::QuitMode::Explicit);
         cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
+            if cx.windows().is_empty() && !cx.global::<Windows>().opening() {
                 if crate::preferences::Preferences::current(cx).resident {
                     Library::global(cx).read(cx).release_caches();
                 } else {
@@ -150,16 +209,14 @@ fn init_mac(cx: &mut App) {
     cx.on_action(|_: &commands::FocusSearch, cx| {
         cx.defer(|cx| {
             handle(Request::Open, cx);
-            if let Some((handle, view)) = cx.global::<Windows>().drafts.clone() {
-                _ = cx.update_window(handle.into(), |_, window, cx| {
-                    // Run after the new window's initial editor focus.
-                    window.defer(cx, move |window, cx| {
-                        if !window.has_active_dialog(cx) {
-                            _ = view.update(cx, |drafts, cx| drafts.focus_library(window, cx));
-                        }
-                    });
+            open_drafts_then(None, cx, |view, window, cx| {
+                // Run after the new window's initial editor focus.
+                window.defer(cx, move |window, cx| {
+                    if !window.has_active_dialog(cx) {
+                        view.update(cx, |drafts, cx| drafts.focus_library(window, cx));
+                    }
                 });
-            }
+            });
         });
     });
     crate::menus::install_mac(cx);
@@ -196,32 +253,30 @@ pub fn handle(request: Request, cx: &mut App) {
                         ))
                     })
                     .await;
-                cx.update(|cx| {
-                    if let Err(err) = file.and_then(|file| open_markdown(file, cx)) {
-                        open_drafts(None, cx);
-                        if let Some((handle, _)) = cx.global::<Windows>().drafts.clone() {
-                            _ = cx.update_window(handle.into(), |_, w, c| {
-                                w.push_notification(
-                                    Notification::error(format!(
-                                        "{} {err}",
-                                        crate::i18n::tr("Couldn’t open Markdown.")
-                                    )),
-                                    c,
-                                );
-                            });
-                        }
-                    }
-                });
+                let opened = match file {
+                    Ok(file) => cx.update(|cx| open_markdown(file, cx)).await,
+                    Err(err) => Err(err),
+                };
+                if let Err(err) = opened {
+                    cx.update(|cx| {
+                        open_drafts_then(None, cx, move |_, w, c| {
+                            w.push_notification(
+                                Notification::error(format!(
+                                    "{} {err}",
+                                    crate::i18n::tr("Couldn’t open Markdown.")
+                                )),
+                                c,
+                            );
+                        });
+                    });
+                }
             })
             .detach();
         }
         Request::Draft(id) => {
-            open_drafts(None, cx);
-            if let Some((handle, view)) = cx.global::<Windows>().drafts.clone() {
-                _ = cx.update_window(handle.into(), |_, window, cx| {
-                    _ = view.update(cx, |this, cx| this.open_id(id, window, cx));
-                });
-            }
+            open_drafts_then(None, cx, move |view, window, cx| {
+                view.update(cx, |this, cx| this.open_id(id, window, cx));
+            });
         }
         Request::Inbox => open_drafts(Some(Scope::Inbox), cx),
         Request::Capture => open_capture(cx),
@@ -231,24 +286,18 @@ pub fn handle(request: Request, cx: &mut App) {
             {
                 handle(request, cx);
             } else {
-                open_capture(cx);
-                if let Some((handle, _)) = cx.global::<Windows>().capture.clone() {
-                    _ = cx.update_window(handle.into(), |_, w, c| {
-                        w.push_notification(
-                            Notification::info(crate::i18n::tr("No text on the clipboard.")),
-                            c,
-                        );
-                    });
-                }
+                open_capture_panel(cx, false, |_, w, c| {
+                    w.push_notification(
+                        Notification::info(crate::i18n::tr("No text on the clipboard.")),
+                        c,
+                    );
+                });
             }
         }
         Request::Review { text, ai } => {
-            open_capture_panel(cx, ai);
-            if let Some((handle, view)) = cx.global::<Windows>().capture.clone() {
-                _ = cx.update_window(handle.into(), |_, w, c| {
-                    _ = view.update(c, |capture, c| capture.review(text, ai, w, c));
-                });
-            }
+            open_capture_panel(cx, ai, move |view, w, c| {
+                view.update(c, |capture, c| capture.review(text, ai, w, c));
+            });
         }
         Request::Scratchpad => open_scratchpad(cx),
         Request::Reload => Library::global(cx).update(cx, Library::external_reload),
@@ -256,12 +305,21 @@ pub fn handle(request: Request, cx: &mut App) {
 }
 
 fn open_drafts(scope: Option<Scope>, cx: &mut App) {
+    open_drafts_then(scope, cx, |_, _, _| {});
+}
+
+fn open_drafts_then(
+    scope: Option<Scope>,
+    cx: &mut App,
+    then: impl FnOnce(Entity<DraftsWindow>, &mut Window, &mut App) + 'static,
+) {
     // Forwarding an Inbox request to a nonactivating capture panel must
     // activate the application as well as raising the drafts window.
     #[cfg(target_os = "macos")]
     cx.activate(true);
-    if let Some((handle, view)) = cx.global::<Windows>().drafts.clone()
-        && let Some(view) = view.upgrade()
+    let live = cx.global::<Windows>().drafts.clone();
+    let live = live.and_then(|(handle, view)| Some((handle, view.upgrade()?)));
+    if let Some((handle, view)) = live
         && handle
             .update(cx, |_, window, cx| {
                 window.activate_window();
@@ -271,6 +329,16 @@ fn open_drafts(scope: Option<Scope>, cx: &mut App) {
             })
             .is_ok()
     {
+        _ = cx.update_window(handle.into(), |_, window, cx| then(view, window, cx));
+        return;
+    }
+    if let Some(waiting) = &mut cx.global_mut::<Windows>().opening_drafts {
+        if let Some(scope) = scope {
+            waiting.push(Box::new(move |view, window, cx| {
+                view.update(cx, |drafts, cx| drafts.show_scope(scope, window, cx));
+            }));
+        }
+        waiting.push(Box::new(then));
         return;
     }
 
@@ -286,39 +354,41 @@ fn open_drafts(scope: Option<Scope>, cx: &mut App) {
         }),
         ..window_options()
     };
-    match gpui_kit::open_window(options, cx, |window, cx| {
+    cx.global_mut::<Windows>().opening_drafts = Some(vec![
+        Box::new(|_, window, cx| warn_if_software_rendering(window, cx)),
+        Box::new(then),
+    ]);
+    let task = gpui_kit::open_window(options, cx, move |window, cx| {
         window.set_window_title("Dashtext");
         cx.new(|cx| DraftsWindow::new(scope, window, cx))
-    }) {
-        Ok((handle, view)) => {
-            if let Err(error) =
-                handle.update(cx, |_, window, cx| warn_if_software_rendering(window, cx))
-            {
-                log::debug!("drafts window closed immediately: {error}");
-            }
-            cx.global_mut::<Windows>().drafts = handle
-                .downcast::<Root>()
-                .map(|handle| (handle, view.downgrade()));
-        }
-        Err(error) => log::error!("could not open the drafts window: {error:#}"),
-    }
+    });
+    finish_opening(
+        task,
+        |windows, opened| {
+            windows.drafts = opened;
+            windows.opening_drafts.take()
+        },
+        |error, _| log::error!("could not open the drafts window: {error:#}"),
+        cx,
+    );
 }
 
 /// Received after the source drop window has finished handling the event.
-pub fn append_to_capture(text: &str, cx: &mut App) {
-    open_capture(cx);
-    if let Some((handle, view)) = cx.global::<Windows>().capture.clone() {
-        _ = cx.update_window(handle.into(), |_, window, cx| {
-            _ = view.update(cx, |capture, cx| capture.append(text, window, cx));
-        });
-    }
+pub fn append_to_capture(text: String, cx: &mut App) {
+    open_capture_panel(cx, false, move |view, window, cx| {
+        view.update(cx, |capture, cx| capture.append(&text, window, cx));
+    });
 }
 
+/// Open a file in its own window. Dropping the result does not cancel it.
 pub(crate) fn open_markdown(
     file: dashtext_core::markdown_file::MarkdownFile,
     cx: &mut App,
-) -> anyhow::Result<()> {
-    let recovery = crate::paths::Paths::resolve()?.markdown_recovery();
+) -> Task<anyhow::Result<()>> {
+    let recovery = match crate::paths::Paths::resolve() {
+        Ok(paths) => paths.markdown_recovery(),
+        Err(error) => return Task::ready(Err(error)),
+    };
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -334,16 +404,29 @@ pub(crate) fn open_markdown(
             WindowOptions::default()
         }
     };
-    let (handle, view) = gpui_kit::open_window(options, cx, |w, c| {
+    cx.global_mut::<Windows>().opening_files += 1;
+    let task = gpui_kit::open_window(options, cx, |w, c| {
         c.new(|cx| crate::file_editor::FileEditor::new(file, recovery, w, cx))
-    })?;
-    let handle = handle
-        .downcast::<Root>()
-        .ok_or_else(|| anyhow::anyhow!("missing file window"))?;
-    let files = &mut cx.global_mut::<Windows>().files;
-    files.retain(|(_, view)| view.upgrade().is_some());
-    files.push((handle, view.downgrade()));
-    Ok(())
+    });
+    let (tx, rx) = async_channel::bounded(1);
+    cx.spawn(async move |cx| {
+        let result = task.await;
+        let result = cx.update(|cx| {
+            let windows = cx.global_mut::<Windows>();
+            windows.opening_files -= 1;
+            let (handle, view) = result?;
+            let handle = handle
+                .downcast::<Root>()
+                .ok_or_else(|| anyhow::anyhow!("missing file window"))?;
+            windows.files.retain(|(_, view)| view.upgrade().is_some());
+            windows.files.push((handle, view.downgrade()));
+            Ok(())
+        });
+        // The window that asked may have closed since.
+        _ = tx.try_send(result);
+    })
+    .detach();
+    cx.spawn(async move |_| rx.recv().await?)
 }
 
 fn open_scratchpad(cx: &mut App) {
@@ -353,6 +436,9 @@ fn open_scratchpad(cx: &mut App) {
             .update_window(handle.into(), |_, w, _| w.activate_window())
             .is_ok()
     {
+        return;
+    }
+    if cx.global::<Windows>().opening_scratchpad.is_some() {
         return;
     }
 
@@ -376,26 +462,34 @@ fn open_scratchpad(cx: &mut App) {
         app_owns_titlebar_drag: false,
         ..window_options()
     };
-    match gpui_kit::open_window(options, cx, |w, c| c.new(|cx| Scratchpad::new(pad, w, cx))) {
-        Ok((handle, view)) => {
-            cx.global_mut::<Windows>().scratchpad = handle
-                .downcast::<Root>()
-                .map(|handle| (handle, view.downgrade()));
-        }
-        Err(error) => {
+    cx.global_mut::<Windows>().opening_scratchpad = Some(Vec::new());
+    let task = gpui_kit::open_window(options, cx, |w, c| c.new(|cx| Scratchpad::new(pad, w, cx)));
+    finish_opening(
+        task,
+        |windows, opened| {
+            windows.scratchpad = opened;
+            windows.opening_scratchpad.take()
+        },
+        |error, cx| {
             log::error!("could not open scratchpad window: {error:#}");
             open_drafts(None, cx);
-        }
-    }
+        },
+        cx,
+    );
 }
 
 pub fn open_capture(cx: &mut App) {
-    open_capture_panel(cx, false);
+    open_capture_panel(cx, false, |_, _, _| {});
 }
 
-fn open_capture_panel(cx: &mut App, reviewing: bool) {
-    if let Some((handle, view)) = cx.global::<Windows>().capture.clone()
-        && let Some(view) = view.upgrade()
+fn open_capture_panel(
+    cx: &mut App,
+    reviewing: bool,
+    then: impl FnOnce(Entity<CaptureWindow>, &mut Window, &mut App) + 'static,
+) {
+    let live = cx.global::<Windows>().capture.clone();
+    let live = live.and_then(|(handle, view)| Some((handle, view.upgrade()?)));
+    if let Some((handle, view)) = live
         && cx
             .update_window(handle.into(), |_, window, cx| {
                 window.activate_window();
@@ -407,6 +501,11 @@ fn open_capture_panel(cx: &mut App, reviewing: bool) {
             })
             .is_ok()
     {
+        _ = cx.update_window(handle.into(), |_, window, cx| then(view, window, cx));
+        return;
+    }
+    if let Some(waiting) = &mut cx.global_mut::<Windows>().opening_capture {
+        waiting.push(Box::new(then));
         return;
     }
 
@@ -431,7 +530,8 @@ fn open_capture_panel(cx: &mut App, reviewing: bool) {
         app_owns_titlebar_drag: false,
         ..window_options()
     };
-    match gpui_kit::open_window(options, cx, |window, cx| {
+    cx.global_mut::<Windows>().opening_capture = Some(vec![Box::new(then)]);
+    let task = gpui_kit::open_window(options, cx, |window, cx| {
         window.set_window_title("Quick Capture");
         let view = cx.new(|cx| CaptureWindow::new(window, cx));
         let focus = view.focus_handle(cx);
@@ -441,14 +541,16 @@ fn open_capture_panel(cx: &mut App, reviewing: bool) {
             }
         });
         view
-    }) {
-        Ok((handle, view)) => {
-            if let Some(handle) = handle.downcast::<Root>() {
-                cx.global_mut::<Windows>().capture = Some((handle, view.downgrade()));
-            }
-        }
-        Err(error) => log::error!("could not open the capture window: {error:#}"),
-    }
+    });
+    finish_opening(
+        task,
+        |windows, opened| {
+            windows.capture = opened;
+            windows.opening_capture.take()
+        },
+        |error, _| log::error!("could not open the capture window: {error:#}"),
+        cx,
+    );
 }
 
 /// On macOS a pop-up is a floating panel that takes key focus without
@@ -533,7 +635,7 @@ mod tests {
             super::init(cx);
             for _ in 0..2 {
                 let file = dashtext_core::markdown_file::MarkdownFile::open(&path).expect("open");
-                super::open_markdown(file, cx).expect("window");
+                super::open_markdown(file, cx).detach();
             }
         });
         cx.run_until_parked();
@@ -683,12 +785,12 @@ mod tests {
     #[gpui_kit::test]
     fn quit_with_a_failed_capture_stash_allows_retry(cx: &mut TestAppContext) {
         let dir = test_support::init(cx, &[]);
-        let window = cx.update(|cx| {
+        cx.update(|cx| {
             super::init(cx);
             open_capture(cx);
-            cx.global::<Windows>().capture.as_ref().expect("capture").0
         });
         cx.run_until_parked();
+        let window = cx.update(|cx| cx.global::<Windows>().capture.as_ref().expect("capture").0);
         let db = rusqlite::Connection::open(dir.path().join("library.db")).expect("db");
         db.execute_batch(
             "CREATE TRIGGER fail BEFORE INSERT ON settings BEGIN SELECT RAISE(ABORT,'busy'); END;",
@@ -715,7 +817,7 @@ mod tests {
     ) {
         use gpui_kit::component::WindowExt as _;
         let _library = test_support::init(cx, &[]);
-        let handle = cx.update(|cx| {
+        cx.update(|cx| {
             cx.set_global(Windows::default());
             super::handle(
                 Request::Review {
@@ -724,9 +826,9 @@ mod tests {
                 },
                 cx,
             );
-            cx.global::<Windows>().capture.as_ref().expect("capture").0
         });
         cx.run_until_parked();
+        let handle = cx.update(|cx| cx.global::<Windows>().capture.as_ref().expect("capture").0);
         for key in ["escape", "enter"] {
             cx.update(|cx| {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("  Café 📝  ".into()));
@@ -771,7 +873,7 @@ mod tests {
     fn reviewed_text_requires_confirmation_before_appending(cx: &mut TestAppContext) {
         use gpui_kit::component::WindowExt as _;
         let _library = test_support::init(cx, &[]);
-        let handle = cx.update(|cx| {
+        cx.update(|cx| {
             cx.set_global(Windows::default());
             super::handle(
                 Request::Review {
@@ -780,9 +882,9 @@ mod tests {
                 },
                 cx,
             );
-            cx.global::<Windows>().capture.as_ref().expect("capture").0
         });
         cx.run_until_parked();
+        let handle = cx.update(|cx| cx.global::<Windows>().capture.as_ref().expect("capture").0);
         for (text, key) in [("Discard", "escape"), ("café  \nnext  \n", "enter")] {
             cx.update(|cx| {
                 super::handle(
@@ -821,12 +923,12 @@ mod tests {
         let dir = tempfile::tempdir().expect("temporary directory");
         let path = dir.path().join("note.md");
         std::fs::write(&path, "# café  ").expect("markdown");
-        let window = cx.update(|cx| {
+        cx.update(|cx| {
             cx.set_global(Windows::default());
             open_capture(cx);
-            cx.global::<Windows>().capture.as_ref().expect("capture").0
         });
         cx.run_until_parked();
+        let window = cx.update(|cx| cx.global::<Windows>().capture.as_ref().expect("capture").0);
         cx.update_window(window.into(), |_, window, cx| {
             window.input("First", cx);
             let paths = gpui_kit::ExternalPaths([path].into_iter().collect());
@@ -847,14 +949,69 @@ mod tests {
         );
     }
 
-    // Reopen via the same request path used by an external desktop shortcut.
-    fn capture_keys(cx: &mut TestAppContext, keys: &[&str]) {
-        let window = cx.update(|cx| {
-            cx.set_global(Windows::default());
-            open_capture(cx);
-            cx.global::<Windows>().capture.as_ref().expect("capture").0
+    #[gpui_kit::test]
+    fn requests_that_arrive_while_a_window_opens_share_it(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &["Item"]);
+        cx.update(|cx| {
+            super::init(cx);
+            for _ in 0..2 {
+                super::handle(Request::Capture, cx);
+                super::handle(Request::Open, cx);
+            }
+            super::handle(
+                Request::Review {
+                    text: "Kept".into(),
+                    ai: false,
+                },
+                cx,
+            );
+            super::open_drafts(Some(Scope::Archive), cx);
         });
         cx.run_until_parked();
+        assert_eq!(cx.update(|cx| cx.windows().len()), 2);
+        let (capture, scope) = cx.update(|cx| {
+            let workspace = Library::global(cx).read(cx).default_workspace();
+            let capture = cx.global::<Windows>().capture.as_ref().expect("capture").0;
+            (capture, workspace.expect("workspace").scope())
+        });
+        assert_eq!(scope, Scope::Archive);
+        cx.update_window(capture.into(), |_, w, c| w.press("secondary-enter", c))
+            .expect("save");
+        cx.run_until_parked();
+        assert!(test_support::contents(cx, Scope::Inbox).contains(&"Kept".to_string()));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[gpui_kit::test]
+    fn closing_the_last_window_waits_for_one_that_is_opening(cx: &mut TestAppContext) {
+        let _library = test_support::init(cx, &[]);
+        cx.update(|cx| {
+            super::init(cx);
+            open_capture(cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let capture = cx.global::<Windows>().capture.as_ref().expect("capture").0;
+            super::open_drafts(None, cx);
+            cx.update_window(capture.into(), |_, w, _| w.remove_window())
+                .expect("close");
+            assert!(cx.global::<Windows>().opening());
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(!cx.global::<Windows>().opening());
+            assert_eq!(cx.windows().len(), 1);
+        });
+    }
+
+    // Reopen via the same request path used by an external desktop shortcut.
+    fn capture_keys(cx: &mut TestAppContext, keys: &[&str]) {
+        cx.update(|cx| {
+            cx.set_global(Windows::default());
+            open_capture(cx);
+        });
+        cx.run_until_parked();
+        let window = cx.update(|cx| cx.global::<Windows>().capture.as_ref().expect("capture").0);
         for &key in keys {
             if key == "reopen" {
                 cx.update(|cx| super::handle(Request::Capture, cx));
@@ -915,16 +1072,18 @@ mod tests {
     #[gpui_kit::test]
     fn repeated_capture_refocuses_the_same_text(cx: &mut TestAppContext) {
         let _library = test_support::init(cx, &[]);
-        let (window, body) = cx.update(|cx| {
+        cx.update(|cx| {
             cx.set_global(Windows::default());
             super::handle(Request::Capture, cx);
+        });
+        cx.run_until_parked();
+        let (window, body) = cx.update(|cx| {
             let (window, view) = cx.global::<Windows>().capture.as_ref().expect("capture");
             (
                 *window,
                 view.upgrade().expect("live panel").focus_handle(cx),
             )
         });
-        // A shortcut can be followed immediately by typing, before idle tasks run.
         cx.update_window(window.into(), |_, window, _| {
             assert!(body.is_focused(window));
         })
@@ -937,6 +1096,7 @@ mod tests {
         .expect("capture window is open");
         cx.run_until_parked();
 
+        // A shortcut can be followed immediately by typing, before idle tasks run.
         cx.update(|cx| super::handle(Request::Capture, cx));
         cx.update_window(window.into(), |_, window, _| {
             assert!(body.is_focused(window));

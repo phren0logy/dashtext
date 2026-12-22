@@ -4,15 +4,11 @@ use dashtext_core::Scope;
 use dashtext_core::Sort;
 use dashtext_core::Store;
 use gpui_kit::App;
-use gpui_kit::Bounds;
 use gpui_kit::Entity;
-use gpui_kit::Point;
 use gpui_kit::Render;
 use gpui_kit::TestAppContext;
 use gpui_kit::Window;
-use gpui_kit::WindowBounds;
 use gpui_kit::WindowHandle;
-use gpui_kit::WindowOptions;
 use gpui_kit::base::Root;
 use gpui_kit::px;
 use gpui_kit::size;
@@ -53,22 +49,13 @@ pub fn open<V: Render>(
     cx: &mut TestAppContext,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
 ) -> (WindowHandle<Root>, Entity<V>) {
-    let (window, view) = cx.update(|cx| {
-        let bounds = Bounds {
-            origin: Point::default(),
-            size: size(px(1100.), px(720.)),
-        };
-        let (window, view) = gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                ..Default::default()
-            },
-            cx,
-            build,
-        )
-        .expect("open test window");
-        (window.downcast::<Root>().expect("Base Root"), view)
+    let mut view = None;
+    let window = cx.open_window(size(px(1100.), px(720.)), |window, cx| {
+        let content = build(window, cx);
+        view = Some(content.clone());
+        Root::new(content, window, cx)
     });
+    let view = view.expect("build test view");
     cx.run_until_parked();
     (window, view)
 }

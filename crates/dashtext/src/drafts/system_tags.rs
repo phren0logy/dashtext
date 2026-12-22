@@ -191,7 +191,7 @@ fn compatibility_editor(id: DraftId, seed: Option<String>, window: &mut Window, 
         status: tr("Loading system tags…"),
     }));
     let weak = Rc::downgrade(&editor);
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.show_dialog(cx, move |dialog, _, cx| {
         let state = editor.borrow();
         let editor = Rc::clone(&editor);
         dialog
@@ -312,7 +312,9 @@ mod tests {
                     receive.recv().await.expect("release picker");
                     false
                 },
-                |w, c| w.open_dialog(c, |dialog, _, _| dialog.title("Fallback")),
+                |w, c| {
+                    w.show_dialog(c, |dialog, _, _| dialog.title("Fallback"));
+                },
             );
         })
         .expect("window");
@@ -377,7 +379,7 @@ mod tests {
             let request = delayed_failure(cx, window);
             cx.update_window(window.into(), |_, w, c| {
                 if modal {
-                    w.open_dialog(c, |dialog, _, _| dialog.title("Other"));
+                    w.show_dialog(c, |dialog, _, _| dialog.title("Other"));
                 } else {
                     owner.update(c, |owner, c| owner.new_draft(w, c));
                 }

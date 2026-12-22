@@ -43,7 +43,7 @@ pub(in crate::drafts) fn import(window: &mut Window, cx: &mut App) {
 fn review(collection: Collection, dir: PathBuf, window: &mut Window, cx: &mut App) {
     let collection = Rc::new(collection);
     let warning = "Only install files you trust. Actions can run local scripts, write files and send data online. Existing actions stay unchanged.";
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let collection = Rc::clone(&collection);
         let dir = dir.clone();
         dialog
@@ -63,7 +63,7 @@ fn review(collection: Collection, dir: PathBuf, window: &mut Window, cx: &mut Ap
 }
 
 pub(in crate::drafts) fn export(window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, |dialog, _, _| {
+    window.show_dialog(cx, |dialog, _, _| {
         dialog
             .title(tr("Export actions?"))
             .child(tr("The file includes saved AI instructions and any secrets in action definitions. Check it before sharing."))

@@ -52,7 +52,7 @@ pub(crate) fn receive(paths: &ExternalPaths, window: &mut Window, cx: &mut App) 
             async move |cx| {
                 let result = cx.background_spawn(async move { read(&files) }).await;
                 _ = cx.update(|window, cx| match result {
-                    Ok(text) => cx.defer(move |cx| crate::app::append_to_capture(&text, cx)),
+                    Ok(text) => cx.defer(move |cx| crate::app::append_to_capture(text, cx)),
                     Err(error) => window.push_notification(
                         Notification::error(format!("Couldn’t capture files. {error}")),
                         cx,

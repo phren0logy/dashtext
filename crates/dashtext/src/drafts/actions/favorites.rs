@@ -119,7 +119,7 @@ enum Edit {
     Clear,
 }
 
-fn edit_for(event: &KeyDownEvent) -> Option<Edit> {
+fn edit_for(event: &KeyDownEvent, cx: &App) -> Option<Edit> {
     let key = &event.keystroke;
     let mods = key.modifiers;
     if event.prefer_character_input {
@@ -128,7 +128,7 @@ fn edit_for(event: &KeyDownEvent) -> Option<Edit> {
     if !mods.modified() && key.key == "f2" {
         return Some(Edit::Favorite);
     }
-    if !mods.secondary() || mods.number_of_modifiers() != 1 {
+    if !mods.secondary(cx) || mods.number_of_modifiers() != 1 {
         return None;
     }
     match key.key.parse::<u8>().ok()? {
@@ -144,7 +144,9 @@ pub(super) fn on_key(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let Some(edit) = edit_for(event) else { return };
+    let Some(edit) = edit_for(event, cx) else {
+        return;
+    };
     cx.stop_propagation();
     window.prevent_default();
     if event.is_held {

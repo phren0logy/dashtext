@@ -260,7 +260,7 @@ impl DraftsWindow {
         let tags = tools::field("", tr("Comma-separated tags"), window, cx);
         let owner = cx.weak_entity();
         let focus = list.focus_handle(cx);
-        window.open_dialog(cx, move |dialog, _, c| {
+        window.show_dialog(cx, move |dialog, _, c| {
             let list = list.clone();
             let all = list.clone();
             let action = action.clone();

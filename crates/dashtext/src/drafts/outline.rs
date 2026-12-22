@@ -24,6 +24,7 @@ use gpui_kit::div;
 use markdown::mdast::Node;
 
 use super::DraftEditor;
+use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
 
 struct Heading {
@@ -158,7 +159,7 @@ fn request_outline(
                     state
                 });
                 let focus = list.focus_handle(c);
-                w.open_dialog(c, move |dialog, _, _| {
+                w.show_dialog(c, move |dialog, _, _| {
                     dialog.title(tr("Draft Outline")).child(
                         List::new(&list)
                             .search_placeholder(tr("Search headings…"))

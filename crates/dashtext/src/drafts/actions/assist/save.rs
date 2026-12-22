@@ -47,7 +47,7 @@ impl Form {
             return;
         }
         let update = match key.key.as_str() {
-            "s" if mods.secondary() && mods.shift && mods.number_of_modifiers() == 2 => false,
+            "s" if mods.secondary(c) && mods.shift && mods.number_of_modifiers() == 2 => false,
             "f2" if !mods.modified() && self.can_update() => true,
             _ => return,
         };
@@ -80,7 +80,7 @@ impl Form {
         } else {
             tr("Save as Action…")
         };
-        w.open_dialog(c, move |dialog, _, _| {
+        w.show_dialog(c, move |dialog, _, _| {
             let (name, form, existing, instruction) = (
                 name.clone(),
                 Rc::clone(&form),

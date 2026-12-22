@@ -892,7 +892,7 @@ mod tests {
                 let (input, keep) = Inbox::filter(&inbox, w, c);
                 let focus = input.focus_handle(c);
                 let owner = Rc::clone(&inbox);
-                w.open_dialog(c, move |dialog, _, c| {
+                w.show_dialog(c, move |dialog, _, c| {
                     let _keep = &keep;
                     dialog
                         .child(tag_filter::view(&owner, &input))
