@@ -50,6 +50,10 @@ Edit Markdown files in place, browse shared note folders and write with fewer in
 - Prevent two copies from starting when Dashtext is launched twice at the same moment on Linux.
 - Allow quitting when a blank draft still needs a sync decision.
 
+### Security
+
+- Update the libraries that handle encrypted connections, certificates and JSON data (`rustls`, `rustls-webpki` and `serde_json`) to include their published security fixes.
+
 ### Known limits
 
 - The Omarchy package keeps the keyboard and pointer it chose at launch. If that input group disappears, restart Dashtext.
