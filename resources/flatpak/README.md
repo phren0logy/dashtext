@@ -1,6 +1,6 @@
 # Dashtext for Linux x86_64
 
-Download the [Flatpak](https://github.com/phren0logy/dashtext/releases/download/v0.15.0/io.github.phren0logy.Dashtext.flatpak) and [SHA256SUMS](https://github.com/phren0logy/dashtext/releases/download/v0.15.0/SHA256SUMS) from the same release. With Flatpak installed, run these commands in the download folder. Proceed only if the checksum passes.
+Download the [Flatpak](https://github.com/phren0logy/dashtext/releases/download/v0.14.0/io.github.phren0logy.Dashtext.flatpak) and [SHA256SUMS](https://github.com/phren0logy/dashtext/releases/download/v0.14.0/SHA256SUMS) from the same release. With Flatpak installed, run these commands in the download folder. Proceed only if the checksum passes.
 
 ```sh
 grep -F '  ./io.github.phren0logy.Dashtext.flatpak' SHA256SUMS | sha256sum -c -

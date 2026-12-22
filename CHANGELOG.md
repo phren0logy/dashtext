@@ -18,7 +18,7 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
-## 0.15.0 — 2026-12-22
+## 0.15.0 — unreleased
 
 Edit Markdown files in place, browse shared note folders and write with fewer interruptions. [Back up your library](README.md#back-up-and-recover-a-library) before upgrading.
 

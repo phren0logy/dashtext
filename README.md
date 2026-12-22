@@ -25,7 +25,7 @@ Dashtext is an open-source desktop app for quick capture and keyboard-driven tex
 > [!IMPORTANT]
 > **[Back up your library](#back-up-and-recover-a-library) before upgrading.** Native Linux, Mac and Windows builds [sync drafts](#draft-sync) by default between eligible devices on your Tailscale account. To start offline, quit Dashtext and run `DASHTEXT_SYNC_OFF=1 dashtext inbox`. Keep your pre-upgrade backup for rollback. The old Tauri 0.3 database cannot be imported directly.
 
-## What’s new in 0.15.0
+## Coming in 0.15.0
 
 - [Edit a Markdown file in place](#edit-a-markdown-file-in-place) with **File → Open Markdown…**. Dashtext keeps the previous version each time you save and warns if the file changed on disk.
 - Browse a folder of notes in **Collections** (**Ctrl+6**) and check proposed changes in **Review** (**Ctrl+7**). Use Command on Mac.
@@ -568,7 +568,7 @@ The package includes the desktop entry, icon, examples and optional Omarchy inte
 
 ### Other Linux distributions
 
-[Download Dashtext 0.15.0 for Linux x86_64](https://github.com/phren0logy/dashtext/releases/download/v0.15.0/io.github.phren0logy.Dashtext.flatpak). With Flatpak installed, run these commands in your download folder.
+[Download Dashtext 0.14.0 for Linux x86_64](https://github.com/phren0logy/dashtext/releases/download/v0.14.0/io.github.phren0logy.Dashtext.flatpak). With Flatpak installed, run these commands in your download folder.
 
 ```sh
 flatpak install --user ./io.github.phren0logy.Dashtext.flatpak

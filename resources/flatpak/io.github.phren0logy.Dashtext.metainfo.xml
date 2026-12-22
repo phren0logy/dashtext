@@ -28,7 +28,7 @@
   <content_rating type="oars-1.1"/>
   <supports><control>keyboard</control><control>pointing</control></supports>
   <releases>
-    <release version="0.15.0" date="2026-12-22">
+    <release version="0.15.0" date="2026-12-17">
       <description><p>Browse and review folders of Markdown notes, save text to a note inbox, and write with Typewriter Mode and Paragraph Focus. Markdown preview keeps your place and opens faster.</p></description>
     </release>
     <release version="0.14.0" date="2026-12-16">
