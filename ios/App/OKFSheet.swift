@@ -187,6 +187,8 @@ struct OKFSheet: View {
                         Button("Save Current Draft as Separate Proposal") {
                             send(destination, fromBrowser: true, source: name, reviewed: shown)
                         }.disabled(saved)
+                        // The copy at the top of the sheet may be scrolled away.
+                        if let notice { Text(notice) }
                     } else {
                         Text("The original changed. Check the new version before saving.").bold()
                         Button("Use the New Version") { reviewed[original] = preview }
@@ -474,7 +476,7 @@ struct OKFSheet: View {
                                 throw OKFQueue.Failure.changed
                             }
                         }
-                        try OKFQueue.local().enqueue(text, for: folder, source: source).id
+                        return try OKFQueue.local().enqueue(text, for: folder, source: source).id
                     }.value
                     saved = true
                     delivery.queueRevision += 1

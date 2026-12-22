@@ -13,8 +13,14 @@ struct DraftExport: Identifiable {
         let directory = root.appendingPathComponent(id.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         let file = directory.appendingPathComponent("Draft.md")
+        // macOS runs the standalone export test without iOS Data Protection.
+        #if os(macOS)
+        let options: Data.WritingOptions = .atomic
+        #else
+        let options: Data.WritingOptions = [.atomic, .completeFileProtection]
+        #endif
         do {
-            try Data(text.utf8).write(to: file, options: [.atomic, .completeFileProtection])
+            try Data(text.utf8).write(to: file, options: options)
             return file
         } catch {
             try? FileManager.default.removeItem(at: directory)
