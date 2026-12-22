@@ -116,6 +116,13 @@ with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         "NSHighResolutionCapable": True,
         "NSLocalNetworkUsageDescription": "Sync drafts with your own devices over Tailscale.",
     }))
+    # Add these before signing, which seals the bundle.
+    for name, licence in (
+        ("LICENSE.txt", "LICENSE"),
+        ("tailnet-sync-LICENSE.txt", "tools/tailnet-sync/LICENSE"),
+        ("okf-index-LICENSE.txt", "crates/dashtext-core/vendor/okf-index/LICENSE"),
+    ):
+        shutil.copy2(root / licence, resources / name)
     run("plutil", "-lint", contents / "Info.plist")
     run("codesign", "--force", "--sign", "-", contents.parent)
     run("codesign", "--verify", "--strict", contents.parent)
