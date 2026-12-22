@@ -27,6 +27,8 @@ class Recipes(unittest.TestCase):
         self.assertIn("vendor/okf-index/LICENSE", current)
         legacy = aur["recipe"]("0.14.0", 1, False, "a" * 64)
         self.assertNotIn("okf-index", legacy)
+        self.assertIn("THIRD-PARTY.txt", current)
+        self.assertNotIn("THIRD-PARTY", legacy)
         self.assertNotIn("primary-seat", legacy)
         self.assertEqual(legacy.count("target/release-fast/dashtext"), 2)
 

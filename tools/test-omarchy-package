@@ -46,7 +46,7 @@ awk '
     END { exit bad }
 ' "$tmp/files"
 require files usr/share/applications/app.dashtext.Dashtext.desktop
-for license in LICENSE tailnet-sync.LICENSE okf-index.LICENSE; do
+for license in LICENSE tailnet-sync.LICENSE okf-index.LICENSE THIRD-PARTY.txt; do
     require files "usr/share/licenses/$name/$license"
 done
 for entry in Edit Review Share; do

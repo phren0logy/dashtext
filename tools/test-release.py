@@ -295,7 +295,7 @@ class Release(unittest.TestCase):
         # Read in archive order without extracting the dependency tree.
         # A stale archive can have the current version and lockfile while
         # missing a security fix in an application or transport module.
-        required = {METAINFO, MANIFEST, ROOT / "skills/dashtext/SKILL.md"}
+        required = {METAINFO, MANIFEST, ROOT / "resources/licenses/THIRD-PARTY.txt", ROOT / "skills/dashtext/SKILL.md"}
         transport = ROOT / "tools/tailnet-sync"
         for project in (ROOT, transport):
             required.update(project / name for name in ("Cargo.toml", "Cargo.lock", "LICENSE"))

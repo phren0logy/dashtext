@@ -109,6 +109,11 @@ test-widget binary="target/release-fast/dashtext":
 benchmark-desktop binary="target/release-fast/dashtext":
     DASHTEXT_BENCHMARK=1 timeout -k 5s 100s tools/test-wayland "$1"
 
+# Update the third-party licence file after changing dependencies.
+[positional-arguments]
+licenses *ARGS:
+    tools/third-party-licenses "$@"
+
 # Check unsigned browser uploads and Flatpak metadata offline.
 test-release:
     python3 tools/test-release.py -v

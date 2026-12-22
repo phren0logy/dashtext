@@ -121,6 +121,7 @@ with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         ("LICENSE.txt", "LICENSE"),
         ("tailnet-sync-LICENSE.txt", "tools/tailnet-sync/LICENSE"),
         ("okf-index-LICENSE.txt", "crates/dashtext-core/vendor/okf-index/LICENSE"),
+        ("THIRD-PARTY.txt", "resources/licenses/THIRD-PARTY.txt"),
     ):
         shutil.copy2(root / licence, resources / name)
     run("plutil", "-lint", contents / "Info.plist")

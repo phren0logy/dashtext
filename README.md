@@ -812,4 +812,4 @@ The test uses a private Wayland clipboard and disposable library. It checks that
 
 ## License
 
-Dashtext is licensed under the Apache License, Version 2.0. See the [`LICENSE`](LICENSE) file for more information.
+Dashtext is licensed under the Apache License, Version 2.0. See the [`LICENSE`](LICENSE) file for more information. Each package includes the licences of the [libraries built into it](resources/licenses/THIRD-PARTY.txt).

@@ -101,8 +101,9 @@ def recipe(version, revision, binary, digest):
         build = BUILD % ("cargo build --profile release-fast --frozen --target-dir target",
                          "target/release-fast")
         package = package.replace("target/primary-seat/release-fast", "target/release-fast")
-        # Sources before 0.15 do not include the vendored OKF index.
-        package = "".join(line for line in package.splitlines(keepends=True) if "okf-index" not in line)
+        # Sources before 0.15 include neither the vendored OKF index nor third-party licences.
+        package = "".join(line for line in package.splitlines(keepends=True)
+                          if "okf-index" not in line and "THIRD-PARTY" not in line)
     return text + build + package
 
 

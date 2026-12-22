@@ -25,6 +25,7 @@
         "install -Dm644 LICENSE /app/share/licenses/$FLATPAK_ID/LICENSE",
         "install -Dm644 tools/tailnet-sync/LICENSE /app/share/licenses/$FLATPAK_ID/tailnet-sync.LICENSE",
         "install -Dm644 crates/dashtext-core/vendor/okf-index/LICENSE /app/share/licenses/$FLATPAK_ID/okf-index.LICENSE",
+        "install -Dm644 resources/licenses/THIRD-PARTY.txt /app/share/licenses/$FLATPAK_ID/THIRD-PARTY.txt",
         "install -Dm644 resources/linux/app.dashtext.Dashtext.svg /app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg",
         "install -Dm644 resources/linux/app.dashtext.Dashtext.desktop /app/share/applications/$FLATPAK_ID.desktop",
         "sed -i s/app.dashtext.Dashtext/$FLATPAK_ID/g /app/share/applications/$FLATPAK_ID.desktop",

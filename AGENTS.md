@@ -48,7 +48,7 @@ just hawk       # cargo-hawk production-panic checks (tools/hawk)
 devenv test     # everything CI checks
 ```
 
-Run `just fmt`, `just clippy` and `just test` before considering work done.
+Run `just fmt`, `just clippy` and `just test` before considering work done. After changing dependencies, run `just licenses` and commit the result.
 
 The toolchains and tools come from devenv (`devenv.nix`); direnv loads them on `cd`. If `cargo fmt` or `cargo hawk` isn't found, your shell skipped direnv: prefix the command with `devenv shell --`.
 

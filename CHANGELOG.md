@@ -41,6 +41,7 @@ Edit Markdown files in place, browse shared note folders and write with fewer in
 - Dashtext follows the current Omarchy theme colors without running setup.
 - Notes that start with YAML front matter now take their title from the Markdown body. Editing and exporting preserve the front matter.
 - The append picker uses less memory with large libraries.
+- Packages include the licences of the open-source libraries built into Dashtext.
 - `tools/upgrade-omarchy` verifies a library backup before it replaces the app.
 
 ### Fixed

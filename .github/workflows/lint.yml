@@ -97,6 +97,10 @@ jobs:
         shell: devenv shell -- bash -e {0}
         run: cargo check --manifest-path Cargo.toml --workspace --locked --all-targets --all-features
 
+      - name: Check third-party licences
+        shell: devenv shell -- bash -e {0}
+        run: tools/third-party-licenses --check
+
   test:
     runs-on: ubuntu-24.04
     permissions:

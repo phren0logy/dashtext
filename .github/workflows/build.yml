@@ -93,6 +93,7 @@ jobs:
           mkdir -p "dist/${dist}"
           cp target/release/dashtext README.md LICENSE "dist/${dist}/"
           cp tools/tailnet-sync/LICENSE "dist/${dist}/tailnet-sync.LICENSE"
+          cp crates/dashtext-core/vendor/okf-index/LICENSE "dist/${dist}/okf-index.LICENSE"
           cp resources/linux/app.dashtext.Dashtext.desktop "dist/${dist}/"
           cp resources/linux/app.dashtext.Dashtext.svg "dist/${dist}/"
           cp -R resources "dist/${dist}/"
