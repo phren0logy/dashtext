@@ -51,6 +51,9 @@ struct OKFSheet: View {
     @State private var selected: String?
     @State private var openReplacement: String?
     @State private var snapshot: OKFInbox?
+    // Originals as first shown or last confirmed. A background refresh must
+    // never count as a review.
+    @State private var reviewed: [URL: String] = [:]
     @State private var destination: URL?
     @State private var folderError: String?
 
@@ -170,9 +173,16 @@ struct OKFSheet: View {
                         .id([destination.path, name, preview, original.name, original.text].map { Data($0.utf8) })
                 }
                 if mode == .save && !snapshot.ambiguous(name) {
-                    Button("Save Current Draft as Separate Proposal") {
-                        send(destination, fromBrowser: true, source: name)
-                    }.disabled(saved)
+                    let original = destination.appendingPathComponent(name)
+                    let shown = reviewed[original] ?? preview
+                    if shown.utf8.elementsEqual(preview.utf8) {
+                        Button("Save Current Draft as Separate Proposal") {
+                            send(destination, fromBrowser: true, source: name, reviewed: shown)
+                        }.disabled(saved)
+                    } else {
+                        Text("The original changed. Check the new version before saving.").bold()
+                        Button("Use the New Version") { reviewed[original] = preview }
+                    }
                 }
             }
         }
@@ -413,6 +423,10 @@ struct OKFSheet: View {
             switch result {
             case .success(let (url, next)):
                 if destination != url { destination = url }
+                if mode == .save, let name, let text = next.preview {
+                    let original = url.appendingPathComponent(name)
+                    if reviewed[original] == nil { reviewed[original] = text }
+                }
                 if snapshot != next { snapshot = next }
                 if folderError != nil { folderError = nil }
             case .failure(let error):
@@ -423,7 +437,7 @@ struct OKFSheet: View {
         }
     }
 
-    private func send(_ folder: URL, fromBrowser: Bool = false, source: String? = nil) {
+    private func send(_ folder: URL, fromBrowser: Bool = false, source: String? = nil, reviewed: String? = nil) {
         guard mode == .save, !delivery.working else { return }
         delivery.working = true
         notice = nil
@@ -437,6 +451,15 @@ struct OKFSheet: View {
                 if let retry, !fromBrowser { itemID = retry }
                 else {
                     itemID = try await Task.detached { [text] in
+                        if let source, let reviewed {
+                            guard folder.startAccessingSecurityScopedResource() else {
+                                throw OKFQueue.Failure.denied
+                            }
+                            defer { folder.stopAccessingSecurityScopedResource() }
+                            guard try OKFInbox.matches(source, reviewed: reviewed, in: folder) else {
+                                throw OKFQueue.Failure.changed
+                            }
+                        }
                         try OKFQueue.local().enqueue(text, for: folder, source: source).id
                     }.value
                     saved = true

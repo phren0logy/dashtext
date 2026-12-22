@@ -1,6 +1,7 @@
 //! Hand off an immutable text snapshot without filing or changing the source.
 mod append;
 mod folder;
+pub(crate) use folder::Attempt;
 pub(super) use folder::browse;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -91,8 +92,22 @@ pub(crate) fn show(
     focus.focus(window, cx);
 }
 
-pub(crate) fn proposal(text: String, w: &mut Window, cx: &mut App) {
-    folder::proposal(text, w, cx);
+/// Never copy automatically. That would replace the user's clipboard.
+#[cfg(any(target_os = "macos", windows))]
+fn sharing_failed(detail: &str, w: &mut Window, cx: &mut App) {
+    w.push_notification(
+        Notification::error(format!(
+            "{detail}\n{}",
+            tr("Click the Dashtext window and try again, or press 1 in Send To to copy the text.")
+        ))
+        .title(tr("Couldn’t open sharing."))
+        .autohide(false),
+        cx,
+    );
+}
+
+pub(crate) fn proposal(text: String, attempt: Rc<Attempt>, w: &mut Window, cx: &mut App) {
+    folder::proposal(text, attempt, w, cx);
 }
 
 const FAVORITES: &str = "send.favorites";
@@ -285,10 +300,7 @@ impl Picker {
                 #[cfg(windows)]
                 use windows::share;
                 if let Err(err) = share(&self.text, w, cx) {
-                    w.push_notification(
-                        Notification::error(format!("{} {err}", tr("Couldn’t open sharing."))),
-                        cx,
-                    );
+                    sharing_failed(&err.to_string(), w, cx);
                 }
                 return;
             }

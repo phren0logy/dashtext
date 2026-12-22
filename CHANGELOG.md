@@ -52,7 +52,7 @@ Edit Markdown files in place, browse shared note folders and write with fewer in
 ### Known limits
 
 - The Omarchy package keeps the keyboard and pointer it chose at launch. If that input group disappears, restart Dashtext.
-- The Flatpak does not include the virtual keyboard fix. It can open a Markdown file but cannot save it in place. Use **Save As…** to write a new file, or use the native package.
+- The Flatpak does not include the virtual keyboard fix.
 - Windows changes in this release have not been tested on a Windows PC.
 - The experimental iPhone app adds note folders, optional sync while open, dictation settings and encrypted library backups. It is available as source only.
 

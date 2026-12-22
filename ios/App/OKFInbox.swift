@@ -120,6 +120,14 @@ struct OKFInbox: Equatable, Sendable {
         return result
     }
 
+    // A proposal must cite the text the user reviewed, not a later refresh.
+    // Compare bytes. Swift strings treat different Unicode spellings as equal.
+    static func matches(_ name: String, reviewed: String, in folder: URL) throws -> Bool {
+        let now = try read(folder, selected: name)
+        guard !now.ambiguous(name), let text = now.preview else { return false }
+        return text.utf8.elementsEqual(reviewed.utf8)
+    }
+
     private static func readText(_ url: URL, headerOnly: Bool = false) throws -> String? {
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard fd >= 0 else { return nil }

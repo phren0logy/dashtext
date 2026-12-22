@@ -168,5 +168,14 @@ struct OKFInboxTests {
         precondition(legacy.cards["unknown.md"]?.statusLabel == "Draft · Pending review")
         let unchanged = try Data(contentsOf: next)
         precondition(unchanged == Data(draft.utf8))
+        let cited = folder.appendingPathComponent("cited.md")
+        try Data("caf\u{e9}".utf8).write(to: cited)
+        let same = try OKFInbox.matches("cited.md", reviewed: "caf\u{e9}", in: folder)
+        precondition(same)
+        for body in ["cafe\u{301}", "edited"] {
+            try Data(body.utf8).write(to: cited)
+            let stale = try OKFInbox.matches("cited.md", reviewed: "caf\u{e9}", in: folder)
+            precondition(!stale)
+        }
     }
 }

@@ -25,8 +25,10 @@ use gpui_kit::component::input::Editor;
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::div;
+use gpui_kit::prelude::FluentBuilder as _;
 
 use crate::drafts::DraftEditor;
+use crate::drafts::send::Attempt;
 use crate::i18n::tr;
 use crate::library::Library;
 
@@ -161,14 +163,17 @@ fn changed(w: &mut Window, c: &mut App) {
     );
 }
 
-fn inbox(text: &str, w: &mut Window, cx: &mut App) {
+/// Return the error so a dialog covering its notification can show it.
+fn inbox(text: &str, w: &mut Window, cx: &mut App) -> Option<String> {
     match Library::global(cx).update(cx, |library, c| library.create(text, false, c)) {
         Ok(_) => {
             w.close_dialog(cx);
             w.push_notification(Notification::info(tr("Saved to Inbox")), cx);
+            None
         }
         Err(e) => {
             w.push_notification(Notification::error(e.to_string()), cx);
+            Some(e.to_string())
         }
     }
 }
@@ -226,7 +231,7 @@ impl Snapshot {
                     h_flex()
                         .gap_1()
                         .flex_wrap()
-                        .child(Button::new("extract-section").small().label(tr("Extract Section to New Draft")).on_click(move |_, w, c| inbox(extract.text(), w, c)))
+                        .child(Button::new("extract-section").small().label(tr("Extract Section to New Draft")).on_click(move |_, w, c| { _ = inbox(extract.text(), w, c); }))
                         .child(Button::new("review-section").small().label(tr("Review Clipboard Response…")).on_click(move |_, w, c| {
                             _ = review.review_clipboard(w, c);
                         })),
@@ -266,6 +271,7 @@ impl Snapshot {
         let editor = response.clone();
         let excerpt = SharedString::from(self.text().to_owned());
         let snapshot = Rc::clone(self);
+        let attempt = Rc::<Attempt>::default();
         w.open_dialog(c, move |dialog, w, _| {
             let mut actions = h_flex().gap_1().flex_wrap();
             for (id,label,dest) in [
@@ -275,8 +281,9 @@ impl Snapshot {
             ] {
                 let source = Rc::clone(&snapshot);
                 let input = editor.clone();
+                let attempt = Rc::clone(&attempt);
                 actions = actions.child(Button::new(id).small().label(label).on_click(move |_,w,c| {
-                    source.apply(&input,dest,w,c);
+                    source.apply(&input,dest,&attempt,w,c);
                 }));
             }
             dialog
@@ -287,6 +294,9 @@ impl Snapshot {
                 .child(div().id("section-original").max_h(w.viewport_size().height * 0.18).overflow_y_scroll().text_sm().child(excerpt.clone()))
                 .child(tr("Edit the response below. Confirm the source and remove private comments before sharing."))
                 .child(div().h(w.viewport_size().height * 0.26).child(Editor::new(&editor).h_full()))
+                .when_some(attempt.status(), |dialog, status| {
+                    dialog.child(div().id("section-status").max_h_24().overflow_y_scroll().text_sm().child(status))
+                })
                 .child(actions)
                 .on_ok(|_, _, _| false)
         });
@@ -298,11 +308,17 @@ impl Snapshot {
         &self,
         input: &Entity<EditorState>,
         destination: Destination,
+        attempt: &Rc<Attempt>,
         w: &mut Window,
         c: &mut App,
     ) {
+        attempt.report(None, w);
         let text = input.read(c).value();
         if !valid_reply(&text, self.text()) {
+            attempt.report(
+                Some(tr("Use a different, nonempty response up to 1 MiB.")),
+                w,
+            );
             w.push_notification(
                 Notification::warning(tr("Use a different, nonempty response up to 1 MiB.")),
                 c,
@@ -310,14 +326,24 @@ impl Snapshot {
             return;
         }
         match destination {
-            Destination::Inbox => inbox(&text, w, c),
+            Destination::Inbox => {
+                if let Some(err) = inbox(&text, w, c) {
+                    attempt.report(Some(&err), w);
+                }
+            }
             // Leave the editable response underneath the source picker. Cancel,
             // a stale citation or a failed write must not discard reviewed text.
-            Destination::Proposal => crate::drafts::send::proposal(text.to_string(), w, c),
+            Destination::Proposal => {
+                crate::drafts::send::proposal(text.to_string(), Rc::clone(attempt), w, c);
+            }
             Destination::Replace => {
                 if self.replace(&text, w, c) {
                     w.close_dialog(c);
                 } else {
+                    attempt.report(
+                        Some(tr("Source changed. Save a separate draft instead.")),
+                        w,
+                    );
                     changed(w, c);
                 }
             }
@@ -452,11 +478,13 @@ mod tests {
             w.press("secondary-a", c);
             w.input(" ", c);
             assert_eq!(response.read(c).value().as_str(), " ");
-            snapshot.apply(&response, Destination::Replace, w, c);
+            let attempt = Rc::default();
+            snapshot.apply(&response, Destination::Replace, &attempt, w, c);
             assert_eq!(input.read(c).value().as_str(), original);
+            assert!(attempt.status().is_some());
             w.press("secondary-a", c);
             w.input("# A\nSeed swap", c);
-            snapshot.apply(&response, Destination::Replace, w, c);
+            snapshot.apply(&response, Destination::Replace, &attempt, w, c);
             assert_eq!(
                 input.read(c).value().as_str(),
                 "# A\nSeed swap\n# Private\nUnrelated"

@@ -16,10 +16,31 @@ use crate::paths::Paths;
 const COLLECTION: &str = "collection.folder";
 const INBOX: &str = "send.okf-inbox";
 
+/// One reviewed response, kept while its dialog is open. Notifications paint
+/// under dialogs, so the dialog shows the result of a save itself.
+#[derive(Default)]
+pub(crate) struct Attempt {
+    status: RefCell<Option<SharedString>>,
+    /// Each original as the user last reviewed it, across cancelled pickers.
+    seen: live::Seen,
+}
+
+impl Attempt {
+    pub(crate) fn status(&self) -> Option<SharedString> {
+        self.status.borrow().clone()
+    }
+
+    pub(crate) fn report(&self, message: Option<&str>, w: &mut Window) {
+        self.status
+            .replace(message.map(|text| text.to_owned().into()));
+        w.refresh();
+    }
+}
+
 #[derive(Clone)]
 enum Mode {
     Send(String),
-    Proposal(String),
+    Proposal(String, Rc<Attempt>),
     Collections,
     Review,
 }
@@ -27,7 +48,7 @@ enum Mode {
 impl Mode {
     fn title(&self) -> &'static str {
         match self {
-            Self::Proposal(_) => tr("Save Response as Proposal…"),
+            Self::Proposal(..) => tr("Save Response as Proposal…"),
             Self::Send(_) => tr("OKF inbox…"),
             Self::Collections => tr("Collections"),
             Self::Review => tr("Review"),
@@ -82,8 +103,8 @@ pub(super) fn start(text: String, w: &mut Window, cx: &mut App) {
     launch(Mode::Send(text), w, cx);
 }
 
-pub(super) fn proposal(text: String, w: &mut Window, cx: &mut App) {
-    launch(Mode::Proposal(text), w, cx);
+pub(super) fn proposal(text: String, attempt: Rc<Attempt>, w: &mut Window, cx: &mut App) {
+    launch(Mode::Proposal(text, attempt), w, cx);
 }
 
 fn launch(mode: Mode, w: &mut Window, cx: &mut App) {
@@ -132,7 +153,7 @@ fn choose(paths: Paths, mode: Mode, previous: Option<PathBuf>, w: &mut Window, c
                     w.push_notification(Notification::error(tr("Couldn’t open OKF inbox.")), cx);
                     return;
                 };
-                let save = if matches!(mode, Mode::Proposal(_)) {
+                let save = if matches!(mode, Mode::Proposal(..)) {
                     Ok(())
                 } else if matches!(mode, Mode::Send(_)) {
                     Library::global(cx).read(cx).set_setting(INBOX, path)
@@ -216,7 +237,7 @@ impl Inbox {
         let keys = focus.clone();
         w.open_dialog(cx, move |dialog, window, cx| {
             let handler = Rc::clone(&inbox);
-            if let Mode::Proposal(response) = &inbox.mode {
+            if let Mode::Proposal(response, _) = &inbox.mode {
                 return dialog.width(window.rem_size() * 46.).title(inbox.mode.title())
                     .child(div().text_sm().child(inbox.folder.display().to_string()))
                     .child(tr("Response to save"))
@@ -300,11 +321,15 @@ impl Inbox {
         w: &mut Window,
         cx: &mut App,
     ) -> Rc<Self> {
+        let live = match &mode {
+            Mode::Proposal(_, attempt) => live::Live::seen(Rc::clone(&attempt.seen)),
+            Mode::Send(_) | Mode::Collections | Mode::Review => live::Live::default(),
+        };
         let inbox = Rc::new(Self {
             paths: paths.clone(),
             mode,
             folder: folder.clone(),
-            live: live::Live::default(),
+            live,
             count: Cell::new(None),
         });
         if let Some(name) = selected {
@@ -341,7 +366,7 @@ impl Inbox {
     fn disabled(&self, key: &str) -> bool {
         match key {
             "1" => {
-                !matches!(&self.mode, Mode::Send(text) | Mode::Proposal(text) if !text.trim().is_empty())
+                !matches!(&self.mode, Mode::Send(text) | Mode::Proposal(text, _) if !text.trim().is_empty())
             }
             "2" => !matches!(self.count.get(), Some(Ok(1..))),
             _ => false,
@@ -365,10 +390,10 @@ impl Inbox {
     fn publish(&self, retry: bool, source: Option<(String, String)>, w: &mut Window, cx: &mut App) {
         w.close_dialog(cx);
         let paths = self.paths.clone();
-        let text = match self.mode.clone() {
-            Mode::Send(text) => text,
-            Mode::Proposal(text) if !retry && source.is_some() => text,
-            Mode::Proposal(_) | Mode::Collections | Mode::Review => return,
+        let (text, attempt) = match self.mode.clone() {
+            Mode::Send(text) => (text, None),
+            Mode::Proposal(text, attempt) if !retry && source.is_some() => (text, Some(attempt)),
+            Mode::Proposal(..) | Mode::Collections | Mode::Review => return,
         };
         let folder = self.folder.clone();
         let destination = folder.display().to_string();
@@ -378,6 +403,9 @@ impl Inbox {
         } else {
             tr("Saved locally · %1")
         };
+        if let Some(attempt) = &attempt {
+            attempt.report(Some(tr("Saving to OKF inbox…")), w);
+        }
         w.push_notification(
             Notification::info(destination.clone())
                 .title(if retry {
@@ -411,6 +439,23 @@ impl Inbox {
                 .await;
             _ = cx.update(|w, cx| {
                 let status = queue_status(Some(count));
+                if let Some(attempt) = attempt {
+                    let message = match &result {
+                        Ok(message) => format!("{message}\n{status}"),
+                        Err(err) if err.is::<okf::Pending>() => format!(
+                            "{}\n{destination}\n{}",
+                            tr("Queued locally. Use Retry pending."),
+                            err.root_cause()
+                        ),
+                        Err(err) => {
+                            format!(
+                                "{}\n{destination}\n{err:#}",
+                                tr("Couldn’t queue this note.")
+                            )
+                        }
+                    };
+                    attempt.report(Some(&message), w);
+                }
                 let notice = match result {
                     Ok(message) => Notification::success(format!("{message}\n{status}")),
                     Err(err) if err.is::<okf::Pending>() => Notification::warning(format!(
@@ -450,17 +495,26 @@ mod tests {
         let original = folder.join("source.md");
         std::fs::write(&original, "original").expect("source");
         let (window, _) = test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        let attempt = Rc::<Attempt>::default();
         let inbox = Inbox {
             paths: Paths::in_dir(dir.path()),
-            mode: Mode::Proposal("response".into()),
+            mode: Mode::Proposal("response".into(), Rc::clone(&attempt)),
             folder: folder.clone(),
             live: live::Live::default(),
             count: Cell::new(None),
         };
-        for (source, expected) in [
-            (None, 1),
-            (Some(("source.md".into(), "stale".into())), 1),
-            (Some(("source.md".into(), "original".into())), 2),
+        for (source, expected, status) in [
+            (None, 1, None),
+            (
+                Some(("source.md".into(), "stale".into())),
+                1,
+                Some("Comparison changed. Review again."),
+            ),
+            (
+                Some(("source.md".into(), "original".into())),
+                2,
+                Some("Delivery to other devices is unconfirmed."),
+            ),
         ] {
             cx.update_window(window.into(), |_, w, c| inbox.publish(false, source, w, c))
                 .expect("publish");
@@ -469,6 +523,11 @@ mod tests {
                 std::fs::read_dir(&folder).expect("folder").count(),
                 expected
             );
+            // The review dialog shows this. Its notification is underneath.
+            assert_eq!(attempt.status().is_some(), status.is_some());
+            if let Some(status) = status {
+                assert!(attempt.status().expect("shown").contains(tr(status)));
+            }
         }
         assert_eq!(
             std::fs::read_to_string(&original).expect("source"),

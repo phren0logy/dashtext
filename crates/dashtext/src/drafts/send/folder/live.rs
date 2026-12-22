@@ -330,8 +330,13 @@ enum Compare {
     Previous(String),
 }
 
+pub(super) type Seen = Rc<RefCell<std::collections::HashMap<PathBuf, String>>>;
+
 #[derive(Default)]
 pub(super) struct Live {
+    /// Originals as first shown, or as the user last confirmed them. A
+    /// background refresh must never count as a review.
+    seen: Seen,
     pub(super) filter: RefCell<String>,
     checking: Cell<bool>,
     wake: std::cell::OnceCell<async_channel::Sender<()>>,
@@ -341,13 +346,53 @@ pub(super) struct Live {
 }
 
 impl Live {
+    pub(super) fn seen(seen: Seen) -> Self {
+        Self {
+            seen,
+            ..Self::default()
+        }
+    }
+
+    fn changed(&self, path: &Path, text: &str) -> bool {
+        self.seen
+            .borrow()
+            .get(path)
+            .is_some_and(|seen| seen != text)
+    }
+
+    fn review_again(inbox: &Rc<Inbox>, name: &str, text: &str) -> impl IntoElement + use<> {
+        let owner = Rc::clone(inbox);
+        let path = inbox.folder.join(name);
+        // Confirm exactly the text on screen, not a later refresh.
+        let shown = text.to_owned();
+        Button::new("okf-reviewed")
+            .small()
+            .label(tr("Use the new version"))
+            .on_click(move |_, w, _| {
+                owner
+                    .live
+                    .seen
+                    .borrow_mut()
+                    .insert(path.clone(), shown.clone());
+                owner.live.wake(w);
+            })
+    }
+
+    fn wake(&self, w: &mut Window) {
+        if let Some(wake) = self.wake.get() {
+            _ = wake.try_send(());
+        }
+        w.refresh();
+    }
+
     pub(super) fn start(inbox: &Rc<Inbox>, w: &mut Window, cx: &mut App) {
         let (wake, events) = async_channel::bounded(1);
         if inbox.live.wake.set(wake).is_err() {
             return;
         }
         let review = matches!(inbox.mode, Mode::Review);
-        let discover = matches!(inbox.mode, Mode::Collections | Mode::Proposal(_));
+        let discover = matches!(inbox.mode, Mode::Collections | Mode::Proposal(..));
+        let citing = matches!(inbox.mode, Mode::Send(_) | Mode::Proposal(..));
         let weak = Rc::downgrade(inbox);
         w.spawn(cx, async move |cx| {
             while let Some((folder, selected, citation)) = weak.upgrade().map(|i| {
@@ -359,6 +404,10 @@ impl Live {
             }) {
                 let query = selected.clone();
                 let compare = citation.clone();
+                let seen = weak.upgrade().filter(|_| citing).and_then(|i| {
+                    let path = i.folder.join(selected.as_deref()?);
+                    i.live.seen.borrow().get(&path).cloned()
+                });
                 let mut next = cx
                     .background_spawn(async move {
                         let mut data = snapshot(&folder, query.as_deref(), review, discover)
@@ -373,6 +422,8 @@ impl Live {
                         }
                         if let (Some((_, before)), Some(after)) = (&data.original, &data.preview) {
                             data.changes = changes::Lines::between(before, after);
+                        } else if let (Some(before), Some(after)) = (&seen, &data.preview) {
+                            data.changes = changes::Lines::between(before, after);
                         }
                         Ok(data)
                     })
@@ -385,6 +436,16 @@ impl Live {
                             && let Some(pair) = data.pair(&inbox.folder, name)
                         {
                             data.decision = Library::global(c).read(c).reviewed(&pair);
+                        }
+                        if citing
+                            && selected == *live.selected.borrow()
+                            && let (Ok(data), Some(name)) = (&next, selected.as_deref())
+                            && let Some(text) = &data.preview
+                        {
+                            live.seen
+                                .borrow_mut()
+                                .entry(inbox.folder.join(name))
+                                .or_insert_with(|| text.clone());
                         }
                         if selected == *live.selected.borrow()
                             && citation == *live.citation.borrow()
@@ -448,10 +509,7 @@ impl Live {
 
     fn compare_with(&self, choice: Option<Compare>, w: &mut Window) {
         self.citation.replace(choice);
-        if let Some(wake) = self.wake.get() {
-            _ = wake.try_send(());
-        }
-        w.refresh();
+        self.wake(w);
     }
 
     pub(super) fn select(&self, name: String, w: &mut Window) {
@@ -569,20 +627,27 @@ impl Live {
         };
         let owner = Rc::clone(inbox);
         let source = (name.clone(), text.clone());
-        let compact = matches!(inbox.mode, Mode::Send(_) | Mode::Proposal(_));
+        let citing = matches!(inbox.mode, Mode::Send(_) | Mode::Proposal(..));
+        let changed = citing && inbox.live.changed(&inbox.folder.join(name), text);
         let note = preview(
             "okf-preview",
             name,
             text,
-            compact,
+            citing && !changed,
             snapshot.status(name),
             snapshot.changes.added.paint(text, cx.theme().success),
         );
-        let view = view.when(!compact && snapshot.status(name) == "deprecated", |v| {
+        let view = view.when(!citing && snapshot.status(name) == "deprecated", |v| {
             v.child(Self::replacement_link(inbox, snapshot, name))
         });
-        let view = view.when(!compact, |v| {
+        let view = view.when(!citing, |v| {
             v.child(links::controls(inbox, snapshot, name, text, folders))
+        });
+        let view = view.when(changed, |v| {
+            v.child(div().font_weight(FontWeight::SEMIBOLD).child(tr(
+                "The original changed. Check the new version before saving.",
+            )))
+            .child(snapshot.changes.summary())
         });
         let view = view.child(comparison(snapshot, note, cx));
         let view = if snapshot.ambiguous(name) {
@@ -601,30 +666,27 @@ impl Live {
                 .filter(|_| inbox.live.citation.borrow().is_none()),
             |view, pair| view.child(review::controls(inbox, pair, snapshot.decision)),
         );
-        view.when(
-            matches!(inbox.mode, Mode::Send(_) | Mode::Proposal(_)) && !snapshot.ambiguous(name),
-            |view| {
-                view.child(
-                    Button::new("okf-propose")
-                        .small()
-                        .disabled(inbox.disabled("1"))
-                        .label(tr("Save outgoing text as a separate proposal"))
-                        .on_click(move |_, w, c| owner.publish(false, Some(source.clone()), w, c)),
-                )
-            },
-        )
-        .when(
-            !matches!(inbox.mode, Mode::Send(_) | Mode::Proposal(_)) || snapshot.ambiguous(name),
-            |view| {
-                let copy = text.clone();
-                view.child(
-                    Button::new("copy-note")
-                        .small()
-                        .label(tr("Copy Markdown"))
-                        .on_click(move |_, w, c| navigation::copy_text(&copy, w, c)),
-                )
-            },
-        )
+        let view = view.when(changed && !snapshot.ambiguous(name), |view| {
+            view.child(Self::review_again(inbox, name, text))
+        });
+        view.when(citing && !changed && !snapshot.ambiguous(name), |view| {
+            view.child(
+                Button::new("okf-propose")
+                    .small()
+                    .disabled(inbox.disabled("1"))
+                    .label(tr("Save outgoing text as a separate proposal"))
+                    .on_click(move |_, w, c| owner.publish(false, Some(source.clone()), w, c)),
+            )
+        })
+        .when(!citing || snapshot.ambiguous(name), |view| {
+            let copy = text.clone();
+            view.child(
+                Button::new("copy-note")
+                    .small()
+                    .label(tr("Copy Markdown"))
+                    .on_click(move |_, w, c| navigation::copy_text(&copy, w, c)),
+            )
+        })
     }
 }
 
@@ -807,7 +869,7 @@ mod tests {
             .update_window(window.into(), |_, w, c| {
                 let inbox = Inbox::watch(
                     paths.clone(),
-                    Mode::Proposal("Seed swap Sunday".into()),
+                    Mode::Proposal("Seed swap Sunday".into(), Rc::default()),
                     folder.clone(),
                     None,
                     w,
@@ -861,6 +923,73 @@ mod tests {
             original
         );
         assert!(test_support::contents(cx, Scope::Inbox).is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn a_refresh_never_counts_as_reviewing_a_changed_original(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+
+        use crate::test_support;
+        let dir = test_support::init(cx, &[]);
+        let folder = dir.path().join("Collection");
+        fs::create_dir(&folder).expect("folder");
+        let original = folder.join("original.md");
+        fs::write(&original, "Saturday\n").expect("original");
+        let (window, _) = test_support::open(cx, |w, c| c.new(|c| DraftsWindow::new(None, w, c)));
+        // The dialog slides in on the real clock. A click must not chase it.
+        cx.update(|c| c.set_reduce_motion(true));
+        let attempt = Rc::<Attempt>::default();
+        let pick = |cx: &mut gpui_kit::TestAppContext| {
+            cx.update_window(window.into(), |_, w, c| {
+                Inbox::show_selected(
+                    Paths::in_dir(dir.path()),
+                    Mode::Proposal("reply".into(), Rc::clone(&attempt)),
+                    folder.clone(),
+                    Some("original.md".into()),
+                    w,
+                    c,
+                );
+            })
+            .expect("picker");
+            cx.run_until_parked();
+        };
+        let has = |cx: &mut gpui_kit::TestAppContext, id: &'static str| {
+            cx.update_window(window.into(), |_, w, c| {
+                w.render_frame(c);
+                w.try_find(id).is_some()
+            })
+            .expect("find")
+        };
+        let click = |cx: &mut gpui_kit::TestAppContext, id: &'static str| {
+            cx.update_window(window.into(), |_, w, c| w.click(id, c))
+                .expect("click");
+            cx.run_until_parked();
+        };
+        let refresh = |cx: &mut gpui_kit::TestAppContext| {
+            cx.executor().advance_clock(Duration::from_secs(4));
+            cx.run_until_parked();
+        };
+        let files = || fs::read_dir(&folder).expect("folder").count();
+
+        pick(cx);
+        refresh(cx);
+        assert!(has(cx, "okf-propose") && !has(cx, "okf-reviewed"));
+        fs::write(&original, "Sunday\n").expect("peer edit");
+        refresh(cx);
+        refresh(cx);
+        assert!(!has(cx, "okf-propose") && has(cx, "okf-reviewed"));
+        // Cancelling and choosing the same note again is not a review either.
+        cx.update_window(window.into(), |_, w, c| w.press("escape", c))
+            .expect("cancel");
+        cx.run_until_parked();
+        pick(cx);
+        assert!(!has(cx, "okf-propose") && has(cx, "okf-reviewed"));
+        assert_eq!(files(), 1);
+        click(cx, "okf-reviewed");
+        assert!(has(cx, "okf-propose") && !has(cx, "okf-reviewed"));
+        click(cx, "okf-propose");
+        assert_eq!(files(), 2);
+        assert_eq!(fs::read_to_string(&original).expect("source"), "Sunday\n");
     }
 
     #[gpui_kit::test]

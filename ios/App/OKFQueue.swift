@@ -15,9 +15,10 @@ struct OKFQueue {
     }
 
     enum Failure: LocalizedError {
-        case empty, wrongFolder, mismatch, unavailable, denied, collision
+        case empty, wrongFolder, mismatch, unavailable, denied, collision, changed
         var errorDescription: String? {
             switch self {
+            case .changed: "The original changed. Check the new version before saving."
             case .collision: "Filename case collision. Check the folder before retrying."
             case .empty: "Enter some text first."
             case .wrongFolder: "Choose the original folder to retry."

@@ -14,6 +14,8 @@ use objc2_foundation::NSString;
 use raw_window_handle::HasWindowHandle;
 use raw_window_handle::RawWindowHandle;
 
+use crate::i18n::tr;
+
 pub(super) fn share(
     text: &str,
     w: &mut gpui_kit::Window,
@@ -35,13 +37,16 @@ pub(super) fn share(
 
     // Let GPUI finish dismissing Send To before AppKit starts tracking input.
     // A floating Capture panel may be key while the library is still main.
-    cx.foreground_executor()
-        .spawn(async move {
-            if view.window().is_some_and(|window| window.isKeyWindow()) {
-                let anchor = NSRect::new(view.bounds().mid(), NSSize::new(1., 1.));
-                picker.showRelativeToRect_ofView_preferredEdge(anchor, &view, NSRectEdge::MinY);
-            }
-        })
-        .detach();
+    w.spawn(cx, async move |cx| {
+        if view.window().is_some_and(|window| window.isKeyWindow()) {
+            let anchor = NSRect::new(view.bounds().mid(), NSSize::new(1., 1.));
+            picker.showRelativeToRect_ofView_preferredEdge(anchor, &view, NSRectEdge::MinY);
+        } else {
+            _ = cx.update(|w, cx| {
+                super::sharing_failed(tr("Dashtext isn’t the active window."), w, cx);
+            });
+        }
+    })
+    .detach();
     Ok(())
 }
