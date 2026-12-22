@@ -55,6 +55,19 @@ fn verify_saved(path: &Path, expected: &str) -> Result<()> {
     Ok(())
 }
 
+// Flatpak's document portal and some network mounts have no file locks. The
+// revision checks around the save still apply there. A lock that another
+// program holds, or any other failure, must stop the save.
+#[cfg(unix)]
+fn held(lock: std::result::Result<(), fs::TryLockError>) -> Result<()> {
+    match lock {
+        Err(fs::TryLockError::Error(err)) if err.kind() == std::io::ErrorKind::Unsupported => {
+            Ok(())
+        }
+        other => other.context("File is busy"),
+    }
+}
+
 impl MarkdownFile {
     fn check_extension(path: &Path) -> Result<()> {
         ensure!(
@@ -192,7 +205,7 @@ impl MarkdownFile {
         let lock = options.open(path)?;
         // Windows locks also block our own second read through a fresh handle.
         #[cfg(unix)]
-        lock.try_lock().context("File is busy")?;
+        held(lock.try_lock())?;
         let metadata = lock.metadata()?;
         ensure!(!metadata.permissions().readonly(), "File is read-only");
         #[cfg(unix)]
@@ -322,6 +335,23 @@ impl MarkdownFile {
 #[allow(clippy::panic_in_result_fn)] // Tests use ? for fixture I/O and assertions for behavior.
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_filesystem_without_locks_may_skip_the_lock() {
+        #[cfg(target_os = "linux")]
+        use std::io::Error;
+        use std::io::ErrorKind;
+        assert!(held(Ok(())).is_ok());
+        // Linux reports ENOSYS from the document portal.
+        #[cfg(target_os = "linux")]
+        assert_eq!(Error::from_raw_os_error(38).kind(), ErrorKind::Unsupported);
+        assert!(held(Err(fs::TryLockError::Error(ErrorKind::Unsupported.into()))).is_ok());
+        assert!(held(Err(fs::TryLockError::WouldBlock)).is_err());
+        for kind in [ErrorKind::PermissionDenied, ErrorKind::Other] {
+            assert!(held(Err(fs::TryLockError::Error(kind.into()))).is_err());
+        }
+    }
 
     #[test]
     fn save_as_never_clobbers_and_scopes_history_to_path() -> Result<()> {
