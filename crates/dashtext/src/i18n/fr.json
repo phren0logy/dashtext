@@ -691,5 +691,22 @@
   "Next writing suggestion": "Suggestion de correction suivante",
   "Previous writing suggestion": "Suggestion de correction précédente",
   "Ignore once": "Ignorer une fois",
-  "Add to dictionary": "Ajouter au dictionnaire"
+  "Add to dictionary": "Ajouter au dictionnaire",
+  "%1 selected": "%1 sélectionné(s)",
+  "Merge": "Fusionner",
+  "Merge %1 drafts?": "Fusionner %1 brouillons ?",
+  "This creates a new draft in list order. The originals move to Archive.": "Un nouveau brouillon est créé dans l’ordre de la liste. Les originaux sont archivés.",
+  "Couldn’t merge the drafts.": "Impossible de fusionner les brouillons.",
+  "Add tags to %1 drafts": "Ajouter des étiquettes à %1 brouillons",
+  "Couldn’t move the drafts.": "Impossible de déplacer les brouillons.",
+  "Nothing moved. Review the sync conflicts in these drafts first.": "Rien n’a été déplacé. Vérifiez d’abord les conflits de synchronisation de ces brouillons.",
+  "Drafts moved again or deleted since: %1": "Brouillons déplacés à nouveau ou supprimés depuis : %1",
+  "Archived %1 draft": "%1 brouillon archivé",
+  "Archived %1 drafts": "%1 brouillons archivés",
+  "Moved %1 draft to Inbox": "%1 brouillon déplacé vers la boîte de réception",
+  "Moved %1 drafts to Inbox": "%1 brouillons déplacés vers la boîte de réception",
+  "Moved %1 draft to Trash": "%1 brouillon mis à la corbeille",
+  "Moved %1 drafts to Trash": "%1 brouillons mis à la corbeille",
+  "Select all drafts": "Sélectionner tous les brouillons",
+  "Extend selection": "Étendre la sélection"
 }

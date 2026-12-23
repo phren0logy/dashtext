@@ -157,6 +157,8 @@ Press `Ctrl+Alt+N` to save the current search as a workspace. Dashtext combines 
 
 **Quick Open** (`Ctrl+O`) searches titles and tags, including partial matches such as `strdmkt` for “Saturday market”. Press `Ctrl+Alt+P` to pin the current draft above recently accessed drafts. In Quick Capture use Append or Prepend to choose a destination. The new text starts on its own line, tags combine and existing flags stay set. Simultaneous external edits are preserved in separate copies tagged `conflict` in the Inbox.
 
+To change several drafts at once, select them in the draft list. Ctrl+click (`Command`+click on Mac) adds or removes one, and Shift+click or `Shift+↑`/`Shift+↓` selects a range. `Ctrl+A` selects every draft shown, or the search text when there is some. Archive, Trash, Flag and Tags then apply to all of them, and one **Undo** returns moved drafts to their folders. The top of the list then shows buttons for these commands and for **Merge**. Press Esc, search or start editing to go back to one draft.
+
 **Select Drafts** (`Ctrl+Shift+U`) works on the current view. Click rows or press Enter to mark them. Toggle all matches selects or clears the filtered set. Add tags, move to Inbox, archive, or merge. Merge creates a new draft in view order, combines tags and flags, and archives the originals. The batch commits together.
 
 **Draft links** use `dashtext://open/UUID`. Copy a link with `Ctrl+Alt+C` and paste it into another draft. The Links and Backlinks picker shows outgoing and incoming references. The Linux desktop entry handles these links. Use `dashtext open` with an ID or link from a terminal.

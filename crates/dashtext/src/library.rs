@@ -314,18 +314,37 @@ impl Library {
         Ok(draft)
     }
 
-    pub fn undo_move(
+    pub fn move_many(
         &mut self,
-        id: DraftId,
-        expected: Folder,
-        from: Folder,
+        ids: &[DraftId],
+        folder: Folder,
         cx: &mut Context<Self>,
-    ) -> anyhow::Result<Option<Draft>> {
-        let restored = self.store.undo_move(id, expected, from)?;
-        if let Some(draft) = &restored {
-            self.changed(LibraryEvent::Saved(draft.clone()), cx);
-        }
+    ) -> anyhow::Result<Vec<(DraftId, Folder)>> {
+        let moved = self.store.move_many(ids, folder)?;
+        self.reload(cx);
+        Ok(moved)
+    }
+
+    pub fn undo_moves(
+        &mut self,
+        moves: &[(DraftId, Folder)],
+        expected: Folder,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<Vec<Draft>> {
+        let restored = self.store.undo_moves(moves, expected)?;
+        self.reload(cx);
         Ok(restored)
+    }
+
+    pub fn flag_many(
+        &mut self,
+        ids: &[DraftId],
+        flagged: bool,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        self.store.flag_many(ids, flagged)?;
+        self.reload(cx);
+        Ok(())
     }
 
     pub fn move_to(

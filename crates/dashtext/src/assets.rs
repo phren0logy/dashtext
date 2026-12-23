@@ -16,6 +16,7 @@ icon_assets!(
         ArrowUpToLine,
         Flag,
         FlagOff,
+        Merge,
         Pin,
         Tags,
         Eye,

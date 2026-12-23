@@ -691,5 +691,22 @@
   "Next writing suggestion": "Next writing suggestion",
   "Previous writing suggestion": "Previous writing suggestion",
   "Ignore once": "Ignore once",
-  "Add to dictionary": "Add to dictionary"
+  "Add to dictionary": "Add to dictionary",
+  "%1 selected": "%1 selected",
+  "Merge": "Merge",
+  "Merge %1 drafts?": "Merge %1 drafts?",
+  "This creates a new draft in list order. The originals move to Archive.": "This creates a new draft in list order. The originals move to Archive.",
+  "Couldn’t merge the drafts.": "Couldn’t merge the drafts.",
+  "Add tags to %1 drafts": "Add tags to %1 drafts",
+  "Couldn’t move the drafts.": "Couldn’t move the drafts.",
+  "Nothing moved. Review the sync conflicts in these drafts first.": "Nothing moved. Review the sync conflicts in these drafts first.",
+  "Drafts moved again or deleted since: %1": "Drafts moved again or deleted since: %1",
+  "Archived %1 draft": "Archived %1 draft",
+  "Archived %1 drafts": "Archived %1 drafts",
+  "Moved %1 draft to Inbox": "Moved %1 draft to Inbox",
+  "Moved %1 drafts to Inbox": "Moved %1 drafts to Inbox",
+  "Moved %1 draft to Trash": "Moved %1 draft to Trash",
+  "Moved %1 drafts to Trash": "Moved %1 drafts to Trash",
+  "Select all drafts": "Select all drafts",
+  "Extend selection": "Extend selection"
 }

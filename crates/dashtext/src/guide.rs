@@ -169,6 +169,33 @@ fn menu_rows(w: &Window) -> Vec<Row> {
     result
 }
 
+fn list_commands() -> [(&'static str, &'static str, &'static dyn Action); 5] {
+    use gpui_kit::base::actions;
+    [
+        (
+            "List",
+            tr("Edit selected draft"),
+            &actions::Confirm { secondary: false },
+        ),
+        (
+            "List",
+            tr("Clear search, then return to editor"),
+            &actions::Cancel,
+        ),
+        (
+            commands::LIST_CONTEXT,
+            tr("Select all drafts"),
+            &commands::SelectAllDrafts,
+        ),
+        ("List", tr("Extend selection"), &actions::ExtendSelectionUp),
+        (
+            "List",
+            tr("Extend selection"),
+            &actions::ExtendSelectionDown,
+        ),
+    ]
+}
+
 fn rows(w: &Window, cx: &App) -> Vec<Row> {
     use commands::CAPTURE_CONTEXT as capture;
     use commands::EDITOR_CONTEXT as editor;
@@ -182,18 +209,9 @@ fn rows(w: &Window, cx: &App) -> Vec<Row> {
             });
         }
     };
-    add(
-        tr("Search"),
-        "List",
-        tr("Edit selected draft"),
-        &gpui_kit::base::actions::Confirm { secondary: false },
-    );
-    add(
-        tr("Search"),
-        "List",
-        tr("Clear search, then return to editor"),
-        &gpui_kit::base::actions::Cancel,
-    );
+    for (context, label, command) in list_commands() {
+        add(tr("Search"), context, label, command);
+    }
     add(
         tr("Editor"),
         editor,

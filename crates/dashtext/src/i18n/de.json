@@ -691,5 +691,22 @@
   "Next writing suggestion": "Nächster Korrekturvorschlag",
   "Previous writing suggestion": "Vorheriger Korrekturvorschlag",
   "Ignore once": "Einmal ignorieren",
-  "Add to dictionary": "Zum Wörterbuch hinzufügen"
+  "Add to dictionary": "Zum Wörterbuch hinzufügen",
+  "%1 selected": "%1 ausgewählt",
+  "Merge": "Zusammenführen",
+  "Merge %1 drafts?": "%1 Entwürfe zusammenführen?",
+  "This creates a new draft in list order. The originals move to Archive.": "Dies erstellt einen neuen Entwurf in Listenreihenfolge. Die Originale kommen ins Archiv.",
+  "Couldn’t merge the drafts.": "Die Entwürfe konnten nicht zusammengeführt werden.",
+  "Add tags to %1 drafts": "Tags zu %1 Entwürfen hinzufügen",
+  "Couldn’t move the drafts.": "Die Entwürfe konnten nicht verschoben werden.",
+  "Nothing moved. Review the sync conflicts in these drafts first.": "Nichts wurde verschoben. Prüfe zuerst die Synchronisierungskonflikte in diesen Entwürfen.",
+  "Drafts moved again or deleted since: %1": "Seitdem erneut verschobene oder gelöschte Entwürfe: %1",
+  "Archived %1 draft": "%1 Entwurf archiviert",
+  "Archived %1 drafts": "%1 Entwürfe archiviert",
+  "Moved %1 draft to Inbox": "%1 Entwurf in den Eingang verschoben",
+  "Moved %1 drafts to Inbox": "%1 Entwürfe in den Eingang verschoben",
+  "Moved %1 draft to Trash": "%1 Entwurf in den Papierkorb verschoben",
+  "Moved %1 drafts to Trash": "%1 Entwürfe in den Papierkorb verschoben",
+  "Select all drafts": "Alle Entwürfe auswählen",
+  "Extend selection": "Auswahl erweitern"
 }

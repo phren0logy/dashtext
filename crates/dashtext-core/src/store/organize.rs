@@ -126,22 +126,54 @@ impl Store {
         Ok(draft)
     }
 
-    /// Undo only if the draft is still where the original move put it.
-    pub fn undo_move(&self, id: DraftId, expected: Folder, from: Folder) -> Result<Option<Draft>> {
+    /// Moves drafts to `folder` together, or none of them if one fails.
+    /// Returns those that moved, with the folder each came from.
+    pub fn move_many(&self, ids: &[DraftId], folder: Folder) -> Result<Vec<(DraftId, Folder)>> {
         let tx = rusqlite::Transaction::new_unchecked(
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
-        let restored = if self
-            .draft(id)?
-            .is_some_and(|draft| draft.folder() == expected)
-        {
-            Some(self.move_to(id, from)?)
-        } else {
-            None
-        };
+        let mut moved = Vec::new();
+        for &id in ids {
+            let from = self.existing_draft(id)?.folder();
+            if from != folder {
+                self.move_to(id, folder)?;
+                moved.push((id, from));
+            }
+        }
+        tx.commit()?;
+        Ok(moved)
+    }
+
+    /// Returns drafts to the folders they came from. Skips any that were
+    /// moved again or deleted since, and returns the restored ones.
+    pub fn undo_moves(&self, moves: &[(DraftId, Folder)], expected: Folder) -> Result<Vec<Draft>> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let mut restored = Vec::new();
+        for &(id, from) in moves {
+            if self
+                .draft(id)?
+                .is_some_and(|draft| draft.folder() == expected)
+            {
+                restored.push(self.move_to(id, from)?);
+            }
+        }
         tx.commit()?;
         Ok(restored)
+    }
+
+    /// Flags or unflags drafts together, or none of them if one fails.
+    pub fn flag_many(&self, ids: &[DraftId], flagged: bool) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for &id in ids {
+            self.active(id)?;
+            self.set_flagged(id, flagged)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn daily(&self, date: &str) -> Result<Draft> {
@@ -379,6 +411,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn moving_many_is_atomic_and_undo_skips_drafts_moved_since() {
+        let s = Store::open_in_memory().expect("store");
+        let new = |text: &str, folder| s.create_draft(text, folder, false).expect("draft").id();
+        let (a, b, c) = (
+            new("a", Folder::Inbox),
+            new("b", Folder::Archive),
+            new("c", Folder::Inbox),
+        );
+        let gone = new("gone", Folder::Inbox);
+        s.delete(gone).expect("delete");
+        let folder = |id| s.existing_draft(id).expect("draft").folder();
+        assert!(s.move_many(&[a, gone, c], Folder::Archive).is_err());
+        assert!(s.flag_many(&[a, gone], true).is_err());
+        assert_eq!((folder(a), folder(c)), (Folder::Inbox, Folder::Inbox));
+        assert!(!s.existing_draft(a).expect("draft").is_flagged());
+
+        let moved = s.move_many(&[a, b, c], Folder::Archive).expect("archive");
+        assert_eq!(moved, [(a, Folder::Inbox), (c, Folder::Inbox)]);
+        s.move_to(c, Folder::Trash).expect("moved again");
+        let restored = s.undo_moves(&moved, Folder::Archive).expect("undo");
+        assert_eq!(restored.iter().map(Draft::id).collect::<Vec<_>>(), [a]);
+        assert_eq!(folder(a), Folder::Inbox);
+        assert_eq!(folder(b), Folder::Archive);
+        assert_eq!(folder(c), Folder::Trash);
+        assert!(s.flag_many(&[a, c], true).is_err(), "Trash is readonly");
+        s.flag_many(&[a, b], true).expect("flag");
+        assert!(s.existing_draft(b).expect("draft").is_flagged());
+    }
+
+    #[test]
     fn guarded_edits_preserve_exact_text_and_reject_a_stale_writer() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("test.db");
@@ -465,9 +527,9 @@ mod tests {
         store.move_to(draft.id(), Folder::Trash).expect("trash");
         assert!(
             store
-                .undo_move(draft.id(), Folder::Archive, Folder::Inbox)
+                .undo_moves(&[(draft.id(), Folder::Inbox)], Folder::Archive)
                 .expect("undo")
-                .is_none()
+                .is_empty()
         );
         assert_eq!(
             store.existing_draft(draft.id()).expect("read").folder(),

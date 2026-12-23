@@ -7,6 +7,8 @@ use gpui_kit::Action;
 use gpui_kit::App;
 use gpui_kit::KeyBinding;
 use gpui_kit::KeyBindingContextPredicate;
+use gpui_kit::base::actions::ExtendSelectionDown;
+use gpui_kit::base::actions::ExtendSelectionUp;
 
 /// Key context of the drafts window.
 pub const DRAFTS_CONTEXT: &str = "DraftsWindow";
@@ -14,6 +16,8 @@ pub const DRAFTS_CONTEXT: &str = "DraftsWindow";
 pub const CAPTURE_CONTEXT: &str = "CaptureWindow";
 /// Key context of the draft editor inside the drafts window.
 pub const EDITOR_CONTEXT: &str = "DraftEditor";
+/// Key context of the draft list, including its search field.
+pub const LIST_CONTEXT: &str = "DraftList";
 
 gpui_kit::actions!(
     dashtext,
@@ -77,6 +81,8 @@ gpui_kit::actions!(
         CopyLink,
         LinkedDrafts,
         BulkEdit,
+        /// Select every draft shown in the list.
+        SelectAllDrafts,
         DailyNote,
         FromTemplate,
         /// Move focus to the search field of the draft list.
@@ -152,8 +158,21 @@ fn bind_markdown_keys(cx: &mut App) {
     ]);
 }
 
+/// Focusing the list focuses its search field, which would otherwise take
+/// these keys.
+fn bind_list_keys(cx: &mut App) {
+    let search = Some("DraftList > Input");
+    cx.bind_keys([
+        key(cx, "secondary-a", SelectAllDrafts, search),
+        key(cx, "secondary-a", SelectAllDrafts, Some(LIST_CONTEXT)),
+        key(cx, "shift-up", ExtendSelectionUp, search),
+        key(cx, "shift-down", ExtendSelectionDown, search),
+    ]);
+}
+
 pub fn bind_keys(cx: &mut App) {
     bind_markdown_keys(cx);
+    bind_list_keys(cx);
     let drafts = Some(DRAFTS_CONTEXT);
     let capture = Some(CAPTURE_CONTEXT);
     let editor = Some(EDITOR_CONTEXT);

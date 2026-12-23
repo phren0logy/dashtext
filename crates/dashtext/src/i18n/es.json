@@ -691,5 +691,22 @@
   "Next writing suggestion": "Siguiente sugerencia de corrección",
   "Previous writing suggestion": "Sugerencia de corrección anterior",
   "Ignore once": "Ignorar una vez",
-  "Add to dictionary": "Añadir al diccionario"
+  "Add to dictionary": "Añadir al diccionario",
+  "%1 selected": "%1 seleccionados",
+  "Merge": "Combinar",
+  "Merge %1 drafts?": "¿Combinar %1 borradores?",
+  "This creates a new draft in list order. The originals move to Archive.": "Se crea un borrador nuevo en el orden de la lista. Los originales se archivan.",
+  "Couldn’t merge the drafts.": "No se pudieron combinar los borradores.",
+  "Add tags to %1 drafts": "Agregar etiquetas a %1 borradores",
+  "Couldn’t move the drafts.": "No se pudieron mover los borradores.",
+  "Nothing moved. Review the sync conflicts in these drafts first.": "No se movió nada. Primero revisa los conflictos de sincronización de estos borradores.",
+  "Drafts moved again or deleted since: %1": "Borradores movidos de nuevo o eliminados desde entonces: %1",
+  "Archived %1 draft": "Se archivó %1 borrador",
+  "Archived %1 drafts": "Se archivaron %1 borradores",
+  "Moved %1 draft to Inbox": "Se movió %1 borrador a la bandeja de entrada",
+  "Moved %1 drafts to Inbox": "Se movieron %1 borradores a la bandeja de entrada",
+  "Moved %1 draft to Trash": "Se movió %1 borrador a la papelera",
+  "Moved %1 drafts to Trash": "Se movieron %1 borradores a la papelera",
+  "Select all drafts": "Seleccionar todos los borradores",
+  "Extend selection": "Ampliar la selección"
 }

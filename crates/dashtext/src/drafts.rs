@@ -15,6 +15,7 @@ pub(crate) use processing::processing_keys;
 mod recovery;
 mod related;
 pub(crate) mod scratchpad;
+mod selection;
 pub(crate) mod send;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod sync;
@@ -117,6 +118,8 @@ pub struct DraftsWindow {
     focus_handle: FocusHandle,
     processing: FocusHandle,
     last_move: Option<processing::LastMove>,
+    /// How many drafts are selected in the list, for the selection bar.
+    selected_count: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -150,12 +153,8 @@ impl DraftsWindow {
         {
             log::warn!("Couldn’t remember workspace: {error}");
         }
-        let drafts = load_drafts(&library, &workspace, cx);
-        let list = cx.new(|cx| {
-            let mut delegate = DraftList::new(&workspace, drafts);
-            delegate.pins = library.read(cx).pins().unwrap_or_default();
-            ListState::new(delegate, window, cx).searchable(true)
-        });
+        let list = Self::new_list(&library, &workspace, window, cx);
+        let selection = list.read(cx).selection_events().clone();
         let list_view = cx.new(|_| DraftListView::new(list.clone()));
         let editor = cx.new(|cx| DraftEditor::new(library.clone(), window, cx));
 
@@ -169,6 +168,10 @@ impl DraftsWindow {
                 LibraryEvent::Reloaded => this.reload(window, cx),
             }),
             cx.subscribe_in(&list, window, Self::on_list_event),
+            cx.subscribe(&selection, |this, _, _, cx| this.count_selected(cx)),
+            // Commands apply to every selected draft while the list is in
+            // use, and only to the open draft while it is being edited.
+            cx.on_focus_in(&editor.focus_handle(cx), window, Self::select_open_draft),
             cx.subscribe_in(&editor, window, |this, _, event, window, cx| match event {
                 DraftEditorEvent::Created(id) => this.select_in_list(*id, window, cx),
                 DraftEditorEvent::Conflict(id) => {
@@ -216,6 +219,7 @@ impl DraftsWindow {
             focus_handle: cx.focus_handle(),
             processing,
             last_move: None,
+            selected_count: 0,
             _subscriptions: subscriptions,
         };
         this.open_first(window, cx);
@@ -225,6 +229,22 @@ impl DraftsWindow {
         let editor_focus = this.editor.focus_handle(cx);
         window.defer(cx, move |window, cx| editor_focus.focus(window, cx));
         this
+    }
+
+    fn new_list(
+        library: &Entity<Library>,
+        workspace: &Workspace,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<ListState<DraftList>> {
+        let drafts = load_drafts(library, workspace, cx);
+        cx.new(|cx| {
+            let mut delegate = DraftList::new(workspace, drafts);
+            delegate.pins = library.read(cx).pins().unwrap_or_default();
+            ListState::new(delegate, window, cx)
+                .searchable(true)
+                .multiple(true)
+        })
     }
 
     fn activation_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -353,12 +373,16 @@ impl DraftsWindow {
         change: impl FnOnce(&mut DraftList),
     ) {
         let selected = self.editor.read(cx).draft_id();
+        let many = self.selected_many(cx);
         self.list.update(cx, |list, cx| {
             change(list.delegate_mut());
             let ix = selected.and_then(|id| list.delegate().position_of(id));
             list.set_selected_index(ix, window, cx);
             cx.notify();
         });
+        if !many.is_empty() {
+            self.select_many(&many, window, cx);
+        }
         self.sync_menus(cx);
         cx.notify();
     }
@@ -480,9 +504,17 @@ impl DraftsWindow {
                 return;
             }
         };
+        let clicked = list.update(cx, |list, _| {
+            std::mem::take(&mut list.delegate_mut().plain_click)
+        });
+        let focus_editor = focus_editor || clicked;
         let Some(draft) = list.read(cx).delegate().draft_at(ix).cloned() else {
             return;
         };
+        if !list.read(cx).selected_indices(cx).contains(&ix) {
+            self.deselected(window, cx);
+            return;
+        }
         self.editor
             .update(cx, |editor, cx| editor.open(draft, window, cx));
         if self.editor.read(cx).error().is_some() {
@@ -515,6 +547,11 @@ impl DraftsWindow {
     }
 
     fn toggle_flag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let many = self.selected_many(cx);
+        if !many.is_empty() {
+            self.flag_many(&many, window, cx);
+            return;
+        }
         // Unflagging can remove the open row and advance to another draft.
         if !self.save_pending(cx) {
             return;
@@ -599,10 +636,24 @@ impl DraftsWindow {
 
         self.move_on_if_gone(&moved, neighbor, window, cx);
 
-        self.offer_undo(&moved, from, window, cx);
+        let message = match folder {
+            Folder::Inbox => tr("Moved to Inbox"),
+            Folder::Archive => tr("Archived"),
+            Folder::Trash => tr("Moved to Trash"),
+        };
+        let movement = processing::LastMove {
+            moves: vec![(moved.id(), from)],
+            to: folder,
+        };
+        self.offer_undo(message.to_owned(), movement, window, cx);
     }
 
     fn toggle_archive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let many = self.selected_many(cx);
+        if !many.is_empty() {
+            self.archive_many(&many, window, cx);
+            return;
+        }
         let Some(draft) = self
             .current_draft(cx)
             .filter(|d| d.folder() != Folder::Trash)
@@ -618,6 +669,11 @@ impl DraftsWindow {
     }
 
     fn toggle_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let many = self.selected_many(cx);
+        if !many.is_empty() {
+            self.trash_many(&many, window, cx);
+            return;
+        }
         let Some(draft) = self.current_draft(cx) else {
             return;
         };
@@ -850,6 +906,7 @@ impl DraftsWindow {
     }
 
     fn focus_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_open_draft(window, cx);
         self.library_focused = false;
         self.editor.focus_handle(cx).focus(window, cx);
         cx.notify();
@@ -880,7 +937,7 @@ impl DraftsWindow {
         }
     }
 
-    fn render_list_pane(
+    fn render_list_header(
         &self,
         compact: bool,
         window: &Window,
@@ -889,70 +946,86 @@ impl DraftsWindow {
         let scope = self.scope();
         let count = self.list.read(cx).delegate().len();
 
+        h_flex()
+            .h_12()
+            .bg(cx.theme().title_bar)
+            .flex_none()
+            .px_4()
+            .gap_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .map(title_bar_area)
+            .child(
+                div()
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(scope_label(scope)),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .px_2()
+                    .rounded_full()
+                    .bg(cx.theme().accent)
+                    .text_color(cx.theme().accent_foreground)
+                    .child(count.to_string()),
+            )
+            .child(div().flex_1())
+            .when(compact, |this| {
+                this.child(
+                    Button::new("show-editor")
+                        .ghost()
+                        .small()
+                        .label(tr("Editor"))
+                        .tooltip_with_action(
+                            tr("Editor"),
+                            &commands::ToggleLibrary,
+                            Some(DRAFTS_CONTEXT),
+                        )
+                        .on_click(|_, w, c| {
+                            w.dispatch_action(commands::ToggleLibrary.boxed_clone(), c);
+                        }),
+                )
+            })
+            .when(scope == Scope::Trash, |this| {
+                this.child(
+                    Button::new("empty-trash")
+                        .ghost()
+                        .small()
+                        .label(tr("Empty Trash…"))
+                        .disabled(count == 0)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.confirm_empty_trash(window, cx);
+                        })),
+                )
+            })
+            .child(
+                toolbar_button("new-draft", tr("New draft"), &commands::NewDraft, window)
+                    .icon(IconName::SquarePen)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.start_new_draft(window, cx);
+                    })),
+            )
+    }
+
+    fn render_list_pane(
+        &self,
+        compact: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         v_flex()
             .size_full()
-            .child(
-                h_flex()
-                    .h_12()
-                    .bg(cx.theme().title_bar)
-                    .flex_none()
-                    .px_4()
-                    .gap_2()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .map(title_bar_area)
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(scope_label(scope)),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .px_2()
-                            .rounded_full()
-                            .bg(cx.theme().accent)
-                            .text_color(cx.theme().accent_foreground)
-                            .child(count.to_string()),
-                    )
-                    .child(div().flex_1())
-                    .when(compact, |this| {
-                        this.child(
-                            Button::new("show-editor")
-                                .ghost()
-                                .small()
-                                .label(tr("Editor"))
-                                .tooltip_with_action(
-                                    tr("Editor"),
-                                    &commands::ToggleLibrary,
-                                    Some(DRAFTS_CONTEXT),
-                                )
-                                .on_click(|_, w, c| {
-                                    w.dispatch_action(commands::ToggleLibrary.boxed_clone(), c);
-                                }),
-                        )
-                    })
-                    .when(scope == Scope::Trash, |this| {
-                        this.child(
-                            Button::new("empty-trash")
-                                .ghost()
-                                .small()
-                                .label(tr("Empty Trash…"))
-                                .disabled(count == 0)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.confirm_empty_trash(window, cx);
-                                })),
-                        )
-                    })
-                    .child(
-                        toolbar_button("new-draft", tr("New draft"), &commands::NewDraft, window)
-                            .icon(IconName::SquarePen)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.start_new_draft(window, cx);
-                            })),
-                    ),
-            )
+            .key_context(commands::LIST_CONTEXT)
+            .capture_action(cx.listener(Self::cancel_selection))
+            .on_action(cx.listener(Self::select_all_drafts))
+            // The same height either way, so rows stay under the pointer.
+            .child(if self.selected_count > 1 {
+                self.render_selection_bar(window, cx).into_any_element()
+            } else {
+                self.render_list_header(compact, window, cx)
+                    .into_any_element()
+            })
             .child(
                 div()
                     .flex_1()

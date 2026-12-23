@@ -9,6 +9,7 @@ use dashtext_core::SearchQuery;
 use dashtext_core::Sort;
 use dashtext_core::Workspace;
 use gpui_kit::App;
+use gpui_kit::ClickEvent;
 use gpui_kit::Context;
 use gpui_kit::ElementId;
 use gpui_kit::Entity;
@@ -24,6 +25,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::IndexPath;
+use gpui_kit::component::SelectionKey;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::list::List;
@@ -50,6 +52,9 @@ pub struct DraftList {
     scope: Scope,
     pub(super) pins: HashSet<DraftId>,
     selected: Option<IndexPath>,
+    /// A click without modifiers opens its draft for editing. The list only
+    /// reports that a row was selected, as it does for the arrow keys.
+    pub(super) plain_click: bool,
     rows: Vec<Row>,
     query: SearchQuery,
     // Preserve spelling, operators and quoted phrases for New Workspace.
@@ -195,6 +200,7 @@ impl DraftList {
             scope: workspace.scope(),
             pins: HashSet::new(),
             selected: None,
+            plain_click: false,
             saved: SearchQuery::parse(workspace.filter()),
             hide_previews: workspace.hide_previews(),
             rows: Vec::new(),
@@ -308,6 +314,12 @@ impl DraftList {
             .iter()
             .filter_map(|&ix| self.rows.get(ix).map(|r| r.draft.clone()))
             .collect()
+    }
+
+    pub fn visible_ids(&self) -> impl Iterator<Item = DraftId> {
+        self.matches
+            .iter()
+            .filter_map(|&ix| self.rows.get(ix).map(|row| row.draft.id()))
     }
 
     pub fn len(&self) -> usize {
@@ -472,25 +484,31 @@ impl ListDelegate for DraftList {
         window: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Task<()> {
-        let was_empty = self.len() == 0;
         self.search(query);
-        if was_empty != (self.len() == 0) {
-            // GPUI chooses the initial cursor using the previous row count.
-            // Repair it after that update, preserving any explicit selection.
-            cx.defer_in(window, |list, window, cx| {
-                let has_results = list.delegate().len() > 0;
-                if has_results != list.selected_index().is_some() {
-                    list.set_selected_index(has_results.then(IndexPath::default), window, cx);
-                    cx.notify();
-                }
-            });
-        }
+        // A list with multiple selection drops its cursor for a new search.
+        // Put it on the first match so Enter opens that, unless something
+        // else is selected by then. This also deselects drafts the search
+        // hides, so a command never changes a draft that isn't shown.
+        cx.defer_in(window, |list, window, cx| {
+            let has_results = list.delegate().len() > 0;
+            if has_results != list.selected_index().is_some() {
+                list.set_selected_index(has_results.then(IndexPath::default), window, cx);
+                cx.notify();
+            }
+        });
         cx.notify();
         Task::ready(())
     }
 
     fn items_count(&self, _: usize, _: &App) -> usize {
         self.matches.len()
+    }
+
+    // Follow drafts, not positions, when saving or syncing reorders the list.
+    fn item_key(&self, ix: IndexPath, _: &App) -> Option<SelectionKey> {
+        // The low half of a UUIDv7 is random.
+        self.draft_at(ix)
+            .map(|draft| draft.id().as_uuid().as_u64_pair().1.into())
     }
 
     fn render_item(
@@ -505,6 +523,9 @@ impl ListDelegate for DraftList {
             ListItem::new(ElementId::Uuid(row.draft.id().as_uuid()))
                 .rounded(cx.theme().radius)
                 .accessibility_label(row.accessible_name(pinned))
+                .on_click(cx.listener(|list, event: &ClickEvent, _, _| {
+                    list.delegate_mut().plain_click = !event.modifiers().modified();
+                }))
                 .child(self.render_row(row, self.selected == Some(ix), pinned, cx)),
         )
     }

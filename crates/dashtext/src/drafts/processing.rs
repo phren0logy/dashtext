@@ -5,11 +5,11 @@ use gpui_kit::KeyDownEvent;
 use super::*;
 use crate::i18n::tr;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// The drafts moved last, with the folders they came from.
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct LastMove {
-    id: DraftId,
-    from: Folder,
-    to: Folder,
+    pub(super) moves: Vec<(DraftId, Folder)>,
+    pub(super) to: Folder,
 }
 
 const NAVIGATION: &str = "J/K · ↓/↑ · Home/End";
@@ -30,22 +30,12 @@ pub(crate) fn processing_keys() -> [(&'static str, &'static str); 9] {
 impl DraftsWindow {
     pub(super) fn offer_undo(
         &mut self,
-        moved: &Draft,
-        from: Folder,
+        message: String,
+        movement: LastMove,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let message = match moved.folder() {
-            Folder::Inbox => tr("Moved to Inbox"),
-            Folder::Archive => tr("Archived"),
-            Folder::Trash => tr("Moved to Trash"),
-        };
-        let movement = LastMove {
-            id: moved.id(),
-            from,
-            to: moved.folder(),
-        };
-        self.last_move = Some(movement);
+        self.last_move = Some(movement.clone());
         let owner = cx.weak_entity();
         window.push_notification(
             Notification::new()
@@ -53,6 +43,7 @@ impl DraftsWindow {
                 .message(message)
                 .action(move |_, _, _| {
                     let owner = owner.clone();
+                    let movement = movement.clone();
                     Button::new("undo-move")
                         .label(tr("Undo"))
                         .small()
@@ -63,7 +54,7 @@ impl DraftsWindow {
                         )
                         .on_click(move |_, window, cx| {
                             _ = owner.update(cx, |this, cx| {
-                                if this.last_move == Some(movement) {
+                                if this.last_move.as_ref() == Some(&movement) {
                                     this.undo_move(window, cx);
                                 }
                             });
@@ -75,34 +66,58 @@ impl DraftsWindow {
     }
 
     pub(super) fn undo_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(last) = self.last_move else { return };
+        let Some(last) = self.last_move.clone() else {
+            return;
+        };
         if !self.save_pending(cx) {
             return;
         }
         let result = self.library.update(cx, |library, cx| {
-            library.undo_move(last.id, last.to, last.from, cx)
+            library.undo_moves(&last.moves, last.to, cx)
         });
         match result {
             Err(error) => {
                 report(window, cx, tr("Couldn’t undo the move."), &error);
                 return;
             }
-            Ok(None) => window.push_notification(
-                Notification::warning(tr("This draft was moved again or deleted.")),
-                cx,
-            ),
-            Ok(Some(draft)) => {
-                // The Saved event is delivered only after this update.
-                self.apply_saved(&draft, window, cx);
-                if self.list.read(cx).delegate().position_of(last.id).is_some() {
-                    self.open(draft, window, cx);
-                } else if self.editor.read(cx).draft_id() == Some(last.id) {
-                    self.open_first(window, cx);
+            Ok(restored) => {
+                let skipped = last.moves.len() - restored.len();
+                if skipped > 0 {
+                    let message = if last.moves.len() == 1 {
+                        tr("This draft was moved again or deleted.").to_owned()
+                    } else {
+                        tr("Drafts moved again or deleted since: %1")
+                            .replace("%1", &skipped.to_string())
+                    };
+                    window.push_notification(Notification::warning(message), cx);
                 }
+                self.show_restored(&restored, window, cx);
             }
         }
         self.last_move = None;
         window.remove_notification::<LastMove>(cx);
+    }
+
+    /// Opens the first restored draft in this view and selects the others.
+    fn show_restored(&mut self, drafts: &[Draft], window: &mut Window, cx: &mut Context<Self>) {
+        // The library's event is delivered only after this update.
+        self.reload(window, cx);
+        let list = self.list.read(cx).delegate();
+        let shown = drafts
+            .iter()
+            .find(|draft| list.position_of(draft.id()).is_some());
+        if let Some(draft) = shown.cloned() {
+            self.open(draft, window, cx);
+            if !self.processing.is_focused(window) {
+                let ids: Vec<_> = drafts.iter().map(Draft::id).collect();
+                self.select_many(&ids, window, cx);
+            }
+        } else if drafts
+            .iter()
+            .any(|draft| self.editor.read(cx).draft_id() == Some(draft.id()))
+        {
+            self.open_first(window, cx);
+        }
     }
 
     pub(super) fn process_inbox(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -114,6 +129,7 @@ impl DraftsWindow {
             return;
         }
         self.show_scope(Scope::Inbox, window, cx);
+        self.select_open_draft(window, cx);
         let selected = self.editor.read(cx).draft_id();
         if selected
             .and_then(|id| self.list.read(cx).delegate().position_of(id))

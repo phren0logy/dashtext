@@ -18,6 +18,10 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 
 ## [Unreleased]
 
+### Added
+
+- **Select several drafts in the list.** Use Ctrl+click (Command+click on Mac), Shift+click, Shift with the arrow keys or Ctrl+A. Archive, Trash, Flag and Tags then apply to all of them, and one Undo reverses a move. You can also merge them.
+
 ### Changed
 
 - Long drafts open faster, and typing in them uses less processor time and memory. Dashtext now uses GPUI Kit 1.1 with official GPUI. Building from source needs Rust 1.100 or later.

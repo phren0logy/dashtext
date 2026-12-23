@@ -251,7 +251,12 @@ impl DraftsWindow {
         });
     }
 
-    pub(super) fn edit_tags(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn edit_tags(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let many = self.selected_many(cx);
+        if !many.is_empty() {
+            self.tag_many(many, window, cx);
+            return;
+        }
         let Some(draft) = self
             .current_draft(cx)
             .filter(|d| d.folder() != Folder::Trash)
