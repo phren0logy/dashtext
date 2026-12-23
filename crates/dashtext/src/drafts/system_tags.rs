@@ -65,8 +65,7 @@ fn show(id: DraftId, seed: Option<String>, window: &mut Window, cx: &mut App) {
             .draft(id)
             .ok()
             .flatten()
-            .map(|draft| heddly::excerpt(draft.content()))
-            .unwrap_or_default()
+            .map_or_default(|draft| heddly::excerpt(draft.content()))
     };
     let names = seed.clone().unwrap_or_default();
     launch(

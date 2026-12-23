@@ -9,10 +9,6 @@ repository.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["gpui-official"]
-# Choose one drawing engine. Build GPUI Fast with --no-default-features --features gpui-fast.
-gpui-official = ["gpui-kit/gpui-pre"]
-gpui-fast = ["gpui-kit/gpui-fast"]
 windows-gui = []
 
 [dependencies]

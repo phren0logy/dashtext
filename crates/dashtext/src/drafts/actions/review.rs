@@ -126,13 +126,12 @@ pub(super) fn preview(
 }
 
 pub(super) fn when(run: &dashtext_core::ActionRun) -> String {
-    let date = chrono::DateTime::from_timestamp_millis(run.finished_at.as_millis())
-        .map(|t| {
+    let date =
+        chrono::DateTime::from_timestamp_millis(run.finished_at.as_millis()).map_or_default(|t| {
             t.with_timezone(&Local)
                 .format("%Y-%m-%d %H:%M:%S")
                 .to_string()
-        })
-        .unwrap_or_default();
+        });
     let status = if run.succeeded {
         tr("Done")
     } else {

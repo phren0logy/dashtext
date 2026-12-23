@@ -147,7 +147,7 @@ fn receive_manifest(session: &mut impl Frames) -> Result<(Manifest, u32)> {
             bytes.len() == (count - entries.len()).min(PAGE) * RECORD,
             "invalid manifest size"
         );
-        for record in bytes.chunks_exact(RECORD) {
+        for record in bytes.as_chunks::<RECORD>().0 {
             let raw = std::str::from_utf8(&record[..36])?;
             let id: DraftId = raw.parse().ok().context("invalid draft UUID")?;
             ensure!(

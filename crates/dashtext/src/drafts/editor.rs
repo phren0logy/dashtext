@@ -386,8 +386,7 @@ impl DraftEditor {
     fn load(&mut self, draft: Option<Draft>, window: &mut Window, cx: &mut Context<Self>) {
         let text = draft
             .as_ref()
-            .map(|draft| draft.content().to_owned())
-            .unwrap_or_default();
+            .map_or_default(|draft| draft.content().to_owned());
         let position = draft
             .as_ref()
             .and_then(|d| {
