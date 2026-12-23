@@ -9,13 +9,13 @@ It cannot switch seats or recover if the compositor removes that seat.
 
 import json
 from pathlib import Path
-import re
+import shutil
 import subprocess
 import sys
 import tempfile
 
-REV = "edbd7641e9cc5afae84c542e04a13b3171489875"
-URL = "https://github.com/longbridge/gpui-fast"
+CRATE = "gpui_platform_linux"
+VERSION = "0.3.0"
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -29,28 +29,21 @@ def main():
     host = next(line[6:] for line in output("rustc", "-vV").splitlines() if line.startswith("host: "))
     metadata = json.loads(output("cargo", "metadata", "--locked", "--format-version", "1",
                                  "--filter-platform", host))
-    packages = [p for p in metadata["packages"] if p["name"] == "gpui_linux"]
-    if len(packages) != 1 or packages[0]["source"] != f"git+{URL}?rev={REV}#{REV}":
-        sys.exit("GPUI pin changed. Recheck primary-seat support before applying the workaround.")
-    checkout = Path(packages[0]["manifest_path"]).parents[2]
+    packages = [p for p in metadata["packages"] if p["name"] == CRATE]
+    if len(packages) != 1 or packages[0]["version"] != VERSION:
+        sys.exit("GPUI version changed. Recheck primary-seat support before applying the workaround.")
+    source = Path(packages[0]["manifest_path"]).parent
     target = ROOT / "target/primary-seat"
     target.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target) as tmp:
-        # Read committed sources, never modify the shared Cargo checkout.
-        archive = subprocess.check_output(["git", "-C", checkout, "archive", REV,
-                                           "Cargo.toml", "LICENSE-APACHE", "crates/gpui_linux"])
-        subprocess.run(["tar", "xf", "-"], input=archive, cwd=tmp, check=True)
+        # Patch a copy, never the shared Cargo registry.
+        crate = Path(tmp) / CRATE
+        shutil.copytree(source, crate)
         subprocess.run(["patch", "--batch", "--fuzz=0", "-p1", "-i", ROOT / "tools/primary-seat.patch"],
-                       cwd=tmp, check=True)
-
-        # Cargo path overrides must preserve dependency identities. Resolve the
-        # crate's workspace siblings back to the same Git revision as before.
-        workspace = Path(tmp) / "Cargo.toml"
-        workspace.write_text(re.sub(r'path = "crates/[^"]+"', f'git = "{URL}", rev = "{REV}"',
-                                    workspace.read_text()))
-        crate = Path(tmp) / "crates/gpui_linux"
-        manifest = crate / "Cargo.toml"
-        manifest.write_text(manifest.read_text().replace("[package]", '[package]\nworkspace = "../.."', 1))
+                       cwd=crate, check=True)
+        # Keep Cargo from looking for the copy in our workspace.
+        with (crate / "Cargo.toml").open("a") as manifest:
+            manifest.write("\n[workspace]\n")
         override = "paths=" + json.dumps([str(crate)])
         subprocess.run(["cargo", "--config", override, "build", "--locked", "--target-dir",
                         target, "-p", "dashtext", *sys.argv[1:]], cwd=ROOT, check=True)

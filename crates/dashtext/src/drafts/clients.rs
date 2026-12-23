@@ -19,7 +19,7 @@ pub(super) fn manage(window: &mut Window, cx: &mut App) {
     };
     let label = field("", "Client name, e.g. Reader", window, cx);
     let focus = label.focus_handle(cx);
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.show_dialog(cx, move |dialog, _, cx| {
         let label = label.clone();
         let library = library.clone();
         let muted = cx.theme().muted_foreground;
@@ -93,7 +93,7 @@ pub(super) fn manage(window: &mut Window, cx: &mut App) {
 }
 
 fn reveal(token: String, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let token = token.clone();
         dialog
             .title("Capture Token")
@@ -112,7 +112,7 @@ fn reveal(token: String, window: &mut Window, cx: &mut App) {
 }
 
 fn revoke(id: i64, label: String, window: &mut Window, cx: &mut App) {
-    window.open_alert_dialog(cx, move |dialog, _, _| {
+    window.show_alert(cx, move |dialog, _, _| {
         dialog
             .title(format!("Revoke {label}?"))
             .description(

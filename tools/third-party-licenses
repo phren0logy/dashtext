@@ -27,6 +27,7 @@ COPIED = {
     "async-openai": "async-openai", "automerge": "automerge", "hexane": "automerge",
     "block": "objc2", "block2": "objc2", "objc-sys": "objc2", "objc2": "objc2",
     "objc2-app-kit": "objc2", "objc2-encode": "objc2", "objc2-foundation": "objc2",
+    "zed-xim-ctext": "xim", "zed-xim-parser": "xim",
     "harfrust": "harfrust", "malloc_buf": "malloc_buf", "pulp-wasm-simd-flag": "pulp",
     "rust-i18n-support": "rust-i18n", "seahash": "seahash", "taffy": "taffy",
     "tree-sitter-json": "tree-sitter-json", "tree-sitter-md": "tree-sitter-markdown",

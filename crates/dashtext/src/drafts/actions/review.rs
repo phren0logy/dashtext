@@ -70,7 +70,7 @@ pub(super) fn preview(
     }
     let title = format!("{} · {}", tr("Preview"), script.name);
     let snapshot = Rc::new(snapshot);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let owner = owner.clone();
         let script = script.clone();
         let snapshot = Rc::clone(&snapshot);
@@ -126,13 +126,12 @@ pub(super) fn preview(
 }
 
 pub(super) fn when(run: &dashtext_core::ActionRun) -> String {
-    let date = chrono::DateTime::from_timestamp_millis(run.finished_at.as_millis())
-        .map(|t| {
+    let date =
+        chrono::DateTime::from_timestamp_millis(run.finished_at.as_millis()).map_or_default(|t| {
             t.with_timezone(&Local)
                 .format("%Y-%m-%d %H:%M:%S")
                 .to_string()
-        })
-        .unwrap_or_default();
+        });
     let status = if run.succeeded {
         tr("Done")
     } else {
@@ -217,7 +216,7 @@ pub(in crate::drafts) fn log(
     let owner = cx.weak_entity();
     let library = this.library.clone();
     let snapshot = Rc::new(snapshot);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let snapshot = Rc::clone(&snapshot);
         let owner = owner.clone();
         let library = library.clone();

@@ -235,7 +235,7 @@ impl Inbox {
             .map_or_else(|| cx.focus_handle(), |(input, _)| input.focus_handle(cx));
         let folders = Folders::for_mode(&inbox.mode, cx);
         let keys = focus.clone();
-        w.open_dialog(cx, move |dialog, window, cx| {
+        w.show_dialog(cx, move |dialog, window, cx| {
             let handler = Rc::clone(&inbox);
             if let Mode::Proposal(response, _) = &inbox.mode {
                 return dialog.width(window.rem_size() * 46.).title(inbox.mode.title())

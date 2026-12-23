@@ -25,6 +25,7 @@ use gpui_kit::component::list::ListState;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::div;
 
+use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
 use crate::library::Library;
 
@@ -166,7 +167,7 @@ pub fn choose(
     }
     let list = Picker::list(entries, Some(Box::new(pick)), window, cx);
     let focus = list.focus_handle(cx);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         dialog.title(title).child(
             List::new(&list)
                 .search_placeholder(tr("Search titles and tags…"))

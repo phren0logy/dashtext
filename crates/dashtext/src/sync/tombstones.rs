@@ -22,7 +22,7 @@ fn encode(rows: &[Marker]) -> Vec<u8> {
 
 fn decode(buf: &[u8], rows: &mut Vec<Marker>, count: usize) -> Result<()> {
     ensure!(buf.len() == count * RECORD, "invalid deletion page");
-    for record in buf.chunks_exact(RECORD) {
+    for record in buf.as_chunks::<RECORD>().0 {
         let (raw, digest) = record.split_at(36);
         let id: DraftId = std::str::from_utf8(raw)?.parse()?;
         ensure!(

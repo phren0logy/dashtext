@@ -95,15 +95,17 @@ Key decisions:
 
 ## GPUI and GPUI Component
 
-Applications depend only on `gpui-kit` (pinned exactly; it pins the matching `gpui-pre` snapshot). GPUI is `use gpui_kit::*`; components are under `gpui_kit::component`, icons under `gpui_kit::assets`.
+Applications depend only on `gpui-kit` (pinned exactly; it pins the matching GPUI). GPUI is `use gpui_kit::*`; components are under `gpui_kit::component`, icons under `gpui_kit::assets`. Use official GPUI through the `gpui-pre` feature. GPUI Fast is an alternative in the same crate. In a December 2026 comparison it was no faster here.
 
-GPUI itself is [gpui-fast](https://github.com/longbridge/gpui-fast), swapped in for `gpui-pre` by `[patch.crates-io]` in `Cargo.toml`. Upgrading `gpui-kit` means moving that patch to a gpui-fast revision whose `compat/` crates match the new `gpui-pre` version. gpui-fast's macros emit `gpui::` paths, hence `extern crate gpui_kit as gpui;` in `main.rs`.
+GPUI needs Rust 1.100 or later. Hawk runs only on the version in `tools/hawk/rust-toolchain.toml`, so update both together. Linux packages build through `tools/build-primary-seat`, which patches the pinned `gpui_platform_linux`. After upgrading `gpui-kit`, update its version there, recheck the patch and run `just test-seats`.
 
-gpui-fast renders in retained mode: a view is rebuilt only when something it read changed. Entities, globals, list and scroll state are tracked; anything else `render` reads (the clock, an `Rc<RefCell<..>>`) must be followed by `cx.notify()` when it changes, or the view goes stale (see the status bar's clock in `drafts.rs`). Notify only on real changes, never from prepaint or paint. To check whether retention causes a stale view, run with `GPUI_VIEW_RETENTION=0`.
+Windows open asynchronously. Code that needs a new window must run once it has opened (see `open_drafts_then` in `app.rs`). Open dialogs with `show_dialog` or `show_alert` from `dialogs.rs`, so Enter confirms instead of pressing the first button.
+
+Call `cx.notify()` when something `render` reads changes. Notify only on real changes, never from prepaint or paint.
 
 The upstream skill docs are the reference: <https://gpui-kit.com/docs/coding-guides.md> and <https://gpui-kit.com/docs/design-guides.md> (append `.md` to any page on gpui-kit.com; component pages are at `https://gpui-kit.com/component/{name}.md`). In particular:
 
-- Never invent an API — check the source of the pinned version in `~/.cargo/registry/src/*/gpui-component-0.7.1` and `gpui-base-0.7.1`.
+- Never invent an API — check the source of the pinned version in `~/.cargo/registry/src/*/gpui-component-1.1.0` and `gpui-base-1.1.0`.
 - Colors come from `cx.theme()`; spacing and sizes use rem helpers (`p_4()`, `text_sm()`), not raw `px()` or hex.
 - Repeated elements need stable domain ids (`ElementId::Uuid(draft.id().as_uuid())`), never list indexes.
 - Keep `render` side-effect free; mutate in named methods and `cx.notify()` once.

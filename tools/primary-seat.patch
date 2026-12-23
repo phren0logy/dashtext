@@ -1,6 +1,6 @@
---- a/crates/gpui_linux/src/linux/wayland/client.rs
-+++ b/crates/gpui_linux/src/linux/wayland/client.rs
-@@ -898,6 +898,50 @@
+--- a/src/linux/wayland/client.rs
++++ b/src/linux/wayland/client.rs
+@@ -938,6 +938,50 @@
      Ok(socket_path)
  }
 
@@ -51,15 +51,15 @@
  fn wl_seat_version(version: u32) -> anyhow::Result<u32> {
      // We rely on the wl_pointer.frame event
      const WL_SEAT_MIN_VERSION: u32 = 5;
-@@ -960,6 +1004,7 @@
+@@ -1000,6 +1044,7 @@
              .context("failed to initialize Wayland registry")?;
          let qh = event_queue.handle();
 
 +        let chosen = choose_seat(&conn, &globals)?;
          let mut seat: Option<wl_seat::WlSeat> = None;
          #[allow(clippy::mutable_key_type)]
-         let mut in_progress_outputs = HashMap::default();
-@@ -968,7 +1013,7 @@
+         let mut in_progress_outputs = FxHashMap::default();
+@@ -1009,7 +1054,7 @@
          globals.contents().with_list(|list| -> anyhow::Result<()> {
              for global in list {
                  match &global.interface[..] {
@@ -68,7 +68,7 @@
                          seat = Some(globals.registry().bind::<wl_seat::WlSeat, _, _>(
                              global.name,
                              wl_seat_version(global.version)?,
-@@ -1561,20 +1606,7 @@
+@@ -1630,20 +1675,7 @@
                  interface,
                  version,
              } => match &interface[..] {

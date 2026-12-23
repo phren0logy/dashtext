@@ -52,6 +52,7 @@ use harper_core::spell::FstDictionary;
 use super::DraftEditor;
 use super::EditorRole;
 use super::Folder;
+use crate::dialogs::Dialogs as _;
 use crate::i18n::count_label;
 use crate::i18n::tr;
 use crate::preferences::Preferences;
@@ -491,7 +492,7 @@ impl DraftEditor {
             state
         });
         let focus = list.focus_handle(c);
-        w.open_dialog(c, move |dialog, _, c| {
+        w.show_dialog(c, move |dialog, _, c| {
             let keys = list.clone();
             let ignore = list.clone();
             let learn = list.clone();

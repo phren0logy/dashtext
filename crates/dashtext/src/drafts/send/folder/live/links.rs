@@ -126,11 +126,18 @@ fn edit(inbox: &Inbox, name: String, expected: String, w: &mut Window, c: &mut A
         let file = cx
             .background_spawn(async move { open_file(&folder, &name, &expected) })
             .await;
-        _ = cx.update(|w, c| {
-            if let Err(error) = file.and_then(|file| crate::app::open_markdown(file, c)) {
-                report(w, c, tr("Couldn’t open Markdown."), &error);
+        let opened = match file {
+            Ok(file) => {
+                let Ok(task) = cx.update(|_, c| crate::app::open_markdown(file, c)) else {
+                    return;
+                };
+                task.await
             }
-        });
+            Err(error) => Err(error),
+        };
+        if let Err(error) = opened {
+            _ = cx.update(|w, c| report(w, c, tr("Couldn’t open Markdown."), &error));
+        }
     })
     .detach();
 }

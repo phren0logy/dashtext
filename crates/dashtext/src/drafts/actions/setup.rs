@@ -91,7 +91,7 @@ impl Launch {
         let focus = field.focus_handle(cx);
         let fields = Rc::new(fields);
         let launch = Rc::new(self);
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.show_dialog(cx, move |dialog, _, _| {
             let inputs = v_flex()
                 .id("action-prompts")
                 .gap_3()

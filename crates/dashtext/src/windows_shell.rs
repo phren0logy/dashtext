@@ -7,6 +7,7 @@ use std::ptr::null_mut;
 
 use gpui_kit::App;
 use gpui_kit::Global;
+use gpui_kit::component::Root;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use windows_sys::Win32::Foundation::HWND;
@@ -95,7 +96,20 @@ fn notify(message: &'static str, cx: &mut App) {
         _ = window.update(cx, |_, window, cx| {
             window.push_notification(Notification::error(message), cx);
         });
+        return;
     }
+    // Windows open after launch returns, so tell the first one that appears.
+    let pending = Cell::new(Some(message));
+    cx.observe_new::<Root>(move |_, window, cx| {
+        if let Some(window) = window
+            && let Some(message) = pending.take()
+        {
+            window.defer(cx, move |window, cx| {
+                window.push_notification(Notification::error(message), cx);
+            });
+        }
+    })
+    .detach();
 }
 
 pub fn configure(prefs: Preferences, cx: &mut App) -> Result<(), &'static str> {

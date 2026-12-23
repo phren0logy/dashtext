@@ -344,7 +344,7 @@ impl History {
         let selected = Rc::new(Cell::new(initial));
         let focus = cx.focus_handle();
         let keys = focus.clone();
-        window.open_dialog(cx, move |dialog, w, cx| {
+        window.show_dialog(cx, move |dialog, w, cx| {
             let output = history.output();
             let scroll = &output.scroll;
             let body = div()

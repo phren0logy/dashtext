@@ -6,6 +6,7 @@ use gpui_kit::Window;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 
+use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
 use crate::library::Library;
 use crate::picker;
@@ -119,7 +120,7 @@ pub(super) fn confirm(shortcut: &Shortcut, text: &str, w: &mut Window, cx: &mut 
     let modified = shortcut.modified;
     let title = shortcut.title.clone();
     let text = text.to_owned();
-    w.open_dialog(cx, move |dialog, _, _| {
+    w.show_dialog(cx, move |dialog, _, _| {
         let title = title.clone();
         let text = text.clone();
         dialog

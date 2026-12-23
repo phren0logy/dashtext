@@ -50,6 +50,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 
 use crate::commands;
 use crate::commands::CAPTURE_CONTEXT;
+use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
 use crate::library::Library;
 
@@ -235,7 +236,7 @@ impl CaptureWindow {
             .take(60)
             .collect::<String>();
         let text = std::rc::Rc::new(text);
-        window.open_alert_dialog(cx, move |dialog, _, _| {
+        window.show_alert(cx, move |dialog, _, _| {
             let owner = owner.clone();
             let text = std::rc::Rc::clone(&text);
             dialog

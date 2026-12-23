@@ -26,7 +26,7 @@ let
   hawk = pkgs.stdenv.mkDerivation (finalAttrs: {
     pname = "cargo-hawk";
     # Keep paired with tools/hawk/rust-toolchain.toml.
-    version = "0.1.14";
+    version = "0.1.18";
     src = pkgs.fetchurl (
       let
         release = target: hash: {
@@ -35,15 +35,15 @@ let
         };
       in
       {
-        aarch64-darwin = release "aarch64-apple-darwin" "sha256-oTeWICRbpW1TvKNyf1ex25WbYIW0pk3EKlbxI2f9ZMY=";
-        x86_64-linux = release "x86_64-unknown-linux-gnu" "sha256-bMi1fg2R7b33A4glTHPi3PdlOSnYMIHkfcKm1shbA2k=";
-        aarch64-linux = release "aarch64-unknown-linux-gnu" "sha256-KjbtYkSntkatoMfpvJDLwXV/F8xK9mdeyzLuwp193iM=";
+        aarch64-darwin = release "aarch64-apple-darwin" "sha256-lrqfFQOhlOuHE/AG3yhugqCSmfP9c+su/5jMPODUzYI=";
+        x86_64-linux = release "x86_64-unknown-linux-gnu" "sha256-hOK2WoVx0KqoT+H+oVSr2/iO//9k5ZqJCr+x1VSteKE=";
+        aarch64-linux = release "aarch64-unknown-linux-gnu" "sha256-sHjCULP3QrEQupwskGQI3RmNCKSn6AXszFuDtvoKHSI=";
       }.${pkgs.stdenv.hostPlatform.system}
     );
     nativeBuildInputs = [ pkgs.makeWrapper ] ++ lib.optional isLinux pkgs.autoPatchelfHook;
     buildInputs = lib.optionals isLinux [ hawkToolchain pkgs.stdenv.cc.cc.lib ];
     installPhase = ''
-      install -Dm755 -t $out/bin cargo-hawk cargo-hawk-driver
+      install -Dm755 -t $out/bin cargo-hawk cargo-hawk-driver cargo-hawk-rustdoc
     '' + lib.optionalString isDarwin ''
       install_name_tool -add_rpath ${hawkToolchain}/lib $out/bin/cargo-hawk-driver
     '' + ''

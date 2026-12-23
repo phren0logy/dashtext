@@ -162,7 +162,7 @@ fn review_import(
         window,
         cx,
     );
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.show_dialog(cx, move |dialog, _, _| {
         let library = library.clone();
         let conflicts = !summary.conflicts.is_empty();
         let policy = policy.clone();

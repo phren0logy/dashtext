@@ -80,7 +80,7 @@ mod tests {
             let (input, subscription) = Inbox::filter(&inbox, w, c);
             let owner = Rc::clone(&inbox);
             let focus = input.focus_handle(c);
-            w.open_dialog(c, move |dialog, _, _| {
+            w.show_dialog(c, move |dialog, _, _| {
                 let _keep_alive = &subscription;
                 dialog.child(view(&owner, &input))
             });

@@ -74,7 +74,7 @@ impl Provider {
         let list = c.new(|cx| ListState::new(state, w, cx));
         let weak = list.downgrade();
         let focus = list.focus_handle(c);
-        w.open_dialog(c, move |dialog, _, _| {
+        w.show_dialog(c, move |dialog, _, _| {
             dialog
                 .title(title.clone())
                 .child(List::new(&list).h_48())

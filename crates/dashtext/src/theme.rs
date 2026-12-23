@@ -404,13 +404,12 @@ mod omarchy {
         syntax.title = Some(serde_json::from_value(serde_json::json!({
             "color": colors["primary.background"], "font_weight": 700
         }))?);
-        Ok(ThemeConfig {
-            name: "Omarchy".into(),
-            mode,
-            highlight: Some(highlight),
-            colors: serde_json::from_value(value["colors"].take())?,
-            ..ThemeConfig::default()
-        })
+        let mut theme = ThemeConfig::default();
+        theme.name = "Omarchy".into();
+        theme.mode = mode;
+        theme.highlight = Some(highlight);
+        theme.colors = serde_json::from_value(value["colors"].take())?;
+        Ok(theme)
     }
 
     #[cfg(test)]

@@ -216,7 +216,7 @@ impl DraftsWindow {
         let status = crate::snapshots::status(cx);
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         let owner = cx.weak_entity();
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.show_dialog(cx, move |dialog, _, cx| {
             let values = controls.clone();
             let buttons_row = h_flex()
                 .gap_2()

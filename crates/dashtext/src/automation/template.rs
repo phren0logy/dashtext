@@ -110,7 +110,7 @@ pub(super) fn expand(
                 .split_once('\n')
                 .map_or("", |(_, body)| body)
                 .to_owned(),
-            "uuid" => draft.map(|d| d.id().to_string()).unwrap_or_default(),
+            "uuid" => draft.map_or_default(|d| d.id().to_string()),
             "created_at" | "updated_at" => draft
                 .map(if key == "created_at" {
                     Draft::created_at
@@ -118,14 +118,13 @@ pub(super) fn expand(
                     Draft::modified_at
                 })
                 .and_then(|stamp| DateTime::from_timestamp_millis(stamp.as_millis()))
-                .map(|time| time.to_rfc3339())
-                .unwrap_or_default(),
+                .map_or_default(|time| time.to_rfc3339()),
             "source" => draft.and_then(Draft::source).unwrap_or_default().to_owned(),
             "source_url" => draft
                 .and_then(Draft::source_url)
                 .unwrap_or_default()
                 .to_owned(),
-            "tags" => draft.map(|d| d.tags().join(", ")).unwrap_or_default(),
+            "tags" => draft.map_or_default(|d| d.tags().join(", ")),
             "result" => result.to_owned(),
             "date" => now.format("%Y-%m-%d").to_string(),
             "time" => now.format("%H:%M").to_string(),

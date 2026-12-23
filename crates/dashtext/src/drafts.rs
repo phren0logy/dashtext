@@ -83,6 +83,7 @@ use self::list::DraftList;
 use self::list::DraftListView;
 use crate::commands;
 use crate::commands::DRAFTS_CONTEXT;
+use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
 use crate::library::Library;
 use crate::library::LibraryEvent;
@@ -640,7 +641,7 @@ impl DraftsWindow {
             title => tr("Delete “%1”?").replace("%1", &truncate(title, 40)),
         };
         let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |dialog, _, _| {
+        window.show_alert(cx, move |dialog, _, _| {
             let this = this.clone();
             dialog
                 .title(title.clone())
@@ -687,7 +688,7 @@ impl DraftsWindow {
         } else {
             tr("Delete %1 drafts in the trash?").replace("%1", &count.to_string())
         };
-        window.open_alert_dialog(cx, move |dialog, _, _| {
+        window.show_alert(cx, move |dialog, _, _| {
             let this = this.clone();
             dialog
                 .title(title.clone())
@@ -1367,7 +1368,8 @@ impl DraftsWindow {
                             .size_range(rem * 16. ..max_list)
                             .child(self.render_list_pane(false, window, cx)),
                     )
-                    .child(resizable_panel().child(editor)),
+                    // Spare width is shared by size, so this keeps the list at 40%.
+                    .child(resizable_panel().size(rem * 33.).child(editor)),
             ),
         )
     }
