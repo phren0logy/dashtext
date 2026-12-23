@@ -210,6 +210,9 @@ impl DraftsWindow {
             .gap_x_3()
             .px_3()
             .py_2()
+            .map(|bar| super::clear_window_buttons(bar, window))
+            // Line the text up with those buttons.
+            .when(super::has_window_buttons(window), gpui_kit::Styled::py_3)
             .text_xs()
             .bg(cx.theme().accent)
             .text_color(cx.theme().accent_foreground)

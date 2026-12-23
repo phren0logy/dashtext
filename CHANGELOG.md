@@ -23,6 +23,10 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 - Long drafts open faster, and typing in them uses less processor time and memory. Dashtext now uses GPUI Kit 1.1 with official GPUI. Building from source needs Rust 1.100 or later.
 - Markdown Preview has rounded checkboxes and gray completed items.
 
+### Fixed
+
+- On Mac, the toolbar, Process Inbox bar and Focus Mode text no longer sit under the window’s close, minimize and zoom buttons.
+
 ## 0.15.0 — unreleased
 
 Edit Markdown files in place, browse shared note folders and write with fewer interruptions. [Back up your library](README.md#back-up-and-recover-a-library) before upgrading.

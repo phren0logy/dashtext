@@ -1005,6 +1005,9 @@ impl DraftsWindow {
             .border_b_1()
             .border_color(cx.theme().border)
             .map(title_bar_area)
+            .when(single && !self.processing.is_focused(window), |bar| {
+                clear_window_buttons(bar, window)
+            })
             .child(library_toggle(single, window))
             .child(
                 div()
@@ -1340,6 +1343,10 @@ impl DraftsWindow {
                 pane.child(self.render_toolbar(single, window, cx))
             })
             .when(
+                focus && has_window_buttons(window) && !self.processing.is_focused(window),
+                |pane| pane.child(title_bar_area(div().flex_none().h_9())),
+            )
+            .when(
                 !focus
                     && self.welcome
                     && self.scope() == Scope::Inbox
@@ -1596,6 +1603,18 @@ fn toolbar_button(
         .small()
         .accessibility_label(crate::guide::label(label, action, DRAFTS_CONTEXT, window))
         .tooltip_with_action(label, action, Some(DRAFTS_CONTEXT))
+}
+
+/// Whether the red, yellow and green buttons cover the window's top left
+/// corner. macOS hides them in full screen.
+fn has_window_buttons(window: &Window) -> bool {
+    cfg!(target_os = "macos") && !window.is_fullscreen()
+}
+
+/// Starts a bar in the window's top left corner after the window buttons.
+/// macOS draws those in fixed pixels, whatever the text size.
+fn clear_window_buttons(bar: Div, window: &Window) -> Div {
+    bar.when(has_window_buttons(window), |bar| bar.pl(gpui_kit::px(84.)))
 }
 
 /// Lets a header stand in for the title bar on macOS: dragging its empty
