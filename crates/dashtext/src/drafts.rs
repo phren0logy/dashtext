@@ -1368,7 +1368,8 @@ impl DraftsWindow {
                             .size_range(rem * 16. ..max_list)
                             .child(self.render_list_pane(false, window, cx)),
                     )
-                    .child(resizable_panel().child(editor)),
+                    // Spare width is shared by size, so this keeps the list at 40%.
+                    .child(resizable_panel().size(rem * 33.).child(editor)),
             ),
         )
     }
