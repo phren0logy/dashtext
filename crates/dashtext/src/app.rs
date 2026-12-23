@@ -23,7 +23,6 @@ use gpui_kit::WindowOptions;
 use gpui_kit::base::Root;
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::point;
 use gpui_kit::px;
 use gpui_kit::size;
@@ -34,6 +33,7 @@ use crate::drafts::DraftsWindow;
 use crate::drafts::scratchpad::Scratchpad;
 use crate::instance::Request;
 use crate::library::Library;
+use crate::notices::Notification;
 
 /// Application identifier: the Wayland app ID and the desktop entry name.
 pub const APP_ID: &str = match option_env!("DASHTEXT_APP_ID") {

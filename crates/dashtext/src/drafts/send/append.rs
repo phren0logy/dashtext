@@ -4,11 +4,11 @@ use gpui_kit::App;
 use gpui_kit::ParentElement as _;
 use gpui_kit::Window;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 
 use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
 use crate::library::Library;
+use crate::notices::Notification;
 use crate::picker;
 
 const STARS: &str = "send.starred-drafts";

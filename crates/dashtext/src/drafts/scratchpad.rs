@@ -135,14 +135,16 @@ impl Render for Scratchpad {
                     .gap_2()
                     .text_sm()
                     .child(
-                        div()
-                            .flex_1()
-                            .text_color(if error.is_some() {
-                                cx.theme().danger
-                            } else {
-                                cx.theme().muted_foreground
-                            })
-                            .child(error.unwrap_or_else(|| tr("Scratchpad").to_owned())),
+                        LiveRegion::new(
+                            "scratchpad-status",
+                            error.clone().unwrap_or_else(|| tr("Scratchpad").to_owned()),
+                        )
+                        .flex_1()
+                        .text_color(if error.is_some() {
+                            cx.theme().danger
+                        } else {
+                            cx.theme().muted_foreground
+                        }),
                     )
                     .when(editor.draft_id() == Some(self.id), |bar| {
                         bar.children(

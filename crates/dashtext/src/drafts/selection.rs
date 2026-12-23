@@ -415,12 +415,14 @@ impl DraftsWindow {
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("%1 selected").replace("%1", &self.selected_count.to_string())),
+                LiveRegion::new(
+                    "selected-count",
+                    tr("%1 selected").replace("%1", &self.selected_count.to_string()),
+                )
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD),
             )
             .when(!trash, |bar| {
                 bar.child(if scope == Scope::Archive {

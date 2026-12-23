@@ -328,7 +328,7 @@ fn compatibility_browser(owner: WeakEntity<DraftsWindow>, window: &mut Window, c
             .when(!state.tag.is_empty(), |d| {
                 d.child(div().text_sm().child(state.tag.clone()))
             })
-            .child(state.status)
+            .child(LiveRegion::new("heddly-status", state.status))
             .child(
                 v_flex()
                     .id("related-items")

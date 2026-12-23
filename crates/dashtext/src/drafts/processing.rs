@@ -38,9 +38,8 @@ impl DraftsWindow {
         self.last_move = Some(movement.clone());
         let owner = cx.weak_entity();
         window.push_notification(
-            Notification::new()
+            Notification::plain(message)
                 .id::<LastMove>()
-                .message(message)
                 .action(move |_, _, _| {
                     let owner = owner.clone();
                     let movement = movement.clone();

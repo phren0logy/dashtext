@@ -23,7 +23,6 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::input::Editor;
 use gpui_kit::component::input::EditorState;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
 
@@ -32,6 +31,7 @@ use crate::drafts::DraftEditor;
 use crate::drafts::send::Attempt;
 use crate::i18n::tr;
 use crate::library::Library;
+use crate::notices::Notification;
 
 #[derive(Clone, Copy)]
 enum Intent {

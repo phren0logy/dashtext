@@ -4,8 +4,7 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::time::Duration;
 
-use similar::ChangeTag;
-use similar::TextDiff;
+use crate::changes;
 
 struct Edit {
     old: Range<usize>,
@@ -22,47 +21,14 @@ pub(super) struct Edits {
 
 impl Edits {
     pub(super) fn new(before: &str, after: &str) -> Self {
-        let mut changes = Vec::new();
-        let (mut old, mut new) = (0, 0);
-        let mut change = None;
-        let diff = TextDiff::configure()
-            .timeout(Duration::from_millis(20))
-            .diff_unicode_words(before, after);
-        for token in diff.iter_all_changes() {
-            let n = token.value().len();
-            if token.tag() == ChangeTag::Equal {
-                if let Some(edit) = change.take() {
-                    changes.push(edit);
-                }
-                old += n;
-                new += n;
-                continue;
-            }
-            // Bound the number of styled runs even for adversarial inputs.
-            // Whole-document rewrites remain reviewable in one step.
-            if changes.len() == 512 {
-                changes.clear();
-                change = Some(Edit {
-                    old: 0..before.len(),
-                    new: 0..after.len(),
-                    included: Cell::new(true),
-                });
-                break;
-            }
-            let edit = change.get_or_insert_with(|| Edit {
-                old: old..old,
-                new: new..new,
+        let changes = changes::words(before, after, Duration::from_millis(20))
+            .into_iter()
+            .map(|(old, new)| Edit {
+                old,
+                new,
                 included: Cell::new(true),
-            });
-            if token.tag() == ChangeTag::Insert {
-                new += n;
-                edit.new.end = new;
-            } else {
-                old += n;
-                edit.old.end = old;
-            }
-        }
-        changes.extend(change);
+            })
+            .collect();
         Self {
             changes,
             current: Cell::new(0),
@@ -90,10 +56,8 @@ impl Edits {
     }
 
     pub(super) fn step(&self, next: bool) {
-        if self.len() > 0 {
-            let advance = if next { 1 } else { self.len() - 1 };
-            self.current.set((self.current() + advance) % self.len());
-        }
+        self.current
+            .set(changes::step(self.current(), self.len(), next));
     }
 
     pub(super) fn fragment(&self, before: &str, after: &str) -> String {

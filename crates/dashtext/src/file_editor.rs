@@ -31,7 +31,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::notification::Notification;
+use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::v_flex;
 use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -40,6 +40,7 @@ use panes::Pane;
 
 use crate::commands;
 use crate::i18n::tr;
+use crate::notices::Notification;
 
 pub(crate) fn choose(_: &commands::OpenMarkdown, window: &mut Window, cx: &mut App) {
     let paths = cx.prompt_for_paths(PathPromptOptions {
@@ -207,7 +208,7 @@ impl FileEditor {
                         this.saved = text;
                         this.external = false;
                         if matches!(this.pane, Some(Pane::Compare { .. })) {
-                            this.pane = None;
+                            this.close_pane(c);
                         }
                     }
                     Err(error) => {
@@ -268,7 +269,7 @@ impl FileEditor {
                             this.preview_update = None;
                             this.preview_checkpoint = None;
                             this.preview = None;
-                            this.pane = None;
+                            this.close_pane(c);
                             this.external = false;
                             this.error = None;
                         }
@@ -430,21 +431,23 @@ impl Render for FileEditor {
             .child(self.toolbar(cx))
             .when(self.external, |el| {
                 el.child(
-                    div()
-                        .px_2()
-                        .text_sm()
-                        .text_color(cx.theme().danger)
-                        .child(tr("File changed or unavailable. Compare before saving.")),
+                    LiveRegion::new(
+                        "file-changed",
+                        tr("File changed or unavailable. Compare before saving."),
+                    )
+                    .px_2()
+                    .text_sm()
+                    .text_color(cx.theme().danger),
                 )
             })
             .child(self.content(cx))
             .when_some(self.error.clone(), |el, error| {
                 el.child(
-                    div()
+                    LiveRegion::new("file-error", error)
+                        .assertive()
                         .px_4()
                         .text_sm()
-                        .text_color(cx.theme().danger)
-                        .child(error),
+                        .text_color(cx.theme().danger),
                 )
             })
             .child(self.footer(saving, dirty, status, cx))

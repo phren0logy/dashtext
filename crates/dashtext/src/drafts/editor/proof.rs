@@ -37,7 +37,6 @@ use gpui_kit::component::list::List;
 use gpui_kit::component::list::ListDelegate;
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::list::ListState;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::v_flex;
 use gpui_kit::div;
 use harper_core::Dialect;
@@ -55,6 +54,7 @@ use super::Folder;
 use crate::dialogs::Dialogs as _;
 use crate::i18n::count_label;
 use crate::i18n::tr;
+use crate::notices::Notification;
 use crate::preferences::Preferences;
 use crate::preferences::WritingChecks;
 

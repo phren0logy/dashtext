@@ -4,6 +4,7 @@ use gpui_kit::StyledText;
 use gpui_kit::TextLayout;
 
 use super::*;
+use crate::changes;
 
 struct Navigation {
     history: Rc<History>,
@@ -38,14 +39,8 @@ impl Navigation {
                 }
                 edits.step(key != "left");
                 // The layout belongs to the painted result receiving this event.
-                if let Some(&index) = self.positions.get(edits.current())
-                    && let Some(position) = self.layout.position_for_index(index)
-                {
-                    let mut offset = output.scroll.offset();
-                    let bounds = output.scroll.bounds();
-                    offset.y = (offset.y + bounds.top() + bounds.size.height * 0.3 - position.y)
-                        .clamp(-output.scroll.max_offset().y, Pixels::default());
-                    output.scroll.set_offset(offset);
+                if let Some(&index) = self.positions.get(edits.current()) {
+                    changes::reveal(&self.layout, index, &output.scroll);
                 }
             }
             "space" if edits.len() > 0 => edits.toggle(),
@@ -177,9 +172,8 @@ pub(super) fn compare(
                 Some((
                     range.clone(),
                     HighlightStyle {
-                        background_color: Some(color.opacity(if current { 0.34 } else { 0.15 })),
                         font_weight: current.then_some(FontWeight::BOLD),
-                        ..Default::default()
+                        ..changes::style(color, current)
                     },
                 ))
             })

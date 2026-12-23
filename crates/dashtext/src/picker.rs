@@ -22,12 +22,12 @@ use gpui_kit::component::list::List;
 use gpui_kit::component::list::ListDelegate;
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::list::ListState;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::div;
 
 use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
 use crate::library::Library;
+use crate::notices::Notification;
 
 pub struct Entry {
     pub id: DraftId,

@@ -43,7 +43,6 @@ use gpui_kit::component::input::MoveDown;
 use gpui_kit::component::input::MoveUp;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::input::TextareaState;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::v_flex;
 use gpui_kit::div;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -53,6 +52,7 @@ use crate::commands::CAPTURE_CONTEXT;
 use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
 use crate::library::Library;
+use crate::notices::Notification;
 
 /// How long typing must pause before unsaved text is stashed.
 const STASH_DELAY: Duration = Duration::from_millis(500);

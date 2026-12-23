@@ -7,6 +7,7 @@ use gpui_kit::WeakEntity;
 use gpui_kit::component::dialog::Confirm;
 
 use super::*;
+use crate::notices::Toast;
 use crate::sync;
 
 #[derive(Clone)]
@@ -48,11 +49,7 @@ pub(super) fn button(owner: WeakEntity<DraftsWindow>) -> Div {
     )
 }
 
-pub(super) fn review_action(
-    notice: Notification,
-    owner: WeakEntity<DraftsWindow>,
-    id: DraftId,
-) -> Notification {
+pub(super) fn review_action(notice: Toast, owner: WeakEntity<DraftsWindow>, id: DraftId) -> Toast {
     notice.action(move |_, _, _| {
         let owner = owner.clone();
         Button::new("review-blocked-move")

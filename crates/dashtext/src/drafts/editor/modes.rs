@@ -16,13 +16,13 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::input::Rope;
 use gpui_kit::component::input::RopeExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::fill;
 use gpui_kit::point;
 
 use super::DraftEditor;
 use crate::commands;
 use crate::i18n::tr;
+use crate::notices::Notification;
 
 #[derive(Default)]
 pub(super) struct WritingModes {

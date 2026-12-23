@@ -131,7 +131,7 @@ impl ListDelegate for Models {
         _: &mut Window,
         _: &mut Context<ListState<Self>>,
     ) -> impl gpui_kit::IntoElement {
-        gpui_kit::div().p_3().child(self.message)
+        gpui_kit::component::live_region::LiveRegion::new("models-status", self.message).p_3()
     }
 
     fn render_item(

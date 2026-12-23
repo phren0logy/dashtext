@@ -28,6 +28,7 @@ use super::FileEditor;
 use super::preview::LIVE_UPDATE_LIMIT;
 use super::preview::MarkdownPreview;
 use super::preview::preserve_position;
+use crate::changes::Comparison;
 use crate::i18n::tr;
 
 pub(super) enum Pane {
@@ -36,6 +37,7 @@ pub(super) enum Pane {
         copy: MarkdownFile,
         input: Entity<EditorState>,
         recovery: bool,
+        comparison: Entity<Comparison>,
     },
 }
 
@@ -46,8 +48,9 @@ impl FileEditor {
         self.preview_checkpoint = None;
         if let Some(preview) = self.preview.as_mut().filter(|p| p.visible) {
             preview.hide();
-            self.pane = None;
+            self.close_pane(cx);
         } else {
+            self.close_pane(cx);
             self.update_preview(cx);
         }
         preserve_position(&self.input, |_| (), (), w, cx);
@@ -65,6 +68,9 @@ impl FileEditor {
     }
 
     pub(super) fn changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(Pane::Compare { comparison, .. }) = &self.pane {
+            comparison.update(cx, |c, cx| c.refresh(Duration::from_millis(250), cx));
+        }
         if !matches!(self.pane, Some(Pane::Preview(_))) {
             return;
         }
@@ -107,13 +113,20 @@ impl FileEditor {
                     }) = &this.pane
                         && result.as_ref().ok() != Some(copy)
                     {
-                        this.pane = None;
+                        this.close_pane(c);
                         this.error = Some(tr("Comparison changed. Review again.").into());
                     }
                     c.notify();
                 }
             });
         }));
+    }
+
+    pub(super) fn close_pane(&mut self, cx: &mut Context<Self>) {
+        if let Some(Pane::Compare { comparison, .. }) = self.pane.take() {
+            comparison.update(cx, Comparison::clear);
+        }
+        cx.notify();
     }
 
     pub(super) fn compare(
@@ -129,7 +142,7 @@ impl FileEditor {
         self.preview_checkpoint = None;
         self.preview = None;
         // While the new copy is being read, never offer to apply an earlier one.
-        self.pane = None;
+        self.close_pane(cx);
         self.error = None;
         if !recovery {
             self.disk_check = None;
@@ -157,10 +170,14 @@ impl FileEditor {
                                     editor.set_value(copy.text().replace("\r\n", "\n"), w, c);
                                     editor
                                 });
+                                let mine = this.input.clone();
+                                let comparison =
+                                    c.new(|c| Comparison::new(input.clone(), mine, false, c));
                                 this.pane = Some(Pane::Compare {
                                     copy,
                                     input,
                                     recovery,
+                                    comparison,
                                 });
                             }
                         }
@@ -175,9 +192,16 @@ impl FileEditor {
         if self.file.is_none() {
             return;
         }
-        let Some(Pane::Compare { copy, recovery, .. }) = self.pane.take() else {
+        let Some(Pane::Compare {
+            copy,
+            recovery,
+            comparison,
+            ..
+        }) = self.pane.take()
+        else {
             return;
         };
+        comparison.update(cx, Comparison::clear);
         let text: SharedString = copy.text().replace("\r\n", "\n").into();
         if !recovery {
             self.disk_check = None;
@@ -218,7 +242,10 @@ impl FileEditor {
                         .p_4()
                         .child(TextView::new(state).selectable(true).scrollable(true)),
                     Pane::Compare {
-                        input, recovery, ..
+                        input,
+                        recovery,
+                        comparison,
+                        ..
                     } => side
                         .child(
                             h_flex()
@@ -244,11 +271,11 @@ impl FileEditor {
                                         .ghost()
                                         .label(tr("Cancel"))
                                         .on_click(cx.listener(|this, _, _, c| {
-                                            this.pane = None;
-                                            c.notify();
+                                            this.close_pane(c);
                                         })),
                                 ),
                         )
+                        .child(div().px_2().child(comparison.clone()))
                         .child(
                             div().min_h_0().flex_1().child(
                                 Editor::new(input)
@@ -316,9 +343,16 @@ mod tests {
         cx.update_window(handle.into(), |_, w, c| {
             view.update(c, |editor, c| {
                 assert!(editor.external);
+                let Some(Pane::Compare { comparison, .. }) = &editor.pane else {
+                    panic!("no comparison");
+                };
+                let comparison = comparison.clone();
+                assert_ne!(comparison.read(c).marked(c), [0, 0]);
+                comparison.update(c, |shown, c| shown.step(true, c));
                 assert!(editor.input.read(c).value().contains("text"));
                 editor.apply_copy(w, c);
                 assert_eq!(editor.input.read(c).value().as_ref(), "Outside");
+                assert_eq!(comparison.read(c).marked(c), [0, 0]);
                 assert!(editor.can_close(w, c));
                 editor.compare(Some(snapshot), w, c);
             });

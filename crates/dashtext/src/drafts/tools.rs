@@ -2,7 +2,6 @@ use dashtext_core::Sort;
 use dashtext_core::SortDirection;
 use dashtext_core::SortKey;
 use gpui_kit::App;
-use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::Input;
@@ -310,95 +309,6 @@ impl DraftsWindow {
                 })
         });
         focus.focus(window, cx);
-    }
-
-    pub(super) fn history(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.editor.update(cx, DraftEditor::save);
-        let Some(draft) = self
-            .current_draft(cx)
-            .filter(|d| d.folder() != Folder::Trash)
-        else {
-            return;
-        };
-        if self.editor.read(cx).error().is_some() {
-            window.push_notification(
-                Notification::error(tr("Save the draft before restoring history.")),
-                cx,
-            );
-            return;
-        }
-        let versions = match self.library.read(cx).history(draft.id()) {
-            Ok(v) if v.is_empty() => {
-                window.push_notification(Notification::info(tr("No previous versions yet.")), cx);
-                return;
-            }
-            Ok(v) => v,
-            Err(e) => {
-                report(window, cx, tr("Couldn’t read history."), &e);
-                return;
-            }
-        };
-        let id = draft.id();
-        let editor = self.editor.clone();
-        let labels: Vec<String> = versions
-            .iter()
-            .map(|(revision, date, _)| {
-                let time = chrono::DateTime::from_timestamp_millis(date.as_millis()).map_or_else(
-                    || date.as_millis().to_string(),
-                    |d| {
-                        d.with_timezone(&chrono::Local)
-                            .format("%b %-d, %Y  %H:%M:%S")
-                            .to_string()
-                    },
-                );
-                format!("{time}  ·  Revision {revision}")
-            })
-            .collect();
-        let picker = cx.new(|cx| {
-            SelectState::new(
-                SearchableVec::new(labels),
-                Some(IndexPath::new(0)),
-                window,
-                cx,
-            )
-        });
-        let versions = std::rc::Rc::new(versions);
-        window.show_dialog(cx, move |dialog, _, cx| {
-            let editor = editor.clone();
-            let versions = std::rc::Rc::clone(&versions);
-            let picker = picker.clone();
-            let revision = picker
-                .read(cx)
-                .selected_index(cx)
-                .and_then(|ix| versions.get(ix.row));
-            let preview = revision.map(|(rev, _, text)| {
-                div()
-                    .id(SharedString::from(format!("revision-{rev}")))
-                    .h_64()
-                    .overflow_y_scroll()
-                    .child(text.clone())
-            });
-            dialog
-                .title(tr("Version History"))
-                .child(Select::new(&picker))
-                .children(preview)
-                .child(tr("Restoring keeps the current text in history."))
-                .footer(buttons(tr("Restore")))
-                .on_ok(move |_, window, cx| {
-                    if editor.read(cx).draft_id() != Some(id) {
-                        return false;
-                    }
-                    let Some((_, _, text)) = picker
-                        .read(cx)
-                        .selected_index(cx)
-                        .and_then(|ix| versions.get(ix.row))
-                    else {
-                        return false;
-                    };
-                    editor.update(cx, |editor, cx| editor.restore(text.clone(), window, cx));
-                    editor.read(cx).error().is_none()
-                })
-        });
     }
 }
 

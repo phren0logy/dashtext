@@ -45,7 +45,6 @@ use gpui_kit::component::list::List;
 use gpui_kit::component::list::ListDelegate;
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::list::ListState;
-use gpui_kit::component::notification::Notification;
 pub(super) use review::log;
 use setup::LaunchMode;
 
@@ -55,6 +54,7 @@ use crate::automation::Outcome;
 use crate::automation::Snapshot;
 use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
+use crate::notices::Notification;
 use crate::paths::Paths;
 
 #[derive(Clone)]

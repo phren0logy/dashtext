@@ -16,7 +16,6 @@ use gpui_kit::Window;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 
@@ -24,6 +23,7 @@ use super::FileEditor;
 use crate::commands;
 use crate::dialogs::Dialogs as _;
 use crate::i18n::tr;
+use crate::notices::Notification;
 use crate::paths::Paths;
 
 fn recent_path() -> anyhow::Result<PathBuf> {

@@ -8,6 +8,7 @@ mod clients;
 mod editor;
 pub(crate) use editor::outline::jump_heading;
 pub(crate) use editor::outline::open_outline;
+mod history;
 mod list;
 mod navigation;
 mod processing;
@@ -65,8 +66,8 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::list::ListEvent;
 use gpui_kit::component::list::ListState;
+use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::menu::AppMenuBar;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::resizable::h_resizable;
 use gpui_kit::component::resizable::resizable_panel;
 use gpui_kit::component::sidebar::Sidebar;
@@ -90,6 +91,7 @@ use crate::library::Library;
 use crate::library::LibraryEvent;
 use crate::menus;
 use crate::menus::MenuState;
+use crate::notices::Notification;
 use crate::time_format;
 
 /// How often the status bar's relative time ("5 minutes ago") is redrawn.
@@ -1319,7 +1321,12 @@ impl DraftsWindow {
             .text_color(cx.theme().muted_foreground)
             .map(|this| match error {
                 Some(error) => this
-                    .child(div().flex_1().text_color(cx.theme().danger).child(error))
+                    .child(
+                        LiveRegion::new("save-error", error)
+                            .assertive()
+                            .flex_1()
+                            .text_color(cx.theme().danger),
+                    )
                     .child(
                         Button::new("retry-save")
                             .small()

@@ -198,7 +198,7 @@ fn compatibility_editor(id: DraftId, seed: Option<String>, window: &mut Window, 
             .keyboard(!state.saving)
             .overlay_closable(!state.saving)
             .close_button(!state.saving)
-            .child(state.status)
+            .child(LiveRegion::new("heddly-status", state.status))
             .map(|dialog| match &state.picker {
                 Some(picker) => dialog
                     .child(picker.render(state.saving, cx))

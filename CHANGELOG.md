@@ -21,9 +21,11 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 ### Added
 
 - **Select several drafts in the list.** Use Ctrl+click (Command+click on Mac), Shift+click, Shift with the arrow keys or Ctrl+A. Archive, Trash, Flag and Tags then apply to all of them, and one Undo reverses a move. You can also merge them.
+- **Spoken messages.** Screen readers announce notices such as “Archived”, save errors and the number of selected drafts.
 
 ### Changed
 
+- **Version History shows what changed.** The earlier version appears beside the current draft with changed words highlighted. Step through the changes with the arrow buttons. Compare and File History for Markdown files highlight changes too.
 - Long drafts open faster, and typing in them uses less processor time and memory. Dashtext now uses GPUI Kit 1.1 with official GPUI. Building from source needs Rust 1.100 or later.
 - Markdown Preview has rounded checkboxes and gray completed items.
 

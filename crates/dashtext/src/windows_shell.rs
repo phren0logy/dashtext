@@ -9,7 +9,6 @@ use gpui_kit::App;
 use gpui_kit::Global;
 use gpui_kit::component::Root;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::*;
@@ -20,6 +19,7 @@ use crate::app;
 use crate::commands;
 use crate::i18n::tr;
 use crate::instance::Request;
+use crate::notices::Notification;
 use crate::preferences::Preferences;
 
 const TRAY: u32 = WM_APP + 1;

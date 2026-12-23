@@ -8,7 +8,8 @@ use gpui_kit::AppContext as _;
 use gpui_kit::ExternalPaths;
 use gpui_kit::Window;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
+
+use crate::notices::Notification;
 
 const LIMIT: usize = 1024 * 1024;
 
