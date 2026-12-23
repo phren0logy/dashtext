@@ -343,10 +343,11 @@ mod tests {
         cx.update_window(handle.into(), |_, w, c| {
             view.update(c, |editor, c| {
                 assert!(editor.external);
-                let Some(Pane::Compare { comparison, .. }) = &editor.pane else {
-                    panic!("no comparison");
-                };
-                let comparison = comparison.clone();
+                let comparison = match &editor.pane {
+                    Some(Pane::Compare { comparison, .. }) => Some(comparison.clone()),
+                    _ => None,
+                }
+                .expect("comparison");
                 assert_ne!(comparison.read(c).marked(c), [0, 0]);
                 comparison.update(c, |shown, c| shown.step(true, c));
                 assert!(editor.input.read(c).value().contains("text"));
