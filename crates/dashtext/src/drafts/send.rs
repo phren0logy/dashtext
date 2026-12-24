@@ -355,8 +355,10 @@ impl Picker {
             .await;
             if let Err(error) = result {
                 _ = cx.update(|w, cx| {
-                    let reason = crate::file_editor::name_taken(&error)
-                        .map_or_else(|| format!("{error:#}"), str::to_owned);
+                    let reason = match crate::file_editor::name_taken(&error) {
+                        Some(reason) => reason.to_owned(),
+                        None => format!("{error:#}"),
+                    };
                     w.push_notification(
                         Notification::error(format!("{} {reason}", tr("Couldn’t save copy."))),
                         cx,
