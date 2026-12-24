@@ -32,6 +32,7 @@ and this project attempts to adhere to [Semantic Versioning](https://semver.org/
 ### Fixed
 
 - On Mac, the toolbar, Process Inbox bar and Focus Mode text no longer sit under the window’s close, minimize and zoom buttons.
+- When you review or save a proposal, the buttons stay in view below a long file list or note. On iPhone, the result stays in view after saving.
 
 ## 0.15.0 — unreleased
 

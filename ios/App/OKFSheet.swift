@@ -72,6 +72,19 @@ struct OKFSheet: View {
         return snapshot.names.contains(name)
     }
 
+    // The saved file joins the list, which moves the result down.
+    private struct ResultPlace: Equatable {
+        let result: String
+        let names: [String]
+    }
+
+    private static let resultRow = "proposal-result"
+
+    private var resultPlace: ResultPlace? {
+        guard proposalInView, let result = proposal?.result else { return nil }
+        return ResultPlace(result: result, names: snapshot?.names ?? [])
+    }
+
     // The notice beside "Use the New Version" replaces this message.
     private func clearRefusal() {
         if proposal?.result == OKFQueue.Failure.changed.localizedDescription { proposal = nil }
@@ -223,7 +236,7 @@ struct OKFSheet: View {
                     }
                 }
             }
-            if proposalInView && selected == name { proposalStatus }
+            if proposalInView && selected == name { proposalStatus.id(Self.resultRow) }
         }
     }
 
@@ -266,6 +279,7 @@ struct OKFSheet: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { rows in
             List {
                 if let notice { Text(notice) }
                 if proposal != nil {
@@ -303,6 +317,10 @@ struct OKFSheet: View {
                 }
             }
             .disabled(mode == .save && delivery.working)
+            .onChange(of: resultPlace) {
+                if resultPlace != nil { rows.scrollTo(Self.resultRow) }
+            }
+            }
             .navigationTitle(mode.rawValue)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

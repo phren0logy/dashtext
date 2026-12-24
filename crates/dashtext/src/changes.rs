@@ -38,6 +38,8 @@ pub(crate) const BACKGROUND_LIMIT: Duration = Duration::from_millis(500);
 /// Bytes that differ, in the text before and the text after.
 pub(crate) type Change = (Range<usize>, Range<usize>);
 
+/// Finds the words that differ. Changes with only spaces between them count as
+/// one, so a rewritten phrase is a single step, however its spaces line up.
 pub(crate) fn words(before: &str, after: &str, limit: Duration) -> Vec<Change> {
     let mut changes = Vec::new();
     let (mut old, mut new) = (0, 0);
@@ -58,7 +60,14 @@ pub(crate) fn words(before: &str, after: &str, limit: Duration) -> Vec<Change> {
         if changes.len() == 512 {
             return vec![(0..before.len(), 0..after.len())];
         }
-        let change = change.get_or_insert((old..old, new..new));
+        let change = change.get_or_insert_with(|| {
+            let gap = changes.last().and_then(|(end, _)| before.get(end.end..old));
+            if gap.is_some_and(|gap| gap.chars().all(|c| c == ' ' || c == '\t')) {
+                changes.pop().unwrap_or_default()
+            } else {
+                (old..old, new..new)
+            }
+        });
         if token.tag() == ChangeTag::Insert {
             new += n;
             change.1.end = new;
@@ -256,6 +265,18 @@ mod tests {
             .collect();
         assert_eq!(found, [("café", "thé"), ("", ", more")]);
         assert!(words(old, old, BACKGROUND_LIMIT).is_empty());
+    }
+
+    #[test]
+    fn a_rewritten_phrase_stays_one_change() {
+        let count = |old, new| words(old, new, BACKGROUND_LIMIT).len();
+        let disk = "Meet on Friday morning.";
+        assert_eq!(count("Meet on Tuesday.", disk), 1);
+        // The added space matches the one in "Friday morning".
+        assert_eq!(count("Meet on Tuesday. Feed the cat.", disk), 1);
+        // Changes on separate lines stay separate steps.
+        assert_eq!(count("one\ntwo", "1\n2"), 2);
+        assert_eq!(count("a b c", "x b y"), 2);
     }
 
     #[test]

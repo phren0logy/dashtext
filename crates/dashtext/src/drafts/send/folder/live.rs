@@ -638,8 +638,6 @@ impl Live {
         let Some(text) = snapshot.preview.as_ref() else {
             return view.child(tr("Waiting for a readable note (up to 64 KiB)…"));
         };
-        let owner = Rc::clone(inbox);
-        let source = (name.clone(), text.clone());
         let citing = matches!(inbox.mode, Mode::Send(_) | Mode::Proposal(..));
         let changed = citing && inbox.live.changed(&inbox.folder.join(name), text);
         let note = preview(
@@ -656,16 +654,7 @@ impl Live {
         let view = view.when(!citing, |v| {
             v.child(links::controls(inbox, snapshot, name, text, folders))
         });
-        let view = view.when(changed, |v| {
-            v.child(div().font_weight(FontWeight::SEMIBOLD).child(tr(
-                "The original changed. Check the new version before saving.",
-            )))
-            .child(snapshot.changes.summary())
-            // Keep this above the note, which can fill the dialog.
-            .when(!snapshot.ambiguous(name), |v| {
-                v.child(Self::review_again(inbox, name, text))
-            })
-        });
+        let view = view.when(changed, |v| v.child(snapshot.changes.summary()));
         let view = view.child(comparison(snapshot, note, cx));
         let view = if snapshot.ambiguous(name) {
             view.child(tr("Copy to recover separately. No file will be changed."))
@@ -677,22 +666,7 @@ impl Live {
         } else {
             view
         };
-        let view = view.when_some(
-            snapshot
-                .pair(&inbox.folder, name)
-                .filter(|_| inbox.live.citation.borrow().is_none()),
-            |view, pair| view.child(review::controls(inbox, pair, snapshot.decision)),
-        );
-        view.when(citing && !changed && !snapshot.ambiguous(name), |view| {
-            view.child(
-                Button::new("okf-propose")
-                    .small()
-                    .disabled(inbox.disabled("1"))
-                    .label(tr("Save outgoing text as a separate proposal"))
-                    .on_click(move |_, w, c| owner.publish(false, Some(source.clone()), w, c)),
-            )
-        })
-        .when(!citing || snapshot.ambiguous(name), |view| {
+        view.when(!citing || snapshot.ambiguous(name), |view| {
             let copy = text.clone();
             view.child(
                 Button::new("copy-note")
@@ -701,6 +675,54 @@ impl Live {
                     .on_click(move |_, w, c| navigation::copy_text(&copy, w, c)),
             )
         })
+    }
+
+    /// The choices for the note on screen. Dialogs show these in the footer,
+    /// where a long file list or note cannot push them out of view.
+    pub(super) fn choices(inbox: &Rc<Inbox>) -> Option<gpui_kit::AnyElement> {
+        let files = inbox.live.files.borrow();
+        let Some(Ok(snapshot)) = &*files else {
+            return None;
+        };
+        let selected = inbox.live.selected.borrow();
+        let name = selected.as_ref()?;
+        let text = snapshot.preview.as_ref()?;
+        if !inbox.live.visible(snapshot).contains(&name.as_str()) {
+            return None;
+        }
+        if !matches!(inbox.mode, Mode::Send(_) | Mode::Proposal(..)) {
+            let pair = snapshot
+                .pair(&inbox.folder, name)
+                .filter(|_| inbox.live.citation.borrow().is_none())?;
+            return Some(review::controls(inbox, pair, snapshot.decision).into_any_element());
+        }
+        if inbox.live.changed(&inbox.folder.join(name), text) {
+            return Some(
+                v_flex()
+                    .gap_1()
+                    .items_start()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(
+                        "The original changed. Check the new version before saving.",
+                    )))
+                    .when(!snapshot.ambiguous(name), |v| {
+                        v.child(Self::review_again(inbox, name, text))
+                    })
+                    .into_any_element(),
+            );
+        }
+        if snapshot.ambiguous(name) {
+            return None;
+        }
+        let owner = Rc::clone(inbox);
+        let source = (name.clone(), text.clone());
+        Some(
+            Button::new("okf-propose")
+                .small()
+                .disabled(inbox.disabled("1"))
+                .label(tr("Save outgoing text as a separate proposal"))
+                .on_click(move |_, w, c| owner.publish(false, Some(source.clone()), w, c))
+                .into_any_element(),
+        )
     }
 }
 
@@ -897,6 +919,10 @@ mod tests {
                     dialog
                         .child(tag_filter::view(&owner, &input))
                         .child(Live::view(&owner, &Folders::default(), c))
+                        .when_some(
+                            Live::choices(&owner),
+                            gpui_kit::component::dialog::Dialog::footer,
+                        )
                 });
                 focus.focus(w, c);
                 inbox
@@ -937,6 +963,54 @@ mod tests {
             original
         );
         assert!(test_support::contents(cx, Scope::Inbox).is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn long_lists_and_notes_keep_the_choices_in_view(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+
+        use crate::test_support;
+        let dir = test_support::init(cx, &[]);
+        let folder = dir.path().join("Collection");
+        fs::create_dir(&folder).expect("folder");
+        let long = "A line of the note\n".repeat(200);
+        fs::write(folder.join("source.md"), &long).expect("source");
+        for i in 0..40 {
+            let note =
+                format!("---\nstatus: draft\nsources:\n  - resource: ./source.md\n---\n{long}{i}");
+            fs::write(folder.join(format!("reply{i}.md")), note).expect("reply");
+        }
+        let (window, _) = test_support::open_sized(cx, 760., 520., |w, c| {
+            c.new(|c| DraftsWindow::new(None, w, c))
+        });
+        cx.update(|c| c.set_reduce_motion(true));
+        for (mode, button) in [
+            (Mode::Review, "accept"),
+            (Mode::Proposal("reply".into(), Rc::default()), "okf-propose"),
+            (Mode::Send("reply".into()), "okf-propose"),
+            (Mode::Send("reply".into()), "1"),
+        ] {
+            cx.update_window(window.into(), |_, w, c| {
+                Inbox::show_selected(
+                    Paths::in_dir(dir.path()),
+                    mode,
+                    folder.clone(),
+                    Some("reply7.md".into()),
+                    w,
+                    c,
+                );
+            })
+            .expect("open");
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, w, c| {
+                w.render_frame(c);
+                let found = w.try_find(button).expect(button);
+                assert!(found.visible(), "{button} is hidden: {:?}", found.bounds());
+                w.press("escape", c);
+            })
+            .expect("measure");
+            cx.run_until_parked();
+        }
     }
 
     #[gpui_kit::test]

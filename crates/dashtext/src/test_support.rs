@@ -49,8 +49,17 @@ pub fn open<V: Render>(
     cx: &mut TestAppContext,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
 ) -> (WindowHandle<Root>, Entity<V>) {
+    open_sized(cx, 1100., 720., build)
+}
+
+pub fn open_sized<V: Render>(
+    cx: &mut TestAppContext,
+    width: f32,
+    height: f32,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+) -> (WindowHandle<Root>, Entity<V>) {
     let mut view = None;
-    let window = cx.open_window(size(px(1100.), px(720.)), |window, cx| {
+    let window = cx.open_window(size(px(width), px(height)), |window, cx| {
         let content = build(window, cx);
         view = Some(content.clone());
         Root::new(content, window, cx)

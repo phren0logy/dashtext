@@ -245,6 +245,7 @@ impl Inbox {
                     .child(tr("Choose the original Markdown file to cite."))
                     .when_some(search.as_ref(),|d,(input,_)| d.child(tag_filter::view(&inbox,input)))
                     .child(live::Live::view(&inbox,&folders,cx))
+                    .when_some(live::Live::choices(&inbox), gpui_kit::component::dialog::Dialog::footer)
                     .child(Button::new("proposal-folder").small().label(tr("Change folder…"))
                         .on_click(move |_,w,c| handler.act("3",w,c)));
             }
@@ -260,6 +261,7 @@ impl Inbox {
                         d.child(tag_filter::view(&inbox,input))
                     })
                     .child(live::Live::view(&inbox,&folders,cx))
+                    .when_some(live::Live::choices(&inbox), gpui_kit::component::dialog::Dialog::footer)
                     .child(h_flex().gap_1()
                         .child(Button::new("change-collection").small().label(tr("Add folder…"))
                             .on_click(move |_,w,c|handler.act("3",w,c)))
@@ -284,30 +286,36 @@ impl Inbox {
                         "Retry sends the queued copies to this folder. Saving again creates another file. Changing folders leaves these copies pending.",
                     )))
                 })
-                .child(
-                    h_flex()
-                        .gap_1()
-                        .flex_wrap()
-                        .track_focus(&keys)
-                        .on_key_down(move |event, w, cx| {
-                            let key = event.keystroke.key.as_str();
-                            if !event.keystroke.modifiers.modified()
-                                && actions.iter().any(|(k, _)| key == *k)
-                            {
-                                cx.stop_propagation();
-                                if !event.is_held {
-                                    handler.act(key, w, cx);
-                                }
-                            }
-                        })
-                        .children(actions.into_iter().map(|(key, label)| {
-                            let handler = Rc::clone(&inbox);
-                            Button::new(key)
-                                .small()
-                                .label(format!("{key}  {label}"))
-                                .disabled(inbox.disabled(key))
-                                .on_click(move |_, w, cx| handler.act(key, w, cx))
-                        })),
+                .footer(
+                    v_flex()
+                        .gap_2()
+                        .items_start()
+                        .children(live::Live::choices(&inbox))
+                        .child(
+                            h_flex()
+                                .gap_1()
+                                .flex_wrap()
+                                .track_focus(&keys)
+                                .on_key_down(move |event, w, cx| {
+                                    let key = event.keystroke.key.as_str();
+                                    if !event.keystroke.modifiers.modified()
+                                        && actions.iter().any(|(k, _)| key == *k)
+                                    {
+                                        cx.stop_propagation();
+                                        if !event.is_held {
+                                            handler.act(key, w, cx);
+                                        }
+                                    }
+                                })
+                                .children(actions.into_iter().map(|(key, label)| {
+                                    let handler = Rc::clone(&inbox);
+                                    Button::new(key)
+                                        .small()
+                                        .label(format!("{key}  {label}"))
+                                        .disabled(inbox.disabled(key))
+                                        .on_click(move |_, w, cx| handler.act(key, w, cx))
+                                })),
+                        ),
                 )
         });
         focus.focus(w, cx);
