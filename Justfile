@@ -66,14 +66,14 @@ test-okf binary="target/release-fast/dashtext":
 # Test an existing Linux build under a disposable headless Sway compositor.
 [positional-arguments]
 test-wayland binary="target/release-fast/dashtext":
-    timeout -k 5s 180s tools/test-wayland "$1"
+    timeout -k 5s 400s tools/test-wayland "$1"
 
 # Verify keyboard input with a second Wayland seat at startup or added later.
 [positional-arguments]
 test-seats binary="target/primary-seat/release-fast/dashtext":
-    timeout -k 5s 30s tools/test-wayland "$1" --seat-before
-    timeout -k 5s 30s tools/test-wayland "$1" --seat-after
-    timeout -k 5s 30s tools/test-wayland "$1" --seat-named
+    timeout -k 5s 60s tools/test-wayland "$1" --seat-before
+    timeout -k 5s 60s tools/test-wayland "$1" --seat-after
+    timeout -k 5s 60s tools/test-wayland "$1" --seat-named
 
 # Package a clean, committed checkout, including a checksummed AUR recipe.
 release-arch:
@@ -86,7 +86,7 @@ test-browser:
 # Render installed Omarchy themes in both windows on isolated Wayland.
 [positional-arguments]
 test-themes binary="target/release-fast/dashtext":
-    DASHTEXT_TEST_THEMES=1 timeout -k 5s 180s tools/test-wayland "$1"
+    DASHTEXT_TEST_THEMES=1 timeout -k 5s 400s tools/test-wayland "$1"
 
 # Check the desktop installer and Quickshell menu without changing the bar.
 test-omarchy:

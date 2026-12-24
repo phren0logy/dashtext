@@ -24,6 +24,29 @@ theme = current / "theme"
 total = 0
 
 
+def settle():
+    """Wait until the app and compositor have finished their work.
+
+    Fixed pauses are too short when the computer is busy.
+    """
+    last = None
+    for _ in range(150):
+        ticks = 0
+        busy = False
+        for pid in os.environ["DASHTEXT_TEST_PIDS"].split():
+            for stat in Path(f"/proc/{pid}/task").glob("*/stat"):
+                try:
+                    fields = stat.read_text().rpartition(")")[2].split()
+                except OSError:
+                    continue  # The thread ended.
+                busy |= fields[0] in "RD"
+                ticks += int(fields[11]) + int(fields[12])
+        if not busy and ticks == last:
+            return
+        last = ticks
+        time.sleep(0.04)
+
+
 def set_scale(scale):
     # Keep at least 1100 logical pixels across. Fractional scales exercise
     # compositor resampling and the desktop’s own layout at the same time.
@@ -32,6 +55,7 @@ def set_scale(scale):
     subprocess.run(["swaymsg", "output", "*", "mode", f"{width}x{height}",
                     "scale", str(scale)], check=True, stdout=subprocess.DEVNULL)
     time.sleep(0.3)
+    settle()
 
 
 def check_theme(source, scale):
@@ -51,7 +75,7 @@ def check_theme(source, scale):
     next_theme.rename(theme)
     # Require both the editor and the floating capture window to repaint.
     rgb = bytes.fromhex(colors["background"][1:])
-    for _ in range(20):
+    for _ in range(70):
         time.sleep(0.15)
         ppm = subprocess.check_output(["grim", "-t", "ppm", "-"])
         _, size, _, pixels = ppm.split(b"\n", 3)
@@ -110,7 +134,7 @@ def check_language():
             staging.replace(language)
         else:
             language.unlink()
-        for _ in range(30):
+        for _ in range(100):
             time.sleep(0.1)
             after = sidebar()
             if after != before and (after == english) == (code is None):
@@ -131,7 +155,7 @@ def check_typography():
             shell.write_text("[font]\nbase-size = 16\n")
         else:
             shell.unlink()
-        for _ in range(40):
+        for _ in range(100):
             time.sleep(0.1)
             if (sidebar() != original) == large:
                 break
@@ -150,7 +174,7 @@ def wait_focus(capturing):
 
     expected = "app.dashtext.Dashtext"
     panel = expected + ".capture"
-    for _ in range(80):
+    for _ in range(200):
         tree = json.loads(subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"], timeout=3))
         apps = list(windows(tree))
         focused = [w["app_id"] for w in apps if w["focused"]]
@@ -162,7 +186,9 @@ def wait_focus(capturing):
 
 
 def keys(*args):
-    subprocess.run(["wtype", "-s", "100", *args], check=True, timeout=5)
+    settle()
+    subprocess.run(["wtype", "-s", "100", *args], check=True, timeout=10)
+    settle()
 
 
 def reopen():
@@ -174,7 +200,9 @@ def check_capture(scale):
     marker = f"scale {scale}"
     # Search must leave the selection intact and restore the text field
     # before the next keystroke replaces the selected x.
-    keys("-k", "F1", "-s", "150", "review", "-s", "100", "-k", "F1")
+    keys("-k", "F1")
+    keys("review")
+    keys("-k", "F1")
     keys("-d", "30", str(scale), "-k", "Escape")
     wait_focus(False)
     reopen()

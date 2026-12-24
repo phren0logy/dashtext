@@ -14,6 +14,10 @@ for tool in sway swaymsg wtype sqlite3 timeout; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
 
+# Tool managers can put a slow python3 wrapper first in PATH. Skip it.
+python=$(python3 -c 'import sys; print(sys.executable)')
+export PATH="${python%/*}:$PATH"
+
 sandbox=$(mktemp -d /tmp/dashtext-test.XXXXXXXX)
 cleanup() {
     local status=$?
@@ -64,22 +68,57 @@ done
 : "${WAYLAND_DISPLAY:?No isolated Wayland display}" "${SWAYSOCK:?No isolated Sway socket}"
 
 sql() { sqlite3 -cmd '.timeout 3000' "$db" "$1"; }
-press() { kill -0 "$app"; timeout 8 wtype -s 150 "$@" -s 500; }
+# Total CPU ticks used by the app, its children and the compositor, or "busy"
+# while any of their threads is running or waiting for a processor.
+activity() {
+    local pid files=()
+    for pid in "$compositor" "$app" ${model_pid:-} \
+        $(cat "/proc/$app/task/"*/children 2>/dev/null || :); do
+        files+=("/proc/$pid/task/"*/stat)
+    done
+    # A thread can end between listing and reading it.
+    cat "${files[@]}" 2>/dev/null | awk '
+        { sub(/^.*\) /, "") }
+        $1 ~ /[RD]/ { busy = 1 }
+        { ticks += $12 + $13 }
+        END { print busy ? "busy" : ticks + 0 }' || :
+}
+# A loaded computer can delay a dialog past any fixed pause, and the next keys
+# would then go to the wrong place. Wait until the work has finished instead.
+settle() {
+    local attempt last='' now
+    for ((attempt=0; attempt<150; attempt++)); do
+        now=$(activity)
+        if [[ $now != busy && $now == "$last" ]]; then return; fi
+        last=$now
+        sleep .04
+    done
+}
+press() {
+    kill -0 "$app"
+    settle
+    timeout 12 wtype -s 150 "$@" -s 500
+    settle
+}
+# Autosave writes 400 ms after the last key, so allow for a late save.
 expect() {
-    local actual
-    actual=$(sql "$1")
-    if [[ $actual != "$2" ]]; then
-        printf 'Expected %q, got %q from %s\n' "$2" "$actual" "$1" >&2
-        exit 1
-    fi
+    local actual attempt
+    for ((attempt=0; attempt<60; attempt++)); do
+        actual=$(sql "$1")
+        if [[ $actual == "$2" ]]; then return; fi
+        sleep .05
+    done
+    printf 'Expected %q, got %q from %s\n' "$2" "$actual" "$1" >&2
+    exit 1
 }
 launch() {
     "$bin" "${1:-inbox}" >>"$sandbox/app.log" 2>&1 &
     app=$!
-    for ((i=0; i<100; i++)); do
+    for ((i=0; i<200; i++)); do
         kill -0 "$app"
         if swaymsg -t get_tree -r | grep -F '"app.dashtext.Dashtext"' >/dev/null; then
             sleep .6
+            settle
             return
         fi
         sleep .1
@@ -152,7 +191,7 @@ fi
 if [[ ${2:-} == --seat-before || ${2:-} == --seat-after || ${2:-} == --seat-named ]]; then
     wait_keyboards() {
         local attempt
-        for ((attempt=0; attempt<30; attempt++)); do
+        for ((attempt=0; attempt<100; attempt++)); do
             # Sway exposes the wl_seat keyboard capability as bit 1.
             if swaymsg -t get_seats -r | python3 -c '
 import json, sys
@@ -163,13 +202,14 @@ sys.exit(sum(bool(s["capabilities"] & 2) for s in json.load(sys.stdin)) != int(s
         echo "Expected $1 keyboard seat(s)" >&2
         exit 1
     }
+    # The delays leave time for the window to open on a busy computer.
     # Start wtype while only seat0 exists so its input stays on that seat.
     export XDG_SEAT=seat0
     if [[ $2 == --seat-named ]]; then
         export XDG_SEAT=auxiliary
-        wtype -s 6000 &
+        wtype -s 9000 &
     else
-        wtype -s 4300 seattest -s 300 -M ctrl -k s -m ctrl &
+        wtype -s 7000 seattest -s 300 -M ctrl -k s -m ctrl &
     fi
     writer=$!
     wait_keyboards 1
@@ -177,15 +217,14 @@ sys.exit(sum(bool(s["capabilities"] & 2) for s in json.load(sys.stdin)) != int(s
     swaymsg -q seat auxiliary fallback false
     # A second keyboard makes both seats plausible input targets.
     if [[ $2 == --seat-named ]]; then
-        wtype -s 4300 seattest -s 300 -M ctrl -k s -m ctrl &
+        wtype -s 7000 seattest -s 300 -M ctrl -k s -m ctrl &
     else
-        wtype -s 6000 &
+        wtype -s 9000 &
     fi
     auxiliary=$!
     wait_keyboards 2
     if [[ $2 != --seat-after ]]; then launch open; fi
     wait "$writer"
-    sleep .7
     expect "SELECT count(*) FROM drafts WHERE content='seattest'" 1
     wait "$auxiliary"
     echo "Selected seat retained keyboard input ($2)"
@@ -309,7 +348,7 @@ if [[ ${DASHTEXT_TEST_THEMES:-} == 1 ]]; then
     launch
     timeout 8 "$bin" capture
     sleep .8
-    DASHTEXT_TEST_HOME="$sandbox" python3 tools/test-theme.py
+    DASHTEXT_TEST_HOME="$sandbox" DASHTEXT_TEST_PIDS="$app $compositor" python3 tools/test-theme.py
     exit
 fi
 # Never invoke a real desktop picker. Record what crosses the app boundary.
@@ -453,26 +492,14 @@ press -M ctrl -k q -m ctrl
 wait "$app"
 unset app
 
-# A 500 ms keyboard pause leaves little margin after the editor's 400 ms
-# debounce. Wait for the exact saved text without sending another key.
-expect_autosave() {
-    local attempt
-    for ((attempt=0; attempt<20; attempt++)); do
-        kill -0 "$app"
-        if [[ $(sql "$1") == "$2" ]]; then return; fi
-        sleep .05
-    done
-    expect "$1" "$2"
-}
-
 # Check list continuation with real keyboard input and an autosave.
 launch
 press -M ctrl -k n -m ctrl
 press -d 20 '1. [x] First' -k Return -k Tab 'Second'
-expect_autosave "SELECT count(*) FROM drafts WHERE content='1. [x] First
+expect "SELECT count(*) FROM drafts WHERE content='1. [x] First
    2. [ ] Second'" 1
 press -M shift -k Tab -m shift -k Return -k Return 'Done'
-expect_autosave "SELECT count(*) FROM drafts WHERE content='1. [x] First
+expect "SELECT count(*) FROM drafts WHERE content='1. [x] First
 2. [ ] Second
 Done'" 1
 
@@ -481,22 +508,22 @@ press -M ctrl -k p -m ctrl
 press -d 20 ' in preview'
 press -M ctrl -M shift -k m -m shift -m ctrl
 press -d 20 '!'
-expect_autosave "SELECT count(*) FROM drafts WHERE content LIKE '%Done in preview!'" 1
+expect "SELECT count(*) FROM drafts WHERE content LIKE '%Done in preview!'" 1
 
 # Indenting a quoted checklist moves the items together inside the quote.
 press -M ctrl -k n -m ctrl
 press -d 20 '> - [x] First' -k Return 'Second'
 press -M ctrl -k a -m ctrl -k Tab
-expect_autosave "SELECT count(*) FROM drafts WHERE content='>   - [x] First
+expect "SELECT count(*) FROM drafts WHERE content='>   - [x] First
 >   - [ ] Second'" 1
 press -M ctrl -k z -m ctrl
-expect_autosave "SELECT count(*) FROM drafts WHERE content='> - [x] First
+expect "SELECT count(*) FROM drafts WHERE content='> - [x] First
 > - [ ] Second'" 1
 
 # Move out of the last table cell and type into the new row.
 press -M ctrl -k n -m ctrl
 press -d 15 '| A | B |' -k Return '| --- | --- |' -k Return '| one | two |' -k Left -k Left -k Tab 'extra'
-expect_autosave "SELECT count(*) FROM drafts WHERE content LIKE '%| one | two |
+expect "SELECT count(*) FROM drafts WHERE content LIKE '%| one | two |
 | extra%'" 1
 
 # The processing bar regains focus after editing local tags.
