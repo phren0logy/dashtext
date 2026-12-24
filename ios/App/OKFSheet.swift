@@ -61,8 +61,15 @@ struct OKFSheet: View {
 
     private struct Proposal {
         let name: String
+        /// The files listed when saving began.
+        let listed: [String]
         /// The outcome, or nil while saving.
         var result: String?
+        /// The saved file will join the list and move the result.
+        var delivered = false
+        /// The result has reached its final place. Later files must not
+        /// scroll the list back to it.
+        var placed = false
     }
 
     // Report a proposal beside its button. Adding a row at the top as well
@@ -318,7 +325,11 @@ struct OKFSheet: View {
             }
             .disabled(mode == .save && delivery.working)
             .onChange(of: resultPlace) {
-                if resultPlace != nil { rows.scrollTo(Self.resultRow) }
+                guard let resultPlace, let current = proposal, !current.placed else { return }
+                rows.scrollTo(Self.resultRow)
+                if !current.delivered || resultPlace.names != current.listed {
+                    proposal?.placed = true
+                }
             }
             }
             .navigationTitle(mode.rawValue)
@@ -510,10 +521,12 @@ struct OKFSheet: View {
         guard mode == .save, !delivery.working else { return }
         delivery.working = true
         notice = nil
-        proposal = source.map { Proposal(name: $0) }
-        let report = { (message: String) in
-            if let source { proposal = Proposal(name: source, result: message) }
-            else { notice = message }
+        let listed = snapshot?.names ?? []
+        proposal = source.map { Proposal(name: $0, listed: listed) }
+        let report = { (message: String, delivered: Bool) in
+            if let source {
+                proposal = Proposal(name: source, listed: listed, result: message, delivered: delivered)
+            } else { notice = message }
         }
         Task { @MainActor in
             defer {
@@ -544,9 +557,9 @@ struct OKFSheet: View {
                         continuation.resume(with: Result { try OKFQueue.local().retry(itemID, in: folder) })
                     }
                 }
-                report("Saved and verified in the folder.")
+                report("Saved and verified in the folder.", true)
             } catch {
-                report((saved || (!fromBrowser && retry != nil) ? "Still pending. " : "") + error.localizedDescription)
+                report((saved || (!fromBrowser && retry != nil) ? "Still pending. " : "") + error.localizedDescription, false)
             }
         }
     }
