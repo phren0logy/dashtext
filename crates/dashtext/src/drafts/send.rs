@@ -355,8 +355,10 @@ impl Picker {
             .await;
             if let Err(error) = result {
                 _ = cx.update(|w, cx| {
+                    let reason = crate::file_editor::name_taken(&error)
+                        .map_or_else(|| format!("{error:#}"), str::to_owned);
                     w.push_notification(
-                        Notification::error(format!("{} {error:#}", tr("Couldn’t save copy."))),
+                        Notification::error(format!("{} {reason}", tr("Couldn’t save copy."))),
                         cx,
                     );
                 });
@@ -419,10 +421,8 @@ mod tests {
         let path = dir.path().join("Draft.md");
         let text = "# β  \r\n\n- [ ] task  ";
         write_copy(&path, text).expect("save");
-        assert_eq!(
-            write_copy(&path, "other").expect_err("collision").kind(),
-            std::io::ErrorKind::AlreadyExists
-        );
+        let refused = write_copy(&path, "other").expect_err("collision").into();
+        assert!(crate::file_editor::name_taken(&refused).is_some());
         assert_eq!(std::fs::read_to_string(path).expect("read"), text);
     }
 }

@@ -132,6 +132,7 @@
   "Copy saved.": "Copy saved.",
   "Couldn’t save copy.": "Couldn’t save copy.",
   "Keep the suggested file extension.": "Keep the suggested file extension.",
+  "Dashtext doesn’t replace existing files here. The existing file is unchanged. Choose another name.": "Dashtext doesn’t replace existing files here. The existing file is unchanged. Choose another name.",
   "File": "File",
   "New Draft": "New Draft",
   "Save Draft": "Save Draft",

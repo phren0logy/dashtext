@@ -132,6 +132,7 @@
   "Copy saved.": "Copie enregistrée.",
   "Couldn’t save copy.": "Impossible d’enregistrer la copie.",
   "Keep the suggested file extension.": "Conservez l’extension proposée.",
+  "Dashtext doesn’t replace existing files here. The existing file is unchanged. Choose another name.": "Dashtext ne remplace pas ici les fichiers existants. Le fichier existant est inchangé. Choisissez un autre nom.",
   "File": "Fichier",
   "New Draft": "Nouveau brouillon",
   "Save Draft": "Enregistrer le brouillon",

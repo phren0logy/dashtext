@@ -274,7 +274,11 @@ impl FileEditor {
                             this.error = None;
                         }
                         Ok(None) => {}
-                        Err(error) => this.error = Some(error.to_string()),
+                        Err(error) => {
+                            this.error = Some(
+                                name_taken(&error).map_or_else(|| error.to_string(), str::to_owned),
+                            );
+                        }
                     }
                     c.notify();
                 })
@@ -521,6 +525,15 @@ impl FileEditor {
     }
 }
 
+/// The system save window may offer to replace a file. Dashtext never does, so
+/// say that instead of showing a plain save error.
+pub(crate) fn name_taken(error: &anyhow::Error) -> Option<&'static str> {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|err| err.kind() == std::io::ErrorKind::AlreadyExists)
+        .then(|| tr("Dashtext doesn’t replace existing files here. The existing file is unchanged. Choose another name."))
+}
+
 #[cfg(test)]
 mod tests {
     use gpui_kit::TestAppContext;
@@ -552,6 +565,47 @@ mod tests {
             cx.update(|c| view.read(c).input.read(c).selected_range()),
             15..15
         );
+    }
+
+    #[gpui_kit::test]
+    fn save_as_explains_that_it_never_replaces_a_file(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let dir = test_support::init(cx, &[]);
+        let path = dir.path().join("note.md");
+        let taken = dir.path().join("taken.md");
+        std::fs::write(&path, "Mine").expect("write");
+        std::fs::write(&taken, "Theirs").expect("write");
+        let file = MarkdownFile::open(&path).expect("open");
+        let (handle, view) = test_support::open(cx, |w, c| {
+            c.new(|cx| FileEditor::new(file, dir.path().join("recovery"), w, cx))
+        });
+        let mut save_as = |name: &str| {
+            cx.update_window(handle.into(), |_, w, c| {
+                view.update(c, |editor, c| editor.save_as(w, c));
+            })
+            .expect("save as");
+            cx.simulate_new_path_selection(|_| Some(dir.path().join(name)));
+            cx.run_until_parked();
+            cx.update(|c| view.read(c).error.clone())
+        };
+        // Dashtext adds the extension, so the system window cannot warn first.
+        for name in ["taken.md", "taken"] {
+            let error = save_as(name).expect("refused");
+            assert!(error.starts_with("Dashtext doesn’t replace"), "{error}");
+        }
+        let error = save_as("missing/new.md").expect("no such folder");
+        assert!(!error.starts_with("Dashtext doesn’t replace"), "{error}");
+        assert_eq!(save_as("new.md"), None);
+        for (name, text) in [
+            ("note.md", "Mine"),
+            ("taken.md", "Theirs"),
+            ("new.md", "Mine"),
+        ] {
+            assert_eq!(
+                std::fs::read_to_string(dir.path().join(name)).expect("read"),
+                text
+            );
+        }
     }
 
     #[gpui_kit::test]

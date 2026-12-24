@@ -96,6 +96,8 @@ impl MarkdownFile {
         staged.as_file().sync_all()?;
         staged
             .persist_noclobber(&path)
+            // Keep the plain I/O error, so callers can tell an existing file apart.
+            .map_err(|err| err.error)
             .context("Choose a new file name in a writable folder")?;
         verify_saved(&path, &original)?;
         Ok(Self { path, original })
@@ -364,7 +366,13 @@ mod tests {
         let file = MarkdownFile::open(&source)?;
         let copy = file.save_as(&dest, "second\n")?;
         assert_ne!(file.snapshot_prefix(), copy.snapshot_prefix());
-        assert!(file.save_as(&dest, "changed").is_err());
+        let refused = file.save_as(&dest, "changed").err().context("replaced")?;
+        assert_eq!(
+            refused
+                .downcast_ref::<std::io::Error>()
+                .map(std::io::Error::kind),
+            Some(std::io::ErrorKind::AlreadyExists)
+        );
         assert!(file.save_as(&dest.with_extension("txt"), "bad").is_err());
         assert_eq!(fs::read_to_string(dest)?, "\u{feff}second\r\n");
         assert_eq!(copy.revision(), MarkdownFile::open(copy.path())?.revision());

@@ -132,6 +132,7 @@
   "Copy saved.": "Copia guardada.",
   "Couldn’t save copy.": "No se pudo guardar la copia.",
   "Keep the suggested file extension.": "Conserva la extensión sugerida.",
+  "Dashtext doesn’t replace existing files here. The existing file is unchanged. Choose another name.": "Dashtext no reemplaza aquí archivos existentes. El archivo existente no ha cambiado. Elige otro nombre.",
   "File": "Archivo",
   "New Draft": "Nuevo borrador",
   "Save Draft": "Guardar borrador",
